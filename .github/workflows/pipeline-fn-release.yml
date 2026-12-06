@@ -1,9 +1,10 @@
 name: pipeline-fn-release
 
 # ORQUESTADOR · backend-fun · rama de estabilización -> QA (y prod en TBD).
-#   version rc ─ build + paquete ─ seguridad ─ tag rc (pre-release con el zip) ─ deploy qa (+smoke) ─ APIM qa
+#   version rc ─ paquete ─ tag rc (pre-release con el zip) ─ deploy qa (+smoke) ─ APIM qa
 #   ─ regresión ─ k6 (k6-operator en AKS qa contra la Function) ─ DAST ─ gates ─ [TBD] pipeline-fn-prod
 #   (Chaos Litmus no aplica a PaaS; resiliencia de Functions: Azure Chaos Studio, fuera de este pipeline)
+#   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks: en pipeline-pr (PR al día con la rama base + nocturno), no aquí.
 #
 # Configuración (URLs de Sonar/Nexus/ACR, clústeres, Port) y secretos los resuelve la plataforma
 # (shared-config + `secrets: inherit` desde el repo del servicio). El servicio solo declara qué es.
@@ -105,7 +106,7 @@ jobs:
           esac
           [[ "$REF" =~ $RE ]] || { echo "::error::Rama $REF no es de estabilización válida para $STRATEGY"; exit 1; }
           HOTFIX=false; [[ "$REF" == hotfix/* ]] && HOTFIX=true
-          { echo "expected-version=${REF#*/}"; echo "hotfix=$HOTFIX"; } >> "$GITHUB_OUTPUT
+          { echo "expected-version=${REF#*/}"; echo "hotfix=$HOTFIX"; } >> "$GITHUB_OUTPUT"
 
   workflow-lint:
     name: Linters CI
@@ -114,12 +115,6 @@ jobs:
     permissions:
       contents: read
     uses: cvch29/platform-workflows/.github/workflows/quality-workflow-lint.yml@main
-
-  secrets:
-    name: Secretos
-    permissions:
-      contents: read
-    uses: cvch29/platform-workflows/.github/workflows/security-secrets.yml@main
 
   version:
     name: Versión (rc)
@@ -130,37 +125,21 @@ jobs:
       expected-version: ${{ needs.context.outputs.expected-version }}
 
   build:
-    name: Build · test · Sonar · paquete
+    name: Paquete
     needs: [config, version]
     permissions:
       contents: read
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/backend-fun-build.yml@main
     with:
+      mode: package
       version: ${{ needs.version.outputs.tag }}
       python-version: ${{ inputs.python-version }}
-      sonar-host-url: ${{ needs.config.outputs.sonar-host-url }}
-      sonar-project-key: ${{ needs.config.outputs.sonar-project-key }}
       pip-index-url: ${{ needs.config.outputs.nexus-pypi-url }}
-    secrets:
-      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-
-  security-code:
-    name: Seguridad código
-    needs: [config, version]
-    permissions:
-      contents: read
-      security-events: write
-      actions: read
-      pull-requests: write
-    uses: cvch29/platform-workflows/.github/workflows/security-code.yml@main
-    with:
-      stack: ${{ inputs.stack }}
-      macos-runner: ${{ needs.config.outputs.macos-runner }}
 
   tag-rc:
     name: Tag rc
-    needs: [config, version, build, security-code, secrets]
+    needs: [config, version, build]
     permissions:
       contents: write
       actions: read

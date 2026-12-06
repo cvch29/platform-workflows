@@ -26,8 +26,13 @@ jobs:
       - name: Convención de nombres <dominio>-<nombre>.yml
         run: |
           set -euo pipefail
-          BAD=$(ls .github/workflows | grep -vE '^(pipeline|shared|quality|security|testing|chaos|platform)-[a-z0-9-]+\.yml$|^self-lint\.yml$' || true)
-          [[ -z "$BAD" ]] || { echo "::error::Workflows fuera de convención:"; echo "$BAD"; exit 1; }
+          fail=0
+          for f in .github/workflows/*; do
+            n=$(basename "$f")
+            [[ "$n" =~ ^(pipeline|shared|quality|security|testing|chaos|platform|backend|mobile)-[a-z0-9-]+\.yml$ || "$n" == "self-lint.yml" ]] \
+              || { echo "::error::Workflow fuera de convención: $n"; fail=1; }
+          done
+          exit $fail
       - name: Linters
         uses: cvch29/platform-actions/quality/workflow-lint@main
       - name: JSON de Port válidos

@@ -35,8 +35,20 @@ TBD: `release.yml` llama al orquestador de release con `promote-to-prod: true`, 
 | Solo `.github/`, `renovate.json`, `.commitlintrc` | ✓ | ✓ | ✓ | — |
 | Solo documentación | ✓ | ✓ | — | — |
 | Código, manifiestos, `CHANGELOG.md` | ✓ | ✓ | si también tocó `.github/` | ✓ |
+| Nocturno (`schedule`) o manual (`workflow_dispatch`) | — | ✓ historial completo | ✓ | ✓ |
 
 El job `gate` (`PR / PR gate`) es el único check requerido: agrega los resultados y acepta `skipped` solo cuando el cambio no aplicaba.
+
+### Dónde se verifica el código
+
+Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks corren **solo en `pipeline-pr`**: en cada PR, cada noche sobre la rama por defecto (`schedule` en el `pr.yml` del servicio, escalonado por repo) y a demanda (`workflow_dispatch`, cualquier rama). Los pipelines `dev` y `release` de las tres familias ya no las repiten: solo empaquetan lo verificado — backend-ms con `backend-ms-build.yml` `mode: package` (+ IaC/Kyverno y Trivy, firma y SBOM de la imagen), backend-fun con `backend-fun-build.yml` `mode: package` (solo el zip) y mobile directo con `mobile-package.yml` (binarios firmados).
+
+Esto se sostiene con dos condiciones:
+
+- **PR al día con la rama base** (`strict` en el ruleset / branch protection): lo que se fusiona es exactamente lo que se probó. Sin esto, dos PRs verdes fusionados seguidos producen código que nadie probó.
+- **Corrida nocturna**: da a SonarQube y a CodeQL la línea base de la rama (sin ella el PR no distingue código nuevo de existente), detecta CVEs publicados después del merge y revisa el historial completo de secretos.
+
+Los fixes a `release/*` o `hotfix/*` entran por PR, así que también pasan por este pipeline.
 
 ## Workflows de dominio
 
@@ -45,11 +57,11 @@ El job `gate` (`PR / PR gate`) es el único check requerido: agrega los resultad
 | shared | `shared-config.yml` · `shared-version.yml` | Configuración central · versión dev/rc/final + build number |
 | quality | `quality-governance.yml` · `quality-workflow-lint.yml` | Título, ramas, commits · linters de `.github/` |
 | security | `security-code.yml` | CodeQL por stack (build-mode según lenguaje), Dependency Review, Trivy SCA, mobsfscan |
-| | `security-secrets.yml` · `security-iac.yml` · `security-dast.yml` | TruffleHog · Helm + Kyverno + Hadolint + Trivy config · ZAP |
-| backend-ms | `backend-ms-build.yml` | `stack: java | nodejs | golang` → build + tests + Sonar → artifact runtime |
-| backend-fun | `backend-fun-build.yml` · `backend-fun-deploy.yml` | Zip Run-From-Package · deploy por ambiente, slot staging + smoke + swap en prod |
+| | `security-secrets.yml` · `security-iac.yml` · `security-dast.yml` | gitleaks (commits del PR / historial completo de noche) · Helm + Kyverno + Hadolint + Trivy config · ZAP |
+| backend-ms | `backend-ms-build.yml` | `stack: java | nodejs | golang` · `mode: verify` (build + tests + Sonar, en PR) · `mode: package` (solo artifact runtime, en dev/release) |
+| backend-fun | `backend-fun-build.yml` · `backend-fun-deploy.yml` | `mode: verify` (ruff + pytest + pip-audit + Sonar, en PR) · `mode: package` (zip Run-From-Package, en dev/release) · deploy por ambiente, slot staging + smoke + swap en prod |
 | backend-api | `backend-api-contract.yml` · `backend-api-publish.yml` | Spectral + oasdiff · import en APIM |
-| mobile | `mobile-test.yml` · `mobile-package.yml` · `mobile-distribute.yml` | Tests + Sonar · binarios firmados + `build-info.json` · Firebase / Play / App Store (`dev | qa | prod | halt`) |
+| mobile | `mobile-test.yml` · `mobile-package.yml` · `mobile-distribute.yml` | Tests + Sonar (solo en PR) · binarios firmados + `build-info.json` · Firebase / Play / App Store (`dev | qa | prod | halt`) |
 | testing | `testing-regression.yml` · `testing-performance.yml` · `testing-mobile.yml` | Karate · k6-operator · Kobiton |
 | chaos | `chaos-litmus.yml` | Experimentos Litmus en serie (solo AKS) |
 | platform | `platform-container.yml` · `platform-release.yml` · `platform-deploy.yml` | Imagen runtime + Trivy + SBOM + firma · tag rc/final (imagen o assets) · GitOps + Argo + smoke |

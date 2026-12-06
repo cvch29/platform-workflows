@@ -1,7 +1,12 @@
 name: pipeline-pr
 
-# ORQUESTADOR · Pull Request para TODOS los stacks (backend-ms, backend-fun, mobile).
-#   siempre ............ governance (título, ramas, commits) + secretos
+# ORQUESTADOR · Verificación de código para TODOS los stacks (backend-ms, backend-fun, mobile).
+# ÚNICO lugar donde corren pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks (dev/release solo empaquetan).
+#   pull_request ....... sobre el PR (governance + análisis según lo que cambió)
+#   schedule ........... nocturno sobre la rama por defecto: análisis completo, baseline de Sonar/CodeQL,
+#                        CVEs nuevos en dependencias e historial completo de secretos
+#   workflow_dispatch .. manual sobre cualquier rama: análisis completo
+#   siempre ............ secretos (gitleaks) · solo en PR: governance (título, ramas, commits)
 #   .github / CI ....... linters de workflows (yamllint, actionlint, zizmor, pinning)
 #   código ............. build/test/Sonar del stack + CodeQL + SCA (+ mobsfscan móvil)
 #                        + IaC/Kyverno e imagen (backend-ms) + contrato OpenAPI (si aplica)
@@ -74,14 +79,29 @@ jobs:
     outputs:
       app: ${{ steps.c.outputs.app }}
       workflows: ${{ steps.c.outputs.workflows }}
+      label: ${{ steps.ev.outputs.label }}
     steps:
-      - name: Validar inputs
+      - name: Validar inputs y evento
+        id: ev
         env:
           STACK: ${{ inputs.stack }}
           STRATEGY: ${{ inputs.branching-strategy }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          RUN: ${{ github.run_number }}
         run: |
+          set -euo pipefail
           [[ "$STACK" =~ ^(java|nodejs|golang|python|android|ios|react-native)$ ]] || { echo "::error::stack inválido"; exit 1; }
           [[ "$STRATEGY" =~ ^(tbd|gitflow)$ ]] || { echo "::error::branching-strategy debe ser tbd|gitflow"; exit 1; }
+          # Etiqueta del build/imagen local (nunca se publica): pr-N · nightly-N · manual-N
+          case "$EVENT" in
+            pull_request)      LABEL="pr-$PR" ;;
+            schedule)          LABEL="nightly-$RUN" ;;
+            workflow_dispatch) LABEL="manual-$RUN" ;;
+            *) echo "::error::Evento no soportado: $EVENT (pull_request | schedule | workflow_dispatch)"; exit 1 ;;
+          esac
+          [[ "$LABEL" =~ ^(pr|nightly|manual)-[0-9]+$ ]] || { echo "::error::No se pudo resolver la etiqueta del run"; exit 1; }
+          echo "label=$LABEL" >> "$GITHUB_OUTPUT"
       - name: Clasificar archivos
         id: c
         uses: cvch29/platform-actions/shared/changed-files@main
@@ -91,6 +111,7 @@ jobs:
 
   governance:
     name: Governance
+    if: github.event_name == 'pull_request'
     permissions:
       contents: read
       pull-requests: write
@@ -125,7 +146,8 @@ jobs:
     uses: cvch29/platform-workflows/.github/workflows/backend-ms-build.yml@main
     with:
       stack: ${{ inputs.stack }}
-      version: pr-${{ github.event.pull_request.number }}
+      mode: verify
+      version: ${{ needs.changes.outputs.label }}
       sonar-host-url: ${{ needs.config.outputs.sonar-host-url }}
       sonar-project-key: ${{ needs.config.outputs.sonar-project-key }}
       registry-url: ${{ inputs.stack == 'java' && needs.config.outputs.nexus-maven-url || (inputs.stack == 'nodejs' && needs.config.outputs.nexus-npm-url || needs.config.outputs.nexus-goproxy-url) }}
@@ -143,6 +165,7 @@ jobs:
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/backend-fun-build.yml@main
     with:
+      mode: verify
       sonar-host-url: ${{ needs.config.outputs.sonar-host-url }}
       sonar-project-key: ${{ needs.config.outputs.sonar-project-key }}
       pip-index-url: ${{ needs.config.outputs.nexus-pypi-url }}
@@ -216,7 +239,7 @@ jobs:
     uses: cvch29/platform-workflows/.github/workflows/platform-container.yml@main
     with:
       service-name: ${{ needs.config.outputs.service-name }}
-      image-tag: pr-${{ github.event.pull_request.number }}
+      image-tag: ${{ needs.changes.outputs.label }}
       dist-artifact: ${{ needs.build.outputs.dist-artifact }}
       dist-path: ${{ needs.build.outputs.dist-path }}
       publish: false

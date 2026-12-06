@@ -5,7 +5,7 @@ Editar aquí (no a mano en los YAML) para mantener las 13 variantes consistentes
 """Genera los orquestadores de platform-workflows v4 (pipeline-*.yml)."""
 import os
 
-A = 'v3.0.0'   # platform-actions
+A = 'main'   # platform-actions
 W = 'main'   # platform-workflows
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '.github', 'workflows')
 E = lambda x: '${{ ' + x + ' }}'   # expresión GitHub
@@ -93,7 +93,6 @@ def context_job(stage, strategy_rule, changes=True):
           [[ "$REF" =~ $RE ]] || { echo "::error::Rama $REF no es de estabilización válida para $STRATEGY"; exit 1; }
           HOTFIX=false; [[ "$REF" == hotfix/* ]] && HOTFIX=true
           { echo "expected-version=${REF#*/}"; echo "hotfix=$HOTFIX"; } >> "$GITHUB_OUTPUT\""""
-    check = check.rstrip('"')
     ch = f"""      - name: Clasificar archivos
         id: c
         uses: {act('shared/changed-files')}
@@ -129,7 +128,8 @@ def context_job(stage, strategy_rule, changes=True):
 {ch}"""
 
 
-def lint_secrets_jobs():
+def lint_jobs():
+    """Linters de CI en dev (si cambió .github/). gitleaks y el resto de verificación de código corren en pipeline-pr."""
     return f"""
   workflow-lint:
     name: Linters CI
@@ -138,12 +138,6 @@ def lint_secrets_jobs():
     permissions:
       contents: read
     uses: {wf('quality-workflow-lint')}
-
-  secrets:
-    name: Secretos
-    permissions:
-      contents: read
-    uses: {wf('security-secrets')}
 """
 
 
@@ -181,7 +175,23 @@ def security_code_job(needs='[config, version]'):
 REGISTRY_EXPR = E("inputs.stack == 'java' && needs.config.outputs.nexus-maven-url || (inputs.stack == 'nodejs' && needs.config.outputs.nexus-npm-url || needs.config.outputs.nexus-goproxy-url)")
 
 
-def ms_build_job(version_expr, needs='[config, version]'):
+def ms_build_job(version_expr, needs='[config, version]', mode='verify'):
+    """verify: pruebas + Sonar (PR / nocturno) · package: solo artefacto (dev / release, ya verificado en el PR)."""
+    if mode == 'package':
+        return f"""
+  build:
+    name: Build
+    needs: {needs}
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: {wf('backend-ms-build')}
+    with:
+      stack: {E('inputs.stack')}
+      mode: package
+      version: {version_expr}
+      registry-url: {REGISTRY_EXPR}
+{secrets_block(NEXUS)}"""
     return f"""
   build:
     name: Build · test · Sonar
@@ -192,6 +202,7 @@ def ms_build_job(version_expr, needs='[config, version]'):
     uses: {wf('backend-ms-build')}
     with:
       stack: {E('inputs.stack')}
+      mode: verify
       version: {version_expr}
       sonar-host-url: {C('sonar-host-url')}
       sonar-project-key: {C('sonar-project-key')}
@@ -219,7 +230,7 @@ def ms_image_job():
     return f"""
   image:
     name: Imagen
-    needs: [config, version, build, security-code, security-iac, secrets]
+    needs: [config, version, build, security-iac]
     permissions:
       contents: read
       security-events: write
@@ -449,8 +460,13 @@ pr_inputs = (inp('stack', 'java | nodejs | golang | python | android | ios | rea
              + inp('ticket-pattern', 'Regex del ticket exigido en título o rama (vacío = no exigir).', req=False, default='[A-Z][A-Z0-9]+-[0-9]+')
              + inp('max-changed-lines', 'Máximo de líneas cambiadas por PR.', 'number', False, '800')
              + inp('require-signed-commits', 'Exigir commits firmados.', 'boolean', False, 'true'))
-pr = header('pipeline-pr', """# ORQUESTADOR · Pull Request para TODOS los stacks (backend-ms, backend-fun, mobile).
-#   siempre ............ governance (título, ramas, commits) + secretos
+pr = header('pipeline-pr', """# ORQUESTADOR · Verificación de código para TODOS los stacks (backend-ms, backend-fun, mobile).
+# ÚNICO lugar donde corren pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks (dev/release solo empaquetan).
+#   pull_request ....... sobre el PR (governance + análisis según lo que cambió)
+#   schedule ........... nocturno sobre la rama por defecto: análisis completo, baseline de Sonar/CodeQL,
+#                        CVEs nuevos en dependencias e historial completo de secretos
+#   workflow_dispatch .. manual sobre cualquier rama: análisis completo
+#   siempre ............ secretos (gitleaks) · solo en PR: governance (título, ramas, commits)
 #   .github / CI ....... linters de workflows (yamllint, actionlint, zizmor, pinning)
 #   código ............. build/test/Sonar del stack + CodeQL + SCA (+ mobsfscan móvil)
 #                        + IaC/Kyverno e imagen (backend-ms) + contrato OpenAPI (si aplica)
@@ -466,14 +482,29 @@ pr = header('pipeline-pr', """# ORQUESTADOR · Pull Request para TODOS los stack
     outputs:
       app: {E('steps.c.outputs.app')}
       workflows: {E('steps.c.outputs.workflows')}
+      label: {E('steps.ev.outputs.label')}
     steps:
-      - name: Validar inputs
+      - name: Validar inputs y evento
+        id: ev
         env:
           STACK: {E('inputs.stack')}
           STRATEGY: {E('inputs.branching-strategy')}
+          EVENT: {E('github.event_name')}
+          PR: {E('github.event.pull_request.number')}
+          RUN: {E('github.run_number')}
         run: |
+          set -euo pipefail
           [[ "$STACK" =~ ^(java|nodejs|golang|python|android|ios|react-native)$ ]] || {{ echo "::error::stack inválido"; exit 1; }}
           [[ "$STRATEGY" =~ ^(tbd|gitflow)$ ]] || {{ echo "::error::branching-strategy debe ser tbd|gitflow"; exit 1; }}
+          # Etiqueta del build/imagen local (nunca se publica): pr-N · nightly-N · manual-N
+          case "$EVENT" in
+            pull_request)      LABEL="pr-$PR" ;;
+            schedule)          LABEL="nightly-$RUN" ;;
+            workflow_dispatch) LABEL="manual-$RUN" ;;
+            *) echo "::error::Evento no soportado: $EVENT (pull_request | schedule | workflow_dispatch)"; exit 1 ;;
+          esac
+          [[ "$LABEL" =~ ^(pr|nightly|manual)-[0-9]+$ ]] || {{ echo "::error::No se pudo resolver la etiqueta del run"; exit 1; }}
+          echo "label=$LABEL" >> "$GITHUB_OUTPUT"
       - name: Clasificar archivos
         id: c
         uses: {act('shared/changed-files')}
@@ -483,6 +514,7 @@ pr = header('pipeline-pr', """# ORQUESTADOR · Pull Request para TODOS los stack
 
   governance:
     name: Governance
+    if: github.event_name == 'pull_request'
     permissions:
       contents: read
       pull-requests: write
@@ -506,7 +538,7 @@ pr = header('pipeline-pr', """# ORQUESTADOR · Pull Request para TODOS los stack
     permissions:
       contents: read
     uses: {wf('quality-workflow-lint')}
-{ms_build_job("pr-" + E('github.event.pull_request.number'), '[config, changes]').replace('''    needs: [config, changes]
+{ms_build_job(E('needs.changes.outputs.label'), '[config, changes]').replace('''    needs: [config, changes]
 ''', '''    needs: [config, changes]
     if: needs.changes.outputs.app == 'true' && contains(fromJSON('%s'), inputs.stack)
 ''' % MS).replace('name: Build · test · Sonar', 'name: Backend-ms · build · test · Sonar')}
@@ -519,6 +551,7 @@ pr = header('pipeline-pr', """# ORQUESTADOR · Pull Request para TODOS los stack
       pull-requests: read
     uses: {wf('backend-fun-build')}
     with:
+      mode: verify
       sonar-host-url: {C('sonar-host-url')}
       sonar-project-key: {C('sonar-project-key')}
       pip-index-url: {C('nexus-pypi-url')}
@@ -575,7 +608,7 @@ pr = header('pipeline-pr', """# ORQUESTADOR · Pull Request para TODOS los stack
     uses: {wf('platform-container')}
     with:
       service-name: {C('service-name')}
-      image-tag: pr-{E('github.event.pull_request.number')}
+      image-tag: {E('needs.changes.outputs.label')}
       dist-artifact: {E('needs.build.outputs.dist-artifact')}
       dist-path: {E('needs.build.outputs.dist-path')}
       publish: false
@@ -601,9 +634,11 @@ open(f'{OUT}/pipeline-pr.yml', 'w').write(pr)
 # ============================================================ MS DEV
 ms_dev = header('pipeline-ms-dev', """# ORQUESTADOR · backend-ms (Java | Node.js | Go en AKS) · integración + DESARROLLO.
 #   TBD: push a main · GitFlow: push a develop.
-#   version (vX.Y.Z-dev.N) ─ build/test/Sonar ─ CodeQL/SCA ─ IaC ─ imagen runtime ─ deploy dev (+smoke) ─ APIM dev ─ regresión dev""",
-                MS_IN) + config_job('ms') + context_job('dev', '^(java|nodejs|golang)$') + lint_secrets_jobs() + version_job('dev') \
-    + ms_build_job(E('needs.version.outputs.tag')) + security_code_job() + ms_iac_job() + ms_image_job() \
+#   version (vX.Y.Z-dev.N) ─ build (artefacto) ─ IaC ─ imagen runtime (Trivy + SBOM + firma) ─ deploy dev (+smoke) ─ APIM dev ─ regresión dev
+#   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks corren en pipeline-pr (PR al día con la rama base + nocturno),
+#   no aquí: este pipeline solo empaqueta lo ya verificado.""",
+                MS_IN) + config_job('ms') + context_job('dev', '^(java|nodejs|golang)$') + lint_jobs() + version_job('dev') \
+    + ms_build_job(E('needs.version.outputs.tag'), mode='package') + ms_iac_job() + ms_image_job() \
     + ms_deploy_job('deploy-dev', 'Deploy dev', 'dev', '[config, version, image]', E('needs.version.outputs.tag'), 'AZURE_CLIENT_ID_DEV') \
     + api_publish_job('api-dev', 'dev', '[config, version, deploy-dev]', f"http://{C('service-name')}.{E('inputs.namespace')}.svc.cluster.local:{E('inputs.service-port')}", E('needs.version.outputs.tag'), 'AZURE_CLIENT_ID_DEV') \
     + regression_job('regression-dev', 'Regresión dev', 'dev', '[config, deploy-dev]', 'AZURE_CLIENT_ID_DEV')
@@ -619,12 +654,13 @@ ms_rel_in = MS_IN + REL_EXTRA + inp('qa-base-url', 'URL https del servicio en qa
     + inp('chaos-experiments', 'Lista JSON de plantillas Litmus.', req=False, default='["experiments/web-api/pod-delete.yaml","experiments/web-api/pod-cpu-hog.yaml","experiments/web-api/pod-network-latency.yaml"]')
 ms_rel = header('pipeline-ms-release', """# ORQUESTADOR · backend-ms · rama de estabilización -> QA (y prod en TBD).
 #   TBD: release/X.Y.Z (promote-to-prod) · GitFlow: release/X.Y.Z | hotfix/X.Y.Z
-#   version rc ─ build ─ seguridad ─ imagen ─ tag rc ─ deploy qa (+smoke) ─ APIM qa
+#   version rc ─ build (artefacto) ─ IaC ─ imagen (Trivy + SBOM + firma) ─ tag rc ─ deploy qa (+smoke) ─ APIM qa
 #     ─ regresión ─ k6 ─ chaos (Litmus) ─┐
-#     ─ DAST ────────────────────────────┴─ gates (Port) ─ [TBD] pipeline-ms-prod""", ms_rel_in) \
-    + config_job('ms') + context_job('release', '^(java|nodejs|golang)$', changes=False) + lint_secrets_jobs() \
+#     ─ DAST ────────────────────────────┴─ gates (Port) ─ [TBD] pipeline-ms-prod
+#   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks: en pipeline-pr (los fixes llegan a release/* por PR).""", ms_rel_in) \
+    + config_job('ms') + context_job('release', '^(java|nodejs|golang)$', changes=False) + lint_jobs() \
     + version_job('rc', "always() && needs.context.result == 'success'").replace("    needs: context\n    if: always() && needs.context.result == 'success'\n", "    needs: context\n") \
-    + ms_build_job(E('needs.version.outputs.tag')) + security_code_job() + ms_iac_job() + ms_image_job() \
+    + ms_build_job(E('needs.version.outputs.tag'), mode='package') + ms_iac_job() + ms_image_job() \
     + tag_rc_job('[config, version, image]') \
     + ms_deploy_job('deploy-qa', 'Deploy qa', 'qa', '[config, version, tag-rc]', E('needs.version.outputs.tag'), 'AZURE_CLIENT_ID_QA') \
     + api_publish_job('api-qa', 'qa', '[config, version, deploy-qa]', f"http://{C('service-name')}.{E('inputs.namespace')}.svc.cluster.local:{E('inputs.service-port')}", E('needs.version.outputs.tag'), 'AZURE_CLIENT_ID_QA') \
@@ -913,42 +949,43 @@ FN_IN = (inp('stack', 'Stack de la función (python).', req=False, default='pyth
 
 
 def fn_build_job(version_expr):
+    """Solo paquete: pruebas, Sonar y pip-audit ya corrieron en pipeline-pr."""
     return f"""
   build:
-    name: Build · test · Sonar · paquete
+    name: Paquete
     needs: [config, version]
     permissions:
       contents: read
       pull-requests: read
     uses: {wf('backend-fun-build')}
     with:
+      mode: package
       version: {version_expr}
       python-version: {E('inputs.python-version')}
-      sonar-host-url: {C('sonar-host-url')}
-      sonar-project-key: {C('sonar-project-key')}
       pip-index-url: {C('nexus-pypi-url')}
-{secrets_block(SONAR)}"""
+"""
 
 
 fn_dev = header('pipeline-fn-dev', """# ORQUESTADOR · backend-fun (Azure Functions · Python) · integración + DESARROLLO.
-#   version (vX.Y.Z-dev.N) ─ lint/pytest/Sonar/pip-audit ─ CodeQL/SCA ─ zip Run-From-Package
-#   ─ deploy func-<servicio>-dev (+smoke) ─ APIM dev ─ regresión dev""", FN_IN) \
-    + config_job('fn') + context_job('dev', '^python$') + lint_secrets_jobs() + version_job('dev') \
-    + fn_build_job(E('needs.version.outputs.tag')) + security_code_job() \
-    + fn_deploy_job('deploy-dev', 'dev', '[config, version, build, security-code, secrets]', E('needs.version.outputs.tag'), 'artifact', 'AZURE_CLIENT_ID_DEV') \
+#   version (vX.Y.Z-dev.N) ─ zip Run-From-Package ─ deploy func-<servicio>-dev (+smoke) ─ APIM dev ─ regresión dev
+#   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks: en pipeline-pr (PR al día con la rama base + nocturno), no aquí.""", FN_IN) \
+    + config_job('fn') + context_job('dev', '^python$') + lint_jobs() + version_job('dev') \
+    + fn_build_job(E('needs.version.outputs.tag')) \
+    + fn_deploy_job('deploy-dev', 'dev', '[config, version, build]', E('needs.version.outputs.tag'), 'artifact', 'AZURE_CLIENT_ID_DEV') \
     + api_publish_job('api-dev', 'dev', '[config, version, deploy-dev]', E('needs.deploy-dev.outputs.url'), E('needs.version.outputs.tag'), 'AZURE_CLIENT_ID_DEV') \
     + regression_job('regression-dev', 'Regresión dev', 'dev', '[config, deploy-dev]', 'AZURE_CLIENT_ID_DEV', 'url', E('needs.deploy-dev.outputs.url'), function_app=True)
 open(f'{OUT}/pipeline-fn-dev.yml', 'w').write(fn_dev)
 
 fn_rel_in = FN_IN + REL_EXTRA
 fn_rel = header('pipeline-fn-release', """# ORQUESTADOR · backend-fun · rama de estabilización -> QA (y prod en TBD).
-#   version rc ─ build + paquete ─ seguridad ─ tag rc (pre-release con el zip) ─ deploy qa (+smoke) ─ APIM qa
+#   version rc ─ paquete ─ tag rc (pre-release con el zip) ─ deploy qa (+smoke) ─ APIM qa
 #   ─ regresión ─ k6 (k6-operator en AKS qa contra la Function) ─ DAST ─ gates ─ [TBD] pipeline-fn-prod
-#   (Chaos Litmus no aplica a PaaS; resiliencia de Functions: Azure Chaos Studio, fuera de este pipeline)""", fn_rel_in) \
-    + config_job('fn') + context_job('release', '^python$', changes=False) + lint_secrets_jobs() \
+#   (Chaos Litmus no aplica a PaaS; resiliencia de Functions: Azure Chaos Studio, fuera de este pipeline)
+#   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks: en pipeline-pr (PR al día con la rama base + nocturno), no aquí.""", fn_rel_in) \
+    + config_job('fn') + context_job('release', '^python$', changes=False) + lint_jobs() \
     + version_job('rc', 'x').replace("    needs: context\n    if: x\n", "    needs: context\n") \
-    + fn_build_job(E('needs.version.outputs.tag')) + security_code_job() \
-    + tag_rc_job('[config, version, build, security-code, secrets]', 'function-package', 'assets') \
+    + fn_build_job(E('needs.version.outputs.tag')) \
+    + tag_rc_job('[config, version, build]', 'function-package', 'assets') \
     + fn_deploy_job('deploy-qa', 'qa', '[config, version, tag-rc]', E('needs.version.outputs.tag'), 'artifact', 'AZURE_CLIENT_ID_QA') \
     + api_publish_job('api-qa', 'qa', '[config, version, deploy-qa]', E('needs.deploy-qa.outputs.url'), E('needs.version.outputs.tag'), 'AZURE_CLIENT_ID_QA') \
     + regression_job('regression-qa', 'Regresión qa', 'qa', '[config, deploy-qa]', 'AZURE_CLIENT_ID_QA', 'url', E('needs.deploy-qa.outputs.url'), function_app=True) \
@@ -1032,31 +1069,13 @@ SIGN_SECRETS = ['ANDROID_KEYSTORE_BASE64', 'ANDROID_KEYSTORE_PASSWORD', 'ANDROID
 STORE_SECRETS = ['PLAY_SERVICE_ACCOUNT_JSON', 'APPSTORE_API_KEY_ID', 'APPSTORE_API_ISSUER_ID', 'APPSTORE_API_KEY_P8_BASE64']
 
 
-def mobile_test_job():
-    return f"""
-  test:
-    name: Test · Sonar
-    needs: [config, version]
-    permissions:
-      contents: read
-      pull-requests: read
-    uses: {wf('mobile-test')}
-    with:
-      stack: {E('inputs.stack')}
-      ios-scheme: {E('inputs.ios-scheme')}
-      macos-runner: {C('macos-runner')}
-      sonar-host-url: {C('sonar-host-url')}
-      sonar-project-key: {C('sonar-project-key')}
-{secrets_block(SONAR)}"""
-
-
 def mobile_package_job(platform):
     cond = HAS_ANDROID if platform == 'android' else HAS_IOS
     bid = E('inputs.android-package') if platform == 'android' else E('inputs.ios-bundle-id')
     return f"""
   package-{platform}:
     name: Build firmado {platform}
-    needs: [config, version, test, security-code, secrets]
+    needs: [config, version]
     if: {cond}
     permissions:
       contents: read
@@ -1101,10 +1120,10 @@ def mobile_distribute_job(platform, stage, needs, build_expr="needs.version.outp
 
 
 mob_dev = header('pipeline-mobile-dev', """# ORQUESTADOR · mobile (Android nativo | iOS nativo | React Native) · integración + DESARROLLO.
-#   version (X.Y.Z + build number) ─ lint/tests/Sonar ─ CodeQL/SCA/mobsfscan ─ builds firmados
-#   ─ Firebase App Distribution (grupo dev-team)""", MOB_IN) \
-    + config_job('mobile') + context_job('dev', '^(android|ios|react-native)$') + lint_secrets_jobs() + version_job('dev') \
-    + mobile_test_job() + security_code_job() + mobile_package_job('android') + mobile_package_job('ios') \
+#   version (X.Y.Z + build number) ─ builds firmados ─ Firebase App Distribution (grupo dev-team)
+#   Pruebas, cobertura, SonarQube, CodeQL/SCA, mobsfscan y gitleaks: en pipeline-pr (PR al día con la rama base + nocturno), no aquí.""", MOB_IN) \
+    + config_job('mobile') + context_job('dev', '^(android|ios|react-native)$') + lint_jobs() + version_job('dev') \
+    + mobile_package_job('android') + mobile_package_job('ios') \
     + mobile_distribute_job('android', 'dev', '[config, version, package-android]') \
     + mobile_distribute_job('ios', 'dev', '[config, version, package-ios]')
 open(f'{OUT}/pipeline-mobile-dev.yml', 'w').write(mob_dev)
@@ -1137,11 +1156,12 @@ def kobiton_job(platform):
 
 mob_gate_results = ['qa-android', 'qa-ios', 'e2e-android', 'e2e-ios']
 mob_rel = header('pipeline-mobile-release', """# ORQUESTADOR · mobile · rama de estabilización -> QA (y stores en TBD).
-#   version rc ─ tests ─ seguridad ─ builds firmados (AAB/APK · IPA app-store/ad hoc) ─ tag rc (pre-release con binarios)
-#   ─ Play internal + TestFlight + Firebase qa-team ─ E2E Kobiton en dispositivos reales ─ gates ─ [TBD] pipeline-mobile-prod""", mob_rel_in) \
-    + config_job('mobile') + context_job('release', '^(android|ios|react-native)$', changes=False) + lint_secrets_jobs() \
+#   version rc ─ builds firmados (AAB/APK · IPA app-store/ad hoc) ─ tag rc (pre-release con binarios)
+#   ─ Play internal + TestFlight + Firebase qa-team ─ E2E Kobiton en dispositivos reales ─ gates ─ [TBD] pipeline-mobile-prod
+#   Pruebas, cobertura, SonarQube, CodeQL/SCA, mobsfscan y gitleaks: en pipeline-pr (los fixes llegan a release/* por PR).""", mob_rel_in) \
+    + config_job('mobile') + context_job('release', '^(android|ios|react-native)$', changes=False) + lint_jobs() \
     + version_job('rc', 'x').replace("    needs: context\n    if: x\n", "    needs: context\n") \
-    + mobile_test_job() + security_code_job() + mobile_package_job('android') + mobile_package_job('ios') + f"""
+    + mobile_package_job('android') + mobile_package_job('ios') + f"""
   tag-rc:
     name: Tag rc
     needs: [config, version, package-android, package-ios]

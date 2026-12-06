@@ -1,8 +1,8 @@
 name: pipeline-fn-dev
 
 # ORQUESTADOR · backend-fun (Azure Functions · Python) · integración + DESARROLLO.
-#   version (vX.Y.Z-dev.N) ─ lint/pytest/Sonar/pip-audit ─ CodeQL/SCA ─ zip Run-From-Package
-#   ─ deploy func-<servicio>-dev (+smoke) ─ APIM dev ─ regresión dev
+#   version (vX.Y.Z-dev.N) ─ zip Run-From-Package ─ deploy func-<servicio>-dev (+smoke) ─ APIM dev ─ regresión dev
+#   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks: en pipeline-pr (PR al día con la rama base + nocturno), no aquí.
 #
 # Configuración (URLs de Sonar/Nexus/ACR, clústeres, Port) y secretos los resuelve la plataforma
 # (shared-config + `secrets: inherit` desde el repo del servicio). El servicio solo declara qué es.
@@ -84,7 +84,7 @@ jobs:
             *) echo "::error::branching-strategy debe ser tbd|gitflow"; exit 1 ;;
           esac
           [[ "$REF" == "$EXPECTED" ]] || { echo "::error::$STRATEGY despliega a dev solo desde $EXPECTED (rama: $REF)"; exit 1; }
-          { echo "expected-version="; echo "hotfix=false"; } >> "$GITHUB_OUTPUT
+          { echo "expected-version="; echo "hotfix=false"; } >> "$GITHUB_OUTPUT"
       - name: Clasificar archivos
         id: c
         uses: cvch29/platform-actions/shared/changed-files@main
@@ -99,12 +99,6 @@ jobs:
       contents: read
     uses: cvch29/platform-workflows/.github/workflows/quality-workflow-lint.yml@main
 
-  secrets:
-    name: Secretos
-    permissions:
-      contents: read
-    uses: cvch29/platform-workflows/.github/workflows/security-secrets.yml@main
-
   version:
     name: Versión (dev)
     needs: context
@@ -114,37 +108,21 @@ jobs:
       mode: dev
 
   build:
-    name: Build · test · Sonar · paquete
+    name: Paquete
     needs: [config, version]
     permissions:
       contents: read
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/backend-fun-build.yml@main
     with:
+      mode: package
       version: ${{ needs.version.outputs.tag }}
       python-version: ${{ inputs.python-version }}
-      sonar-host-url: ${{ needs.config.outputs.sonar-host-url }}
-      sonar-project-key: ${{ needs.config.outputs.sonar-project-key }}
       pip-index-url: ${{ needs.config.outputs.nexus-pypi-url }}
-    secrets:
-      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-
-  security-code:
-    name: Seguridad código
-    needs: [config, version]
-    permissions:
-      contents: read
-      security-events: write
-      actions: read
-      pull-requests: write
-    uses: cvch29/platform-workflows/.github/workflows/security-code.yml@main
-    with:
-      stack: ${{ inputs.stack }}
-      macos-runner: ${{ needs.config.outputs.macos-runner }}
 
   deploy-dev:
     name: Deploy dev
-    needs: [config, version, build, security-code, secrets]
+    needs: [config, version, build]
     permissions:
       contents: read
       id-token: write

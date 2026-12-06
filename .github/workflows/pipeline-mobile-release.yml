@@ -1,8 +1,9 @@
 name: pipeline-mobile-release
 
 # ORQUESTADOR · mobile · rama de estabilización -> QA (y stores en TBD).
-#   version rc ─ tests ─ seguridad ─ builds firmados (AAB/APK · IPA app-store/ad hoc) ─ tag rc (pre-release con binarios)
+#   version rc ─ builds firmados (AAB/APK · IPA app-store/ad hoc) ─ tag rc (pre-release con binarios)
 #   ─ Play internal + TestFlight + Firebase qa-team ─ E2E Kobiton en dispositivos reales ─ gates ─ [TBD] pipeline-mobile-prod
+#   Pruebas, cobertura, SonarQube, CodeQL/SCA, mobsfscan y gitleaks: en pipeline-pr (los fixes llegan a release/* por PR).
 #
 # Configuración (URLs de Sonar/Nexus/ACR, clústeres, Port) y secretos los resuelve la plataforma
 # (shared-config + `secrets: inherit` desde el repo del servicio). El servicio solo declara qué es.
@@ -113,7 +114,7 @@ jobs:
           esac
           [[ "$REF" =~ $RE ]] || { echo "::error::Rama $REF no es de estabilización válida para $STRATEGY"; exit 1; }
           HOTFIX=false; [[ "$REF" == hotfix/* ]] && HOTFIX=true
-          { echo "expected-version=${REF#*/}"; echo "hotfix=$HOTFIX"; } >> "$GITHUB_OUTPUT
+          { echo "expected-version=${REF#*/}"; echo "hotfix=$HOTFIX"; } >> "$GITHUB_OUTPUT"
 
   workflow-lint:
     name: Linters CI
@@ -123,12 +124,6 @@ jobs:
       contents: read
     uses: cvch29/platform-workflows/.github/workflows/quality-workflow-lint.yml@main
 
-  secrets:
-    name: Secretos
-    permissions:
-      contents: read
-    uses: cvch29/platform-workflows/.github/workflows/security-secrets.yml@main
-
   version:
     name: Versión (rc)
     needs: context
@@ -137,38 +132,9 @@ jobs:
       mode: rc
       expected-version: ${{ needs.context.outputs.expected-version }}
 
-  test:
-    name: Test · Sonar
-    needs: [config, version]
-    permissions:
-      contents: read
-      pull-requests: read
-    uses: cvch29/platform-workflows/.github/workflows/mobile-test.yml@main
-    with:
-      stack: ${{ inputs.stack }}
-      ios-scheme: ${{ inputs.ios-scheme }}
-      macos-runner: ${{ needs.config.outputs.macos-runner }}
-      sonar-host-url: ${{ needs.config.outputs.sonar-host-url }}
-      sonar-project-key: ${{ needs.config.outputs.sonar-project-key }}
-    secrets:
-      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-
-  security-code:
-    name: Seguridad código
-    needs: [config, version]
-    permissions:
-      contents: read
-      security-events: write
-      actions: read
-      pull-requests: write
-    uses: cvch29/platform-workflows/.github/workflows/security-code.yml@main
-    with:
-      stack: ${{ inputs.stack }}
-      macos-runner: ${{ needs.config.outputs.macos-runner }}
-
   package-android:
     name: Build firmado android
-    needs: [config, version, test, security-code, secrets]
+    needs: [config, version]
     if: contains(fromJSON('["android","react-native"]'), inputs.stack)
     permissions:
       contents: read
@@ -194,7 +160,7 @@ jobs:
 
   package-ios:
     name: Build firmado ios
-    needs: [config, version, test, security-code, secrets]
+    needs: [config, version]
     if: contains(fromJSON('["ios","react-native"]'), inputs.stack)
     permissions:
       contents: read

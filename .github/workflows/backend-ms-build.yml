@@ -1,7 +1,9 @@
 name: backend-ms-build
 
-# [backend-ms] Build + pruebas + cobertura + SonarQube (Quality Gate) + binario de runtime (artifact app-dist),
-# una sola vez en el runner, para microservicios Java (Maven), Node.js (TypeScript) o Go.
+# [backend-ms] Build de microservicios Java (Maven), Node.js (TypeScript) o Go en el runner.
+#   mode verify  (PR, nocturno, manual): build + pruebas + cobertura + SonarQube (Quality Gate)
+#   mode package (dev, release): solo compila y publica el runtime (artifact app-dist) para la imagen;
+#                la calidad ya se verificó en el PR (al día con la rama base) y se revalida cada noche.
 on:
   workflow_call:
     inputs:
@@ -14,14 +16,21 @@ on:
         type: string
         required: false
         default: "dev"
+      mode:
+        description: "verify (pruebas + Sonar) | package (solo artefacto)."
+        type: string
+        required: false
+        default: "verify"
       sonar-host-url:
-        description: "URL https de SonarQube."
+        description: "URL https de SonarQube (obligatoria en mode verify)."
         type: string
-        required: true
+        required: false
+        default: ""
       sonar-project-key:
-        description: "Clave del proyecto en SonarQube."
+        description: "Clave del proyecto en SonarQube (obligatoria en mode verify)."
         type: string
-        required: true
+        required: false
+        default: ""
       registry-url:
         description: "Repositorio de dependencias de Nexus para el stack (maven | npm | goproxy)."
         type: string
@@ -34,8 +43,8 @@ on:
         default: true
     secrets:
       SONAR_TOKEN:
-        description: "Token de SonarQube."
-        required: true
+        description: "Token de SonarQube (obligatorio en mode verify)."
+        required: false
       NEXUS_USERNAME:
         description: "Usuario de Nexus."
         required: false
@@ -55,7 +64,7 @@ permissions:
 
 jobs:
   build:
-    name: Build · test · Sonar (${{ inputs.stack }})
+    name: ${{ inputs.mode == 'package' && 'Build' || 'Build · test · Sonar' }} (${{ inputs.stack }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -65,10 +74,20 @@ jobs:
       dist-artifact: app-dist
       dist-path: ${{ inputs.stack == 'java' && 'target/extracted' || '.dist' }}
     steps:
-      - name: Validar stack
+      - name: Validar inputs
         env:
           STACK: ${{ inputs.stack }}
-        run: '[[ "$STACK" =~ ^(java|nodejs|golang)$ ]] || { echo "::error::stack debe ser java|nodejs|golang"; exit 1; }'
+          MODE: ${{ inputs.mode }}
+          SONAR_URL: ${{ inputs.sonar-host-url }}
+          SONAR_KEY: ${{ inputs.sonar-project-key }}
+          HAS_SONAR_TOKEN: ${{ secrets.SONAR_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          [[ "$STACK" =~ ^(java|nodejs|golang)$ ]] || { echo "::error::stack debe ser java|nodejs|golang"; exit 1; }
+          [[ "$MODE" =~ ^(verify|package)$ ]] || { echo "::error::mode debe ser verify|package"; exit 1; }
+          if [[ "$MODE" == "verify" ]]; then
+            [[ -n "$SONAR_URL" && -n "$SONAR_KEY" && "$HAS_SONAR_TOKEN" == "true" ]] || { echo "::error::mode verify requiere sonar-host-url, sonar-project-key y SONAR_TOKEN"; exit 1; }
+          fi
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -84,11 +103,13 @@ jobs:
           nexus-url: ${{ inputs.registry-url }}
           nexus-username: ${{ secrets.NEXUS_USERNAME }}
           nexus-password: ${{ secrets.NEXUS_PASSWORD }}
-      - name: Java · build + test + JaCoCo
+      - name: Java · build (+ test + JaCoCo en verify)
         if: inputs.stack == 'java'
         uses: cvch29/platform-actions/domains/backend-ms/java/build-test@main
+        with:
+          run-tests: ${{ inputs.mode == 'verify' }}
       - name: Java · Sonar
-        if: inputs.stack == 'java'
+        if: inputs.stack == 'java' && inputs.mode == 'verify'
         uses: cvch29/platform-actions/quality/sonar-scan@main
         with:
           scanner: maven
@@ -108,11 +129,13 @@ jobs:
         with:
           npm-registry: ${{ inputs.registry-url }}
           npm-token: ${{ secrets.NEXUS_PASSWORD }}
-      - name: Node.js · build + test + lcov
+      - name: Node.js · build (+ lint + test + lcov en verify)
         if: inputs.stack == 'nodejs'
         uses: cvch29/platform-actions/domains/backend-ms/nodejs/build-test@main
+        with:
+          run-tests: ${{ inputs.mode == 'verify' }}
       - name: Node.js · Sonar
-        if: inputs.stack == 'nodejs'
+        if: inputs.stack == 'nodejs' && inputs.mode == 'verify'
         uses: cvch29/platform-actions/quality/sonar-scan@main
         with:
           sonar-host-url: ${{ inputs.sonar-host-url }}
@@ -132,11 +155,13 @@ jobs:
         uses: cvch29/platform-actions/domains/backend-ms/golang/setup@main
         with:
           goproxy: ${{ inputs.registry-url }}
-      - name: Go · vet + test + govulncheck
+      - name: Go · vet (+ test + govulncheck en verify)
         if: inputs.stack == 'golang'
         uses: cvch29/platform-actions/domains/backend-ms/golang/build-test@main
+        with:
+          run-tests: ${{ inputs.mode == 'verify' }}
       - name: Go · Sonar
-        if: inputs.stack == 'golang'
+        if: inputs.stack == 'golang' && inputs.mode == 'verify'
         uses: cvch29/platform-actions/quality/sonar-scan@main
         with:
           sonar-host-url: ${{ inputs.sonar-host-url }}
