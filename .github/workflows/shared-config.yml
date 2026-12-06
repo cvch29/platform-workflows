@@ -150,7 +150,7 @@ jobs:
           NEXUS_PYPI_URL: ${{ vars.NEXUS_PYPI_URL || '' }}
           NEXUS_GOPROXY_URL: ${{ vars.NEXUS_GOPROXY_URL || 'https://nexus.mi-dominio.internal/repository/go-proxy' }}
           ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER || 'miacr.azurecr.io' }}
-          PLATFORM_APP_ID: ${{ vars.PLATFORM_APP_ID }}
+          PLATFORM_APP_ID: ${{ vars.PLATFORM_APP_ID || '' }}
           AKS_RG_DEV: ${{ vars.AKS_RESOURCE_GROUP_DEV || 'rg-aks-dev' }}
           AKS_DEV: ${{ vars.AKS_CLUSTER_NAME_DEV || 'aks-platform-dev' }}
           AKS_RG_QA: ${{ vars.AKS_RESOURCE_GROUP_QA || 'rg-aks-qa' }}
