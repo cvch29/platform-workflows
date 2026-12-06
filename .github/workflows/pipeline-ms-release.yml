@@ -88,7 +88,7 @@ permissions:
 jobs:
   config:
     name: Configuración
-    uses: cvch29/platform-workflows/.github/workflows/shared-config.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/shared-config.yml@main
     with:
       service-name: ${{ inputs.service-name }}
       family: ms
@@ -131,18 +131,18 @@ jobs:
     if: needs.context.outputs.workflows == 'true'
     permissions:
       contents: read
-    uses: cvch29/platform-workflows/.github/workflows/quality-workflow-lint.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/quality-workflow-lint.yml@main
 
   secrets:
     name: Secretos
     permissions:
       contents: read
-    uses: cvch29/platform-workflows/.github/workflows/security-secrets.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/security-secrets.yml@main
 
   version:
     name: Versión (rc)
     needs: context
-    uses: cvch29/platform-workflows/.github/workflows/shared-version.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/shared-version.yml@main
     with:
       mode: rc
       expected-version: ${{ needs.context.outputs.expected-version }}
@@ -153,7 +153,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    uses: cvch29/platform-workflows/.github/workflows/backend-ms-build.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/backend-ms-build.yml@main
     with:
       stack: ${{ inputs.stack }}
       version: ${{ needs.version.outputs.tag }}
@@ -173,7 +173,7 @@ jobs:
       security-events: write
       actions: read
       pull-requests: write
-    uses: cvch29/platform-workflows/.github/workflows/security-code.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/security-code.yml@main
     with:
       stack: ${{ inputs.stack }}
       macos-runner: ${{ needs.config.outputs.macos-runner }}
@@ -184,7 +184,7 @@ jobs:
     permissions:
       contents: read
       security-events: write
-    uses: cvch29/platform-workflows/.github/workflows/security-iac.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/security-iac.yml@main
     with:
       service-name: ${{ needs.config.outputs.service-name }}
       platform-app-id: ${{ needs.config.outputs.platform-app-id }}
@@ -199,7 +199,7 @@ jobs:
       contents: read
       security-events: write
       id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/platform-container.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/platform-container.yml@main
     with:
       service-name: ${{ needs.config.outputs.service-name }}
       image-tag: ${{ needs.version.outputs.tag }}
@@ -221,7 +221,7 @@ jobs:
     permissions:
       contents: write
       actions: read
-    uses: cvch29/platform-workflows/.github/workflows/platform-release.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/platform-release.yml@main
     with:
       mode: rc
       tag: ${{ needs.version.outputs.tag }}
@@ -234,7 +234,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/platform-deploy.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/platform-deploy.yml@main
     with:
       environment: qa
       service-name: ${{ needs.config.outputs.service-name }}
@@ -262,7 +262,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/backend-api-publish.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/backend-api-publish.yml@main
     with:
       environment: qa
       spec-path: ${{ inputs.openapi-path }}
@@ -283,7 +283,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/testing-regression.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/testing-regression.yml@main
     with:
       environment: qa
       service-name: ${{ needs.config.outputs.service-name }}
@@ -307,7 +307,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/testing-performance.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/testing-performance.yml@main
     with:
       service-name: ${{ needs.config.outputs.service-name }}
       namespace: ${{ inputs.namespace }}
@@ -330,7 +330,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/chaos-litmus.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/chaos-litmus.yml@main
     with:
       experiments: ${{ inputs.chaos-experiments }}
       service-name: ${{ needs.config.outputs.service-name }}
@@ -352,7 +352,7 @@ jobs:
     needs: deploy-qa
     permissions:
       contents: read
-    uses: cvch29/platform-workflows/.github/workflows/security-dast.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/security-dast.yml@main
     with:
       target-url: ${{ inputs.qa-base-url }}
       scan-type: api
@@ -406,7 +406,7 @@ jobs:
       pull-requests: write
       actions: read
       id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/pipeline-ms-prod.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/pipeline-ms-prod.yml@main
     with:
       rc-tag: ${{ needs.version.outputs.tag }}
       service-name: ${{ inputs.service-name }}

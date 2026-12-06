@@ -62,7 +62,7 @@ permissions:
 jobs:
   config:
     name: Configuración
-    uses: cvch29/platform-workflows/.github/workflows/shared-config.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/shared-config.yml@main
     with:
       service-name: ${{ inputs.service-name }}
       family: mobile
@@ -112,7 +112,7 @@ jobs:
     permissions:
       contents: write
       id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/platform-release.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/platform-release.yml@main
     with:
       mode: final
       tag: ${{ needs.readiness.outputs.final-tag }}
@@ -157,7 +157,7 @@ jobs:
       contents: read
       id-token: write
       actions: read
-    uses: cvch29/platform-workflows/.github/workflows/mobile-distribute.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/mobile-distribute.yml@main
     with:
       stage: prod
       platform: android
@@ -183,7 +183,7 @@ jobs:
       contents: read
       id-token: write
       actions: read
-    uses: cvch29/platform-workflows/.github/workflows/mobile-distribute.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/mobile-distribute.yml@main
     with:
       stage: prod
       platform: ios

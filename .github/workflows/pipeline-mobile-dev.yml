@@ -59,7 +59,7 @@ permissions:
 jobs:
   config:
     name: Configuración
-    uses: cvch29/platform-workflows/.github/workflows/shared-config.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/shared-config.yml@main
     with:
       service-name: ${{ inputs.service-name }}
       family: mobile
@@ -106,19 +106,19 @@ jobs:
     if: needs.context.outputs.workflows == 'true'
     permissions:
       contents: read
-    uses: cvch29/platform-workflows/.github/workflows/quality-workflow-lint.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/quality-workflow-lint.yml@main
 
   secrets:
     name: Secretos
     permissions:
       contents: read
-    uses: cvch29/platform-workflows/.github/workflows/security-secrets.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/security-secrets.yml@main
 
   version:
     name: Versión (dev)
     needs: context
     if: needs.context.outputs.app == 'true'
-    uses: cvch29/platform-workflows/.github/workflows/shared-version.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/shared-version.yml@main
     with:
       mode: dev
 
@@ -128,7 +128,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    uses: cvch29/platform-workflows/.github/workflows/mobile-test.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/mobile-test.yml@main
     with:
       stack: ${{ inputs.stack }}
       ios-scheme: ${{ inputs.ios-scheme }}
@@ -146,7 +146,7 @@ jobs:
       security-events: write
       actions: read
       pull-requests: write
-    uses: cvch29/platform-workflows/.github/workflows/security-code.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/security-code.yml@main
     with:
       stack: ${{ inputs.stack }}
       macos-runner: ${{ needs.config.outputs.macos-runner }}
@@ -157,7 +157,7 @@ jobs:
     if: contains(fromJSON('["android","react-native"]'), inputs.stack)
     permissions:
       contents: read
-    uses: cvch29/platform-workflows/.github/workflows/mobile-package.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/mobile-package.yml@main
     with:
       platform: android
       framework: ${{ inputs.stack == 'react-native' && 'react-native' || 'native' }}
@@ -183,7 +183,7 @@ jobs:
     if: contains(fromJSON('["ios","react-native"]'), inputs.stack)
     permissions:
       contents: read
-    uses: cvch29/platform-workflows/.github/workflows/mobile-package.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/mobile-package.yml@main
     with:
       platform: ios
       framework: ${{ inputs.stack == 'react-native' && 'react-native' || 'native' }}
@@ -211,7 +211,7 @@ jobs:
       contents: read
       id-token: write
       actions: read
-    uses: cvch29/platform-workflows/.github/workflows/mobile-distribute.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/mobile-distribute.yml@main
     with:
       stage: dev
       platform: android
@@ -240,7 +240,7 @@ jobs:
       contents: read
       id-token: write
       actions: read
-    uses: cvch29/platform-workflows/.github/workflows/mobile-distribute.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/mobile-distribute.yml@main
     with:
       stage: dev
       platform: ios

@@ -50,7 +50,7 @@ permissions:
 jobs:
   config:
     name: Configuración
-    uses: cvch29/platform-workflows/.github/workflows/shared-config.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/shared-config.yml@main
     with:
       service-name: ${{ inputs.service-name }}
       family: fn
@@ -97,19 +97,19 @@ jobs:
     if: needs.context.outputs.workflows == 'true'
     permissions:
       contents: read
-    uses: cvch29/platform-workflows/.github/workflows/quality-workflow-lint.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/quality-workflow-lint.yml@main
 
   secrets:
     name: Secretos
     permissions:
       contents: read
-    uses: cvch29/platform-workflows/.github/workflows/security-secrets.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/security-secrets.yml@main
 
   version:
     name: Versión (dev)
     needs: context
     if: needs.context.outputs.app == 'true'
-    uses: cvch29/platform-workflows/.github/workflows/shared-version.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/shared-version.yml@main
     with:
       mode: dev
 
@@ -119,7 +119,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    uses: cvch29/platform-workflows/.github/workflows/backend-fun-build.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/backend-fun-build.yml@main
     with:
       version: ${{ needs.version.outputs.tag }}
       python-version: ${{ inputs.python-version }}
@@ -137,7 +137,7 @@ jobs:
       security-events: write
       actions: read
       pull-requests: write
-    uses: cvch29/platform-workflows/.github/workflows/security-code.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/security-code.yml@main
     with:
       stack: ${{ inputs.stack }}
       macos-runner: ${{ needs.config.outputs.macos-runner }}
@@ -148,7 +148,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/backend-fun-deploy.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/backend-fun-deploy.yml@main
     with:
       environment: dev
       service-name: ${{ needs.config.outputs.service-name }}
@@ -175,7 +175,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/backend-api-publish.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/backend-api-publish.yml@main
     with:
       environment: dev
       spec-path: ${{ inputs.openapi-path }}
@@ -196,7 +196,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/testing-regression.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/testing-regression.yml@main
     with:
       environment: dev
       service-name: ${{ needs.config.outputs.service-name }}

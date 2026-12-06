@@ -6,7 +6,7 @@ Editar aquí (no a mano en los YAML) para mantener las 13 variantes consistentes
 import os
 
 A = 'v3.0.0'   # platform-actions
-W = 'v4.0.0'   # platform-workflows
+W = 'main'   # platform-workflows
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '.github', 'workflows')
 E = lambda x: '${{ ' + x + ' }}'   # expresión GitHub
 C = lambda k: E(f'needs.config.outputs.{k}')

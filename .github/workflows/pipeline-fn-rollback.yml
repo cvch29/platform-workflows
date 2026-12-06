@@ -39,7 +39,7 @@ permissions:
 jobs:
   config:
     name: Configuración
-    uses: cvch29/platform-workflows/.github/workflows/shared-config.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/shared-config.yml@main
     with:
       service-name: ${{ inputs.service-name }}
       family: fn
@@ -84,7 +84,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/backend-fun-deploy.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/backend-fun-deploy.yml@main
     with:
       environment: ${{ inputs.environment }}
       service-name: ${{ needs.config.outputs.service-name }}
