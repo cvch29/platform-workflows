@@ -48,7 +48,7 @@ permissions:
 jobs:
   config:
     name: Configuración
-    uses: mi-org/platform-workflows/.github/workflows/shared-config.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/shared-config.yml@v4.0.0
     with:
       service-name: ${{ inputs.service-name }}
       family: ms
@@ -109,7 +109,7 @@ jobs:
           persist-credentials: false
       - name: Historial GitOps
         id: history
-        uses: mi-org/platform-actions/platform-engineering/gitops-history@v3.0.0
+        uses: cvch29/platform-actions/platform-engineering/gitops-history@v3.0.0
         with:
           gitops-path: platform-charts
           environment: ${{ inputs.environment }}
@@ -122,7 +122,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: mi-org/platform-workflows/.github/workflows/platform-deploy.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/platform-deploy.yml@v4.0.0
     with:
       environment: ${{ inputs.environment }}
       change-type: rollback

@@ -7,7 +7,7 @@ servicio/.github/workflows/{pr,dev,release,prod,rollback}.yml   (secrets: inheri
    └─> pipeline-<familia>-<etapa>.yml                         orquestador
          ├─> shared-config.yml                                vars + secretos centralizados (secrets: inherit)
          └─> <dominio>-*.yml                                  secretos explícitos
-               └─> mi-org/platform-actions/<dominio>/...@v3.0.0
+               └─> cvch29/platform-actions/<dominio>/...@v3.0.0
 ```
 
 GitHub no admite subcarpetas en `.github/workflows`; el dominio va como prefijo (validado por `self-lint.yml`).

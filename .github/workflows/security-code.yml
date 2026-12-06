@@ -55,19 +55,19 @@ jobs:
           persist-credentials: false
       - name: Java · setup
         if: inputs.stack == 'java'
-        uses: mi-org/platform-actions/domains/backend-ms/java/setup@v3.0.0
+        uses: cvch29/platform-actions/domains/backend-ms/java/setup@v3.0.0
       - name: Go · setup
         if: inputs.stack == 'golang'
-        uses: mi-org/platform-actions/domains/backend-ms/golang/setup@v3.0.0
+        uses: cvch29/platform-actions/domains/backend-ms/golang/setup@v3.0.0
       - name: Android · setup
         id: android
         if: inputs.stack == 'android'
-        uses: mi-org/platform-actions/domains/mobile/android/setup@v3.0.0
+        uses: cvch29/platform-actions/domains/mobile/android/setup@v3.0.0
       - name: iOS · setup
         if: inputs.stack == 'ios'
-        uses: mi-org/platform-actions/domains/mobile/ios/setup@v3.0.0
+        uses: cvch29/platform-actions/domains/mobile/ios/setup@v3.0.0
       - name: CodeQL
-        uses: mi-org/platform-actions/security/codeql-scan@v3.0.0
+        uses: cvch29/platform-actions/security/codeql-scan@v3.0.0
         with:
           language: ${{ steps.lang.outputs.language }}
           build-mode: ${{ steps.lang.outputs.mode }}
@@ -95,7 +95,7 @@ jobs:
           deny-licenses: AGPL-1.0, AGPL-3.0, GPL-2.0, GPL-3.0, SSPL-1.0
           comment-summary-in-pr: on-failure
       - name: Trivy SCA
-        uses: mi-org/platform-actions/security/sca-scan@v3.0.0
+        uses: cvch29/platform-actions/security/sca-scan@v3.0.0
         with:
           severity: ${{ inputs.severity }}
 
@@ -113,4 +113,4 @@ jobs:
         with:
           persist-credentials: false
       - name: mobsfscan
-        uses: mi-org/platform-actions/security/mobile-sast@v3.0.0
+        uses: cvch29/platform-actions/security/mobile-sast@v3.0.0

@@ -61,16 +61,16 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Python
-        uses: mi-org/platform-actions/domains/backend-fun/python/setup@v3.0.0
+        uses: cvch29/platform-actions/domains/backend-fun/python/setup@v3.0.0
         with:
           python-version: ${{ inputs.python-version }}
           pip-index-url: ${{ inputs.pip-index-url }}
       - name: Lint + pytest + cobertura + pip-audit
-        uses: mi-org/platform-actions/domains/backend-fun/python/build-test@v3.0.0
+        uses: cvch29/platform-actions/domains/backend-fun/python/build-test@v3.0.0
         with:
           source-package: src
       - name: Sonar
-        uses: mi-org/platform-actions/quality/sonar-scan@v3.0.0
+        uses: cvch29/platform-actions/quality/sonar-scan@v3.0.0
         with:
           sonar-host-url: ${{ inputs.sonar-host-url }}
           sonar-token: ${{ secrets.SONAR_TOKEN }}
@@ -83,7 +83,7 @@ jobs:
       - name: Paquete Run-From-Package
         id: pkg
         if: inputs.version != ''
-        uses: mi-org/platform-actions/domains/backend-fun/python/package@v3.0.0
+        uses: cvch29/platform-actions/domains/backend-fun/python/package@v3.0.0
         with:
           version: ${{ inputs.version }}
           python-version: ${{ inputs.python-version }}

@@ -58,7 +58,7 @@ permissions:
 jobs:
   config:
     name: Configuración
-    uses: mi-org/platform-workflows/.github/workflows/shared-config.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/shared-config.yml@v4.0.0
     with:
       service-name: ${{ inputs.service-name }}
       family: fn
@@ -95,7 +95,7 @@ jobs:
           persist-credentials: false
       - name: Validar rc
         id: check
-        uses: mi-org/platform-actions/platform-engineering/release-readiness@v3.0.0
+        uses: cvch29/platform-actions/platform-engineering/release-readiness@v3.0.0
         with:
           rc-tag: ${{ steps.rc.outputs.tag }}
           github-token: ${{ github.token }}
@@ -108,7 +108,7 @@ jobs:
     permissions:
       contents: write
       id-token: write
-    uses: mi-org/platform-workflows/.github/workflows/platform-release.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/platform-release.yml@v4.0.0
     with:
       mode: final
       tag: ${{ needs.readiness.outputs.final-tag }}
@@ -127,7 +127,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: mi-org/platform-workflows/.github/workflows/backend-fun-deploy.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/backend-fun-deploy.yml@v4.0.0
     with:
       environment: prod
       service-name: ${{ needs.config.outputs.service-name }}
@@ -152,7 +152,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: mi-org/platform-workflows/.github/workflows/backend-api-publish.yml@v4.0.0
+    uses: cvch29/platform-workflows/.github/workflows/backend-api-publish.yml@v4.0.0
     with:
       environment: prod
       spec-path: ${{ inputs.openapi-path }}
@@ -185,7 +185,7 @@ jobs:
           permission-contents: read
           permission-pull-requests: write
       - name: PR main -> ${{ inputs.backmerge-to }}
-        uses: mi-org/platform-actions/shared/gitflow-backmerge@v3.0.0
+        uses: cvch29/platform-actions/shared/gitflow-backmerge@v3.0.0
         with:
           github-token: ${{ steps.token.outputs.token }}
           release-tag: ${{ needs.readiness.outputs.final-tag }}

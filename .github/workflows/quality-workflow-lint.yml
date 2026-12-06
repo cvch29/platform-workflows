@@ -27,6 +27,6 @@ jobs:
         with:
           persist-credentials: false
       - name: Linters de workflows
-        uses: mi-org/platform-actions/quality/workflow-lint@v3.0.0
+        uses: cvch29/platform-actions/quality/workflow-lint@v3.0.0
         with:
           zizmor-min-severity: ${{ inputs.zizmor-min-severity }}

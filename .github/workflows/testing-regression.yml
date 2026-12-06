@@ -107,26 +107,26 @@ jobs:
           permission-contents: read
       - name: Azure login (OIDC)
         if: inputs.target-mode == 'port-forward' || inputs.function-app != ''
-        uses: mi-org/platform-actions/shared/azure-login@v3.0.0
+        uses: cvch29/platform-actions/shared/azure-login@v3.0.0
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       - name: Conectar AKS
         if: inputs.target-mode == 'port-forward'
-        uses: mi-org/platform-actions/shared/aks-connect@v3.0.0
+        uses: cvch29/platform-actions/shared/aks-connect@v3.0.0
         with:
           resource-group: ${{ inputs.aks-resource-group }}
           cluster-name: ${{ inputs.aks-cluster-name }}
       - name: Llave de función
         id: fnkey
         if: inputs.function-app != ''
-        uses: mi-org/platform-actions/domains/backend-fun/azure-functions/function-key@v3.0.0
+        uses: cvch29/platform-actions/domains/backend-fun/azure-functions/function-key@v3.0.0
         with:
           resource-group: ${{ inputs.function-resource-group }}
           app-name: ${{ inputs.function-app }}
       - name: Karate @regression
-        uses: mi-org/platform-actions/testing-automation/karate-tests@v3.0.0
+        uses: cvch29/platform-actions/testing-automation/karate-tests@v3.0.0
         with:
           suite: regression
           target-mode: ${{ inputs.target-mode }}

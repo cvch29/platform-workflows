@@ -78,7 +78,7 @@ jobs:
           repositories: platform-testing-automation
           permission-contents: read
       - name: Kobiton + Appium
-        uses: mi-org/platform-actions/testing-automation/kobiton-appium@v3.0.0
+        uses: cvch29/platform-actions/testing-automation/kobiton-appium@v3.0.0
         with:
           app-path: ${{ steps.app.outputs.path }}
           platform: ${{ inputs.platform }}

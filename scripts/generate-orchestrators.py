@@ -15,11 +15,11 @@ MOBILE = '["android","ios","react-native"]'
 
 
 def wf(name):
-    return f'mi-org/platform-workflows/.github/workflows/{name}.yml@{W}'
+    return f'cvch29/platform-workflows/.github/workflows/{name}.yml@{W}'
 
 
 def act(path):
-    return f'mi-org/platform-actions/{path}@{A}'
+    return f'cvch29/platform-actions/{path}@{A}'
 
 
 def inp(name, desc, typ='string', req=True, default=None, choice=None):

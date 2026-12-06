@@ -85,18 +85,18 @@ jobs:
           repositories: platform-chaos-engineering
           permission-contents: read
       - name: Azure login (OIDC)
-        uses: mi-org/platform-actions/shared/azure-login@v3.0.0
+        uses: cvch29/platform-actions/shared/azure-login@v3.0.0
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       - name: Conectar AKS
-        uses: mi-org/platform-actions/shared/aks-connect@v3.0.0
+        uses: cvch29/platform-actions/shared/aks-connect@v3.0.0
         with:
           resource-group: ${{ inputs.aks-resource-group }}
           cluster-name: ${{ inputs.aks-cluster-name }}
       - name: Litmus
-        uses: mi-org/platform-actions/chaos-engineering/litmus-experiment@v3.0.0
+        uses: cvch29/platform-actions/chaos-engineering/litmus-experiment@v3.0.0
         with:
           experiment: ${{ matrix.experiment }}
           service-name: ${{ inputs.service-name }}
