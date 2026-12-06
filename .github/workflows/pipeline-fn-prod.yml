@@ -78,6 +78,7 @@ jobs:
     needs: [validation]
     permissions:
       contents: write
+      actions: read # techo: platform-release valida también el job rc aunque mode=final lo salte
       id-token: write
     uses: cvch29/platform-workflows/.github/workflows/platform-release.yml@main
     with:

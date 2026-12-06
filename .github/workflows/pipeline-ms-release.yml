@@ -142,6 +142,7 @@ jobs:
     permissions:
       contents: write
       actions: read
+      id-token: write # techo: platform-release valida también el job final (OIDC) aunque mode=rc lo salte
     uses: cvch29/platform-workflows/.github/workflows/platform-release.yml@main
     with:
       mode: rc

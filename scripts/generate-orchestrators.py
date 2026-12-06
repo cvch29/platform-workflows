@@ -306,6 +306,7 @@ def tag_rc_job(needs, assets_artifact='', kind='image'):
     permissions:
       contents: write
       actions: read
+      id-token: write # techo: platform-release valida también el job final (OIDC) aunque mode=rc lo salte
     uses: {wf('platform-release')}
     with:
       mode: rc
@@ -539,6 +540,7 @@ def release_final_job(kind):
     needs: [validation]
     permissions:
       contents: write
+      actions: read # techo: platform-release valida también el job rc aunque mode=final lo salte
       id-token: write
     uses: {wf('platform-release')}
     with:
@@ -927,6 +929,7 @@ mob_rel = header('pipeline-mobile-release', """# ORQUESTADOR · mobile · rama d
     permissions:
       contents: write
       actions: read
+      id-token: write # techo: platform-release valida también el job final (OIDC) aunque mode=rc lo salte
     uses: {wf('platform-release')}
     with:
       mode: rc
