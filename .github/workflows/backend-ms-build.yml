@@ -79,17 +79,17 @@ jobs:
       # ---------------- Java (Maven)
       - name: Java · setup
         if: inputs.stack == 'java'
-        uses: cvch29/platform-actions/domains/backend-ms/java/setup@v3.0.0
+        uses: cvch29/platform-actions/domains/backend-ms/java/setup@main
         with:
           nexus-url: ${{ inputs.registry-url }}
           nexus-username: ${{ secrets.NEXUS_USERNAME }}
           nexus-password: ${{ secrets.NEXUS_PASSWORD }}
       - name: Java · build + test + JaCoCo
         if: inputs.stack == 'java'
-        uses: cvch29/platform-actions/domains/backend-ms/java/build-test@v3.0.0
+        uses: cvch29/platform-actions/domains/backend-ms/java/build-test@main
       - name: Java · Sonar
         if: inputs.stack == 'java'
-        uses: cvch29/platform-actions/quality/sonar-scan@v3.0.0
+        uses: cvch29/platform-actions/quality/sonar-scan@main
         with:
           scanner: maven
           sonar-host-url: ${{ inputs.sonar-host-url }}
@@ -97,23 +97,23 @@ jobs:
           project-key: ${{ inputs.sonar-project-key }}
       - name: Java · dist (capas Spring Boot)
         if: inputs.stack == 'java' && inputs.publish-dist
-        uses: cvch29/platform-actions/domains/backend-ms/java/dist@v3.0.0
+        uses: cvch29/platform-actions/domains/backend-ms/java/dist@main
         with:
           jar-name: app.jar
 
       # ---------------- Node.js (TypeScript)
       - name: Node.js · setup
         if: inputs.stack == 'nodejs'
-        uses: cvch29/platform-actions/domains/backend-ms/nodejs/setup@v3.0.0
+        uses: cvch29/platform-actions/domains/backend-ms/nodejs/setup@main
         with:
           npm-registry: ${{ inputs.registry-url }}
           npm-token: ${{ secrets.NEXUS_PASSWORD }}
       - name: Node.js · build + test + lcov
         if: inputs.stack == 'nodejs'
-        uses: cvch29/platform-actions/domains/backend-ms/nodejs/build-test@v3.0.0
+        uses: cvch29/platform-actions/domains/backend-ms/nodejs/build-test@main
       - name: Node.js · Sonar
         if: inputs.stack == 'nodejs'
-        uses: cvch29/platform-actions/quality/sonar-scan@v3.0.0
+        uses: cvch29/platform-actions/quality/sonar-scan@main
         with:
           sonar-host-url: ${{ inputs.sonar-host-url }}
           sonar-token: ${{ secrets.SONAR_TOKEN }}
@@ -124,20 +124,20 @@ jobs:
             sonar.javascript.lcov.reportPaths=coverage/lcov.info
       - name: Node.js · dist
         if: inputs.stack == 'nodejs' && inputs.publish-dist
-        uses: cvch29/platform-actions/domains/backend-ms/nodejs/dist@v3.0.0
+        uses: cvch29/platform-actions/domains/backend-ms/nodejs/dist@main
 
       # ---------------- Go
       - name: Go · setup
         if: inputs.stack == 'golang'
-        uses: cvch29/platform-actions/domains/backend-ms/golang/setup@v3.0.0
+        uses: cvch29/platform-actions/domains/backend-ms/golang/setup@main
         with:
           goproxy: ${{ inputs.registry-url }}
       - name: Go · vet + test + govulncheck
         if: inputs.stack == 'golang'
-        uses: cvch29/platform-actions/domains/backend-ms/golang/build-test@v3.0.0
+        uses: cvch29/platform-actions/domains/backend-ms/golang/build-test@main
       - name: Go · Sonar
         if: inputs.stack == 'golang'
-        uses: cvch29/platform-actions/quality/sonar-scan@v3.0.0
+        uses: cvch29/platform-actions/quality/sonar-scan@main
         with:
           sonar-host-url: ${{ inputs.sonar-host-url }}
           sonar-token: ${{ secrets.SONAR_TOKEN }}
@@ -151,6 +151,6 @@ jobs:
             sonar.coverage.exclusions=cmd/**
       - name: Go · dist (binario estático)
         if: inputs.stack == 'golang' && inputs.publish-dist
-        uses: cvch29/platform-actions/domains/backend-ms/golang/dist@v3.0.0
+        uses: cvch29/platform-actions/domains/backend-ms/golang/dist@main
         with:
           version: ${{ inputs.version }}

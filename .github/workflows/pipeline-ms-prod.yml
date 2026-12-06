@@ -108,7 +108,7 @@ jobs:
           persist-credentials: false
       - name: Validar rc
         id: check
-        uses: cvch29/platform-actions/platform-engineering/release-readiness@v3.0.0
+        uses: cvch29/platform-actions/platform-engineering/release-readiness@main
         with:
           rc-tag: ${{ steps.rc.outputs.tag }}
           github-token: ${{ github.token }}
@@ -202,7 +202,7 @@ jobs:
           permission-contents: read
           permission-pull-requests: write
       - name: PR main -> ${{ inputs.backmerge-to }}
-        uses: cvch29/platform-actions/shared/gitflow-backmerge@v3.0.0
+        uses: cvch29/platform-actions/shared/gitflow-backmerge@main
         with:
           github-token: ${{ steps.token.outputs.token }}
           release-tag: ${{ needs.readiness.outputs.final-tag }}

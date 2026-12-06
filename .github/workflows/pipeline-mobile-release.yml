@@ -352,7 +352,7 @@ jobs:
           [[ "$P" == "true" ]] || { echo "::error::Gates de qa no aprobados"; exit 1; }
       - name: Port · gates del rc
         if: always() && needs.config.outputs.port-enabled == 'true'
-        uses: cvch29/platform-actions/platform-engineering/port-report@v3.0.0
+        uses: cvch29/platform-actions/platform-engineering/port-report@main
         with:
           client-id: ${{ secrets.PORT_CLIENT_ID }}
           client-secret: ${{ secrets.PORT_CLIENT_SECRET }}

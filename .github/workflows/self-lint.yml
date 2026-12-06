@@ -29,7 +29,7 @@ jobs:
           BAD=$(ls .github/workflows | grep -vE '^(pipeline|shared|quality|security|testing|chaos|platform)-[a-z0-9-]+\.yml$|^self-lint\.yml$' || true)
           [[ -z "$BAD" ]] || { echo "::error::Workflows fuera de convención:"; echo "$BAD"; exit 1; }
       - name: Linters
-        uses: cvch29/platform-actions/quality/workflow-lint@v3.0.0
+        uses: cvch29/platform-actions/quality/workflow-lint@main
       - name: JSON de Port válidos
         run: |
           for f in port/blueprints/*.json port/scorecards/*.json; do jq -e . "$f" >/dev/null || { echo "::error file=$f::JSON inválido"; exit 1; }; done

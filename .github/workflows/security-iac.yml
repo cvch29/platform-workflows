@@ -62,14 +62,14 @@ jobs:
           path: platform-charts
           persist-credentials: false
       - name: Helm contrato + Kyverno
-        uses: cvch29/platform-actions/platform-engineering/helm-validate@v3.0.0
+        uses: cvch29/platform-actions/platform-engineering/helm-validate@main
         with:
           service-name: ${{ inputs.service-name }}
           service-values: helm/values.yaml
           platform-charts-path: platform-charts
           output-dir: rendered
       - name: Hadolint + Trivy config
-        uses: cvch29/platform-actions/security/iac-scan@v3.0.0
+        uses: cvch29/platform-actions/security/iac-scan@main
         with:
           dockerfile: Dockerfile
           manifests-dir: rendered

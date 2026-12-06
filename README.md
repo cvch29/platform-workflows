@@ -7,7 +7,7 @@ servicio/.github/workflows/{pr,dev,release,prod,rollback}.yml   (secrets: inheri
    └─> pipeline-<familia>-<etapa>.yml                         orquestador
          ├─> shared-config.yml                                vars + secretos centralizados (secrets: inherit)
          └─> <dominio>-*.yml                                  secretos explícitos
-               └─> cvch29/platform-actions/<dominio>/...@v3.0.0
+               └─> cvch29/platform-actions/<dominio>/...@main
 ```
 
 GitHub no admite subcarpetas en `.github/workflows`; el dominio va como prefijo (validado por `self-lint.yml`).
@@ -62,5 +62,5 @@ El job `gate` (`PR / PR gate`) es el único check requerido: agrega los resultad
 
 - `permissions: contents: read` a nivel de workflow; cada job amplía solo lo necesario.
 - `secrets: inherit` solo en caller → orquestador y orquestador → `shared-config`; los workflows de dominio reciben secretos explícitos. Los de producción son secrets del environment `prod` del servicio.
-- Referencias internas por tag inmutable (workflows `@main`, actions `@v3.0.0`); terceros por SHA.
+- Referencias internas por tag inmutable (workflows `@main`, actions `@main`); terceros por SHA.
 - Los orquestadores se generan con un script y se validan con actionlint, yamllint y zizmor en `self-lint.yml`.

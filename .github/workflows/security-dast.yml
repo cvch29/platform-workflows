@@ -30,7 +30,7 @@ jobs:
         with:
           persist-credentials: false
       - name: DAST
-        uses: cvch29/platform-actions/security/dast-scan@v3.0.0
+        uses: cvch29/platform-actions/security/dast-scan@main
         with:
           target-url: ${{ inputs.target-url }}
           scan-type: ${{ inputs.scan-type }}

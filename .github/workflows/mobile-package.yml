@@ -107,7 +107,7 @@ jobs:
 
       - name: React Native · prebuild nativo
         if: inputs.framework == 'react-native'
-        uses: cvch29/platform-actions/domains/mobile/react-native/setup@v3.0.0
+        uses: cvch29/platform-actions/domains/mobile/react-native/setup@main
         with:
           prebuild-platform: ${{ inputs.platform }}
 
@@ -115,13 +115,13 @@ jobs:
       - name: Android · setup
         id: android
         if: inputs.platform == 'android'
-        uses: cvch29/platform-actions/domains/mobile/android/setup@v3.0.0
+        uses: cvch29/platform-actions/domains/mobile/android/setup@main
         with:
           working-directory: ${{ inputs.framework == 'react-native' && 'android' || '.' }}
       - name: Android · AAB + APK firmados
         id: aab
         if: inputs.platform == 'android'
-        uses: cvch29/platform-actions/domains/mobile/android/build-release@v3.0.0
+        uses: cvch29/platform-actions/domains/mobile/android/build-release@main
         with:
           gradle: ${{ steps.android.outputs.gradle }}
           working-directory: ${{ inputs.framework == 'react-native' && 'android' || '.' }}
@@ -136,13 +136,13 @@ jobs:
       # ---------------- iOS
       - name: iOS · setup
         if: inputs.platform == 'ios'
-        uses: cvch29/platform-actions/domains/mobile/ios/setup@v3.0.0
+        uses: cvch29/platform-actions/domains/mobile/ios/setup@main
         with:
           working-directory: ${{ inputs.framework == 'react-native' && 'ios' || '.' }}
       - name: iOS · IPA App Store
         id: ipa
         if: inputs.platform == 'ios'
-        uses: cvch29/platform-actions/domains/mobile/ios/build-release@v3.0.0
+        uses: cvch29/platform-actions/domains/mobile/ios/build-release@main
         with:
           working-directory: ${{ inputs.framework == 'react-native' && 'ios' || '.' }}
           scheme: ${{ inputs.ios-scheme }}
@@ -158,7 +158,7 @@ jobs:
       - name: iOS · IPA Ad Hoc (Firebase / Kobiton)
         id: adhoc
         if: inputs.platform == 'ios' && env.HAS_ADHOC == 'true'
-        uses: cvch29/platform-actions/domains/mobile/ios/build-release@v3.0.0
+        uses: cvch29/platform-actions/domains/mobile/ios/build-release@main
         with:
           working-directory: ${{ inputs.framework == 'react-native' && 'ios' || '.' }}
           scheme: ${{ inputs.ios-scheme }}

@@ -84,7 +84,7 @@ jobs:
           [[ "$STRATEGY" =~ ^(tbd|gitflow)$ ]] || { echo "::error::branching-strategy debe ser tbd|gitflow"; exit 1; }
       - name: Clasificar archivos
         id: c
-        uses: cvch29/platform-actions/shared/changed-files@v3.0.0
+        uses: cvch29/platform-actions/shared/changed-files@main
         with:
           github-token: ${{ github.token }}
           app-pattern: '^(src/|app/|lib/|cmd/|internal/|tests?/|Sources/|Tests/|__tests__/|pom\.xml$|build\.gradle|settings\.gradle|gradle/|package(-lock)?\.json$|go\.(mod|sum)$|requirements.*\.txt$|function_app\.py$|host\.json$|project\.yml$|app\.json$|Dockerfile$|\.dockerignore$|helm/|api/|openapi|\.trivyignore$|CHANGELOG\.md$)'

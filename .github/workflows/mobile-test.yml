@@ -60,15 +60,15 @@ jobs:
       - name: Android · setup
         id: android
         if: inputs.stack == 'android'
-        uses: cvch29/platform-actions/domains/mobile/android/setup@v3.0.0
+        uses: cvch29/platform-actions/domains/mobile/android/setup@main
       - name: Android · lint + unit tests + JaCoCo
         if: inputs.stack == 'android'
-        uses: cvch29/platform-actions/domains/mobile/android/build-test@v3.0.0
+        uses: cvch29/platform-actions/domains/mobile/android/build-test@main
         with:
           gradle: ${{ steps.android.outputs.gradle }}
       - name: Android · Sonar
         if: inputs.stack == 'android'
-        uses: cvch29/platform-actions/quality/sonar-scan@v3.0.0
+        uses: cvch29/platform-actions/quality/sonar-scan@main
         with:
           sonar-host-url: ${{ inputs.sonar-host-url }}
           sonar-token: ${{ secrets.SONAR_TOKEN }}
@@ -83,15 +83,15 @@ jobs:
       # ---------------- iOS
       - name: iOS · setup
         if: inputs.stack == 'ios'
-        uses: cvch29/platform-actions/domains/mobile/ios/setup@v3.0.0
+        uses: cvch29/platform-actions/domains/mobile/ios/setup@main
       - name: iOS · xcodebuild test + cobertura
         if: inputs.stack == 'ios'
-        uses: cvch29/platform-actions/domains/mobile/ios/build-test@v3.0.0
+        uses: cvch29/platform-actions/domains/mobile/ios/build-test@main
         with:
           scheme: ${{ inputs.ios-scheme }}
       - name: iOS · Sonar
         if: inputs.stack == 'ios'
-        uses: cvch29/platform-actions/quality/sonar-scan@v3.0.0
+        uses: cvch29/platform-actions/quality/sonar-scan@main
         with:
           sonar-host-url: ${{ inputs.sonar-host-url }}
           sonar-token: ${{ secrets.SONAR_TOKEN }}
@@ -104,13 +104,13 @@ jobs:
       # ---------------- React Native
       - name: React Native · setup
         if: inputs.stack == 'react-native'
-        uses: cvch29/platform-actions/domains/mobile/react-native/setup@v3.0.0
+        uses: cvch29/platform-actions/domains/mobile/react-native/setup@main
       - name: React Native · typecheck + lint + jest
         if: inputs.stack == 'react-native'
-        uses: cvch29/platform-actions/domains/mobile/react-native/build-test@v3.0.0
+        uses: cvch29/platform-actions/domains/mobile/react-native/build-test@main
       - name: React Native · Sonar
         if: inputs.stack == 'react-native'
-        uses: cvch29/platform-actions/quality/sonar-scan@v3.0.0
+        uses: cvch29/platform-actions/quality/sonar-scan@main
         with:
           sonar-host-url: ${{ inputs.sonar-host-url }}
           sonar-token: ${{ secrets.SONAR_TOKEN }}

@@ -121,7 +121,7 @@ jobs:
       # ---------------- dev / qa · Firebase App Distribution
       - name: Firebase App Distribution
         if: contains(fromJSON('["dev","qa"]'), inputs.stage) && inputs.firebase-app-id != ''
-        uses: cvch29/platform-actions/domains/mobile/distribute/firebase@v3.0.0
+        uses: cvch29/platform-actions/domains/mobile/distribute/firebase@main
         with:
           app-id: ${{ inputs.firebase-app-id }}
           file: ${{ inputs.platform == 'android' && '.bin/app-release.apk' || '.bin/app-adhoc.ipa' }}
@@ -133,7 +133,7 @@ jobs:
       # ---------------- qa · stores (pruebas internas)
       - name: Google Play · internal
         if: inputs.stage == 'qa' && inputs.platform == 'android'
-        uses: cvch29/platform-actions/domains/mobile/distribute/google-play@v3.0.0
+        uses: cvch29/platform-actions/domains/mobile/distribute/google-play@main
         with:
           operation: upload
           package-name: ${{ inputs.bundle-id }}
@@ -142,7 +142,7 @@ jobs:
           aab-path: .bin/app-release.aab
       - name: TestFlight · interno
         if: inputs.stage == 'qa' && inputs.platform == 'ios'
-        uses: cvch29/platform-actions/domains/mobile/distribute/app-store@v3.0.0
+        uses: cvch29/platform-actions/domains/mobile/distribute/app-store@main
         with:
           operation: testflight
           bundle-id: ${{ inputs.bundle-id }}
@@ -154,7 +154,7 @@ jobs:
       # ---------------- prod · mismo build probado en qa
       - name: Google Play · promote internal -> production (rollout escalonado)
         if: inputs.stage == 'prod' && inputs.platform == 'android'
-        uses: cvch29/platform-actions/domains/mobile/distribute/google-play@v3.0.0
+        uses: cvch29/platform-actions/domains/mobile/distribute/google-play@main
         with:
           operation: promote
           package-name: ${{ inputs.bundle-id }}
@@ -165,7 +165,7 @@ jobs:
           rollout: ${{ inputs.play-rollout }}
       - name: App Store · revisión + phased release
         if: inputs.stage == 'prod' && inputs.platform == 'ios'
-        uses: cvch29/platform-actions/domains/mobile/distribute/app-store@v3.0.0
+        uses: cvch29/platform-actions/domains/mobile/distribute/app-store@main
         with:
           operation: submit
           bundle-id: ${{ inputs.bundle-id }}
@@ -178,7 +178,7 @@ jobs:
       # ---------------- halt · rollback móvil
       - name: Google Play · halt rollout
         if: inputs.stage == 'halt' && inputs.platform == 'android'
-        uses: cvch29/platform-actions/domains/mobile/distribute/google-play@v3.0.0
+        uses: cvch29/platform-actions/domains/mobile/distribute/google-play@main
         with:
           operation: halt
           package-name: ${{ inputs.bundle-id }}
@@ -187,7 +187,7 @@ jobs:
           version-code: ${{ inputs.build-number }}
       - name: App Store · pausar phased release
         if: inputs.stage == 'halt' && inputs.platform == 'ios'
-        uses: cvch29/platform-actions/domains/mobile/distribute/app-store@v3.0.0
+        uses: cvch29/platform-actions/domains/mobile/distribute/app-store@main
         with:
           operation: pause
           bundle-id: ${{ inputs.bundle-id }}
@@ -198,7 +198,7 @@ jobs:
 
       - name: Port · distribución
         if: always() && inputs.port-enabled
-        uses: cvch29/platform-actions/platform-engineering/port-report@v3.0.0
+        uses: cvch29/platform-actions/platform-engineering/port-report@main
         with:
           client-id: ${{ secrets.PORT_CLIENT_ID }}
           client-secret: ${{ secrets.PORT_CLIENT_SECRET }}

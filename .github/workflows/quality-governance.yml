@@ -47,7 +47,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Governance del PR
-        uses: cvch29/platform-actions/quality/pr-governance@v3.0.0
+        uses: cvch29/platform-actions/quality/pr-governance@main
         with:
           github-token: ${{ github.token }}
           branching-strategy: ${{ inputs.branching-strategy }}
@@ -69,7 +69,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Commits
-        uses: cvch29/platform-actions/quality/commit-lint@v3.0.0
+        uses: cvch29/platform-actions/quality/commit-lint@main
         with:
           github-token: ${{ github.token }}
           require-signed-commits: ${{ inputs.require-signed-commits }}

@@ -86,7 +86,7 @@ jobs:
           merge-multiple: true
           path: .release-assets
       - name: Tag Git rc (+ pre-release con assets)
-        uses: cvch29/platform-actions/shared/release-tag@v3.0.0
+        uses: cvch29/platform-actions/shared/release-tag@main
         with:
           github-token: ${{ github.token }}
           tag: ${{ inputs.tag }}
@@ -121,7 +121,7 @@ jobs:
 
       - name: Azure login (OIDC)
         if: inputs.artifact-kind == 'image'
-        uses: cvch29/platform-actions/shared/azure-login@v3.0.0
+        uses: cvch29/platform-actions/shared/azure-login@main
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -130,7 +130,7 @@ jobs:
       - name: Promover imagen rc -> final (mismo digest, sin recompilar)
         id: promote
         if: inputs.artifact-kind == 'image'
-        uses: cvch29/platform-actions/platform-engineering/image-promote@v3.0.0
+        uses: cvch29/platform-actions/platform-engineering/image-promote@main
         with:
           registry: ${{ inputs.registry }}
           image-name: ${{ inputs.service-name }}
@@ -150,7 +150,7 @@ jobs:
           cd .release-assets
           for f in SHA256SUMS* *.sha256; do [[ -f "$f" ]] && shasum -a 256 -c "$f"; done
       - name: Tag Git final + GitHub Release
-        uses: cvch29/platform-actions/shared/release-tag@v3.0.0
+        uses: cvch29/platform-actions/shared/release-tag@main
         with:
           github-token: ${{ github.token }}
           tag: ${{ inputs.tag }}
@@ -159,7 +159,7 @@ jobs:
 
       - name: Port · release liberado
         if: inputs.port-enabled
-        uses: cvch29/platform-actions/platform-engineering/port-report@v3.0.0
+        uses: cvch29/platform-actions/platform-engineering/port-report@main
         with:
           client-id: ${{ secrets.PORT_CLIENT_ID }}
           client-secret: ${{ secrets.PORT_CLIENT_SECRET }}

@@ -96,7 +96,7 @@ jobs:
           { echo "expected-version="; echo "hotfix=false"; } >> "$GITHUB_OUTPUT
       - name: Clasificar archivos
         id: c
-        uses: cvch29/platform-actions/shared/changed-files@v3.0.0
+        uses: cvch29/platform-actions/shared/changed-files@main
         with:
           github-token: ${{ github.token }}
 

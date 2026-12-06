@@ -109,7 +109,7 @@ jobs:
           persist-credentials: false
       - name: Historial GitOps
         id: history
-        uses: cvch29/platform-actions/platform-engineering/gitops-history@v3.0.0
+        uses: cvch29/platform-actions/platform-engineering/gitops-history@main
         with:
           gitops-path: platform-charts
           environment: ${{ inputs.environment }}

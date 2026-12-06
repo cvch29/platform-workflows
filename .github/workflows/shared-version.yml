@@ -48,7 +48,7 @@ jobs:
           persist-credentials: false
       - name: Versión
         id: v
-        uses: cvch29/platform-actions/shared/version-resolve@v3.0.0
+        uses: cvch29/platform-actions/shared/version-resolve@main
         with:
           mode: ${{ inputs.mode }}
           expected-version: ${{ inputs.expected-version }}

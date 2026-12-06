@@ -151,7 +151,7 @@ jobs:
           echo "zip=$PWD/$(ls function-*.zip | head -1)" >> "$GITHUB_OUTPUT"
 
       - name: Azure login (OIDC)
-        uses: cvch29/platform-actions/shared/azure-login@v3.0.0
+        uses: cvch29/platform-actions/shared/azure-login@main
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -160,7 +160,7 @@ jobs:
       - name: Desplegar (dev/qa directo · prod a staging)
         id: deploy
         if: inputs.package-source != 'swap'
-        uses: cvch29/platform-actions/domains/backend-fun/azure-functions/deploy@v3.0.0
+        uses: cvch29/platform-actions/domains/backend-fun/azure-functions/deploy@main
         with:
           resource-group: ${{ inputs.resource-group }}
           app-name: func-${{ inputs.service-name }}-${{ inputs.environment }}
@@ -183,7 +183,7 @@ jobs:
       - name: Llave de función (smoke)
         id: fnkey
         if: inputs.package-source != 'swap'
-        uses: cvch29/platform-actions/domains/backend-fun/azure-functions/function-key@v3.0.0
+        uses: cvch29/platform-actions/domains/backend-fun/azure-functions/function-key@main
         with:
           resource-group: ${{ inputs.resource-group }}
           app-name: func-${{ inputs.service-name }}-${{ inputs.environment }}
@@ -191,7 +191,7 @@ jobs:
 
       - name: Smoke (${{ inputs.environment == 'prod' && 'slot staging' || inputs.environment }})
         if: inputs.package-source != 'swap'
-        uses: cvch29/platform-actions/testing-automation/karate-tests@v3.0.0
+        uses: cvch29/platform-actions/testing-automation/karate-tests@main
         with:
           suite: smoke
           target-mode: url
@@ -206,7 +206,7 @@ jobs:
 
       - name: Swap staging -> producción (blue/green)
         if: inputs.environment == 'prod'
-        uses: cvch29/platform-actions/domains/backend-fun/azure-functions/slot-swap@v3.0.0
+        uses: cvch29/platform-actions/domains/backend-fun/azure-functions/slot-swap@main
         with:
           resource-group: ${{ inputs.resource-group }}
           app-name: func-${{ inputs.service-name }}-prod
@@ -221,7 +221,7 @@ jobs:
 
       - name: Port · despliegue
         if: always() && inputs.port-enabled
-        uses: cvch29/platform-actions/platform-engineering/port-report@v3.0.0
+        uses: cvch29/platform-actions/platform-engineering/port-report@main
         with:
           client-id: ${{ secrets.PORT_CLIENT_ID }}
           client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
