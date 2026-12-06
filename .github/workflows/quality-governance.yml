@@ -1,0 +1,77 @@
+name: quality-governance
+
+# [quality] Gobierno del PR y de los commits: estructura del título (tipo(scope): asunto [TICKET]),
+# flujo de ramas según la estrategia, plantilla, tamaño, CHANGELOG, commitlint y firmas.
+on:
+  workflow_call:
+    inputs:
+      branching-strategy:
+        description: "Estrategia de ramas (tbd | gitflow)."
+        type: string
+        required: true
+      ticket-pattern:
+        description: "Regex del ticket exigido en título o rama (vacío = no exigir)."
+        type: string
+        required: false
+        default: "[A-Z][A-Z0-9]+-[0-9]+"
+      max-changed-lines:
+        description: "Máximo de líneas cambiadas permitidas en el PR (50-5000)."
+        type: number
+        required: false
+        default: 800
+      require-signed-commits:
+        description: "Exigir commits firmados y verificados."
+        type: boolean
+        required: false
+        default: true
+      require-changelog:
+        description: "Exigir entrada en CHANGELOG.md cuando cambia src/."
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  pr-lint:
+    name: PR lint (título, ramas, plantilla)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Governance del PR
+        uses: mi-org/platform-actions/quality/pr-governance@v3.0.0
+        with:
+          github-token: ${{ github.token }}
+          branching-strategy: ${{ inputs.branching-strategy }}
+          ticket-pattern: ${{ inputs.ticket-pattern }}
+          max-changed-lines: ${{ inputs.max-changed-lines }}
+          require-changelog: ${{ inputs.require-changelog }}
+
+  commit-lint:
+    name: Commit lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Commits
+        uses: mi-org/platform-actions/quality/commit-lint@v3.0.0
+        with:
+          github-token: ${{ github.token }}
+          require-signed-commits: ${{ inputs.require-signed-commits }}
+          # GitFlow: release/hotfix -> main y back-merge main -> develop traen merge commits de PRs ya revisados
+          allow-merge-commits: ${{ github.head_ref == 'main' || startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/') }}

@@ -1,0 +1,173 @@
+name: platform-release
+
+# [platform-engineering] Tags de versión creados SOLO por el pipeline.
+#   mode=rc    -> tag vX.Y.Z-rc.N sobre el commit construido.
+#   mode=final -> tras gates aprobados: promueve la MISMA imagen (o los MISMOS assets) del rc, sin recompilar,
+#                 crea vX.Y.Z sobre el mismo commit del rc, publica el GitHub Release y lo registra en Port.
+on:
+  workflow_call:
+    inputs:
+      mode:
+        description: "rc | final."
+        type: string
+        required: true
+      tag:
+        description: "Tag a crear (vX.Y.Z-rc.N o vX.Y.Z)."
+        type: string
+        required: true
+      source-rc-tag:
+        description: "Solo final: rc que se promueve (vX.Y.Z-rc.N)."
+        type: string
+        required: false
+        default: ""
+      service-name:
+        description: "Nombre del servicio / imagen."
+        type: string
+        required: true
+      registry:
+        description: "Login server de ACR (solo si artifact-kind es image)."
+        type: string
+        required: false
+        default: ""
+      artifact-kind:
+        description: "Qué se libera: image (ACR, microservicios) | assets (paquete de Function / binarios móviles adjuntos al release)."
+        type: string
+        required: false
+        default: "image"
+      assets-artifact:
+        description: "rc con assets: artifact de este run a adjuntar al pre-release (zip de Function, AAB/IPA)."
+        type: string
+        required: false
+        default: ""
+      port-enabled:
+        description: "Registrar el release en Port."
+        type: boolean
+        required: false
+        default: false
+    secrets:
+      AZURE_CLIENT_ID:
+        description: "Client ID con permisos de import en ACR (solo final)."
+        required: false
+      AZURE_TENANT_ID:
+        description: "Tenant ID."
+        required: false
+      AZURE_SUBSCRIPTION_ID:
+        description: "Subscription ID."
+        required: false
+      PORT_CLIENT_ID:
+        description: "Client ID de Port."
+        required: false
+      PORT_CLIENT_SECRET:
+        description: "Client secret de Port."
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  rc:
+    name: Tag ${{ inputs.tag }}
+    if: inputs.mode == 'rc'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Validar inputs
+        env:
+          TAG: ${{ inputs.tag }}
+        run: '[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]] || { echo "::error::tag rc inválido"; exit 1; }'
+      - name: Descargar assets del rc
+        if: inputs.assets-artifact != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ${{ inputs.assets-artifact }}
+          merge-multiple: true
+          path: .release-assets
+      - name: Tag Git rc (+ pre-release con assets)
+        uses: mi-org/platform-actions/shared/release-tag@v3.0.0
+        with:
+          github-token: ${{ github.token }}
+          tag: ${{ inputs.tag }}
+          assets-dir: ${{ inputs.assets-artifact != '' && '.release-assets' || '' }}
+
+  final:
+    name: Release ${{ inputs.tag }}
+    if: inputs.mode == 'final'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release # sign-off de QA (reviewers opcionales)
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - name: Validar inputs
+        env:
+          TAG: ${{ inputs.tag }}
+          RC: ${{ inputs.source-rc-tag }}
+          KIND: ${{ inputs.artifact-kind }}
+          REGISTRY: ${{ inputs.registry }}
+        run: |
+          set -euo pipefail
+          [[ "$KIND" =~ ^(image|assets)$ ]] || { echo "::error::artifact-kind debe ser image|assets"; exit 1; }
+          [[ "$KIND" != "image" || -n "$REGISTRY" ]] || { echo "::error::registry requerido para artifact-kind image"; exit 1; }
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$RC" == "$TAG"-rc.* ]] || { echo "::error::tag final o source-rc-tag inválido"; exit 1; }
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Azure login (OIDC)
+        if: inputs.artifact-kind == 'image'
+        uses: mi-org/platform-actions/shared/azure-login@v3.0.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Promover imagen rc -> final (mismo digest, sin recompilar)
+        id: promote
+        if: inputs.artifact-kind == 'image'
+        uses: mi-org/platform-actions/platform-engineering/image-promote@v3.0.0
+        with:
+          registry: ${{ inputs.registry }}
+          image-name: ${{ inputs.service-name }}
+          source-tag: ${{ inputs.source-rc-tag }}
+          target-tag: ${{ inputs.tag }}
+
+      - name: Assets del rc (mismos binarios, sha256 verificado)
+        if: inputs.artifact-kind == 'assets'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RC: ${{ inputs.source-rc-tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p .release-assets
+          gh release download "$RC" --repo "$REPO" --dir .release-assets
+          cd .release-assets
+          for f in SHA256SUMS* *.sha256; do [[ -f "$f" ]] && shasum -a 256 -c "$f"; done
+      - name: Tag Git final + GitHub Release
+        uses: mi-org/platform-actions/shared/release-tag@v3.0.0
+        with:
+          github-token: ${{ github.token }}
+          tag: ${{ inputs.tag }}
+          source-rc-tag: ${{ inputs.source-rc-tag }}
+          assets-dir: ${{ inputs.artifact-kind == 'assets' && '.release-assets' || '' }}
+
+      - name: Port · release liberado
+        if: inputs.port-enabled
+        uses: mi-org/platform-actions/platform-engineering/port-report@v3.0.0
+        with:
+          client-id: ${{ secrets.PORT_CLIENT_ID }}
+          client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
+          blueprint: release
+          identifier: ${{ inputs.service-name }}-${{ inputs.tag }}
+          title: ${{ inputs.service-name }} ${{ inputs.tag }}
+          properties: >-
+            {"version": "${{ inputs.tag }}", "status": "released", "promotedFrom": "${{ inputs.source-rc-tag }}", "artifactKind": "${{ inputs.artifact-kind }}",
+             "image": "${{ inputs.artifact-kind == 'image' && format('{0}/{1}@{2}', inputs.registry, inputs.service-name, steps.promote.outputs.digest) || 'github-release-assets' }}",
+             "releaseUrl": "${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ inputs.tag }}"}
+          relations: '{"service": "${{ inputs.service-name }}"}'

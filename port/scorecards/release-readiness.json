@@ -1,0 +1,37 @@
+{
+  "blueprint": "release",
+  "identifier": "release-readiness",
+  "title": "Preparación para producción",
+  "levels": [
+    { "title": "Basic", "color": "paleBlue" },
+    { "title": "Bronze", "color": "bronze" },
+    { "title": "Silver", "color": "silver" },
+    { "title": "Gold", "color": "gold" }
+  ],
+  "rules": [
+    {
+      "identifier": "supply-chain",
+      "title": "Imagen firmada con SBOM",
+      "level": "Bronze",
+      "query": { "combinator": "and", "conditions": [
+        { "property": "signed", "operator": "=", "value": true },
+        { "property": "sbom", "operator": "=", "value": true } ] }
+    },
+    {
+      "identifier": "functional",
+      "title": "Regresión y DAST en verde",
+      "level": "Silver",
+      "query": { "combinator": "and", "conditions": [
+        { "property": "regression", "operator": "=", "value": "success" },
+        { "property": "dast", "operator": "=", "value": "success" } ] }
+    },
+    {
+      "identifier": "resilience",
+      "title": "Rendimiento y chaos en verde",
+      "level": "Gold",
+      "query": { "combinator": "and", "conditions": [
+        { "property": "performance", "operator": "=", "value": "success" },
+        { "property": "chaos", "operator": "=", "value": "success" } ] }
+    }
+  ]
+}

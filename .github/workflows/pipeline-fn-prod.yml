@@ -1,0 +1,192 @@
+name: pipeline-fn-prod
+
+# ORQUESTADOR · backend-fun · PRODUCCIÓN de un rc validado.
+#   GitFlow : prod.yml manual (workflow_dispatch) desde el tag del rc o indicando rc-tag; exige rc integrado
+#             en main (PR release/* -> main completado) y release.yml en verde para ese commit.
+#   TBD     : lo invoca el orquestador de release en el mismo run tras los gates.
+#   readiness ─ release final (MISMO zip, sha256 verificado) ─ deploy slot staging + smoke ─ swap (aprobación) ─ APIM ─ back-merge
+#
+# Configuración (URLs de Sonar/Nexus/ACR, clústeres, Port) y secretos los resuelve la plataforma
+# (shared-config + `secrets: inherit` desde el repo del servicio). El servicio solo declara qué es.
+on:
+  workflow_call:
+    inputs:
+      rc-tag:
+        description: "rc a liberar (vX.Y.Z-rc.N). Vacío = el tag desde el que se ejecutó el workflow."
+        type: string
+        required: false
+        default: ""
+      service-name:
+        description: "Nombre del servicio (vacío = nombre del repositorio)."
+        type: string
+        required: false
+        default: ""
+      require-merged-to:
+        description: "Rama que debe contener el rc (GitFlow: main). Vacío = no validar."
+        type: string
+        required: false
+        default: ""
+      gates-workflow:
+        description: "Workflow cuyos gates deben estar en verde para el rc (GitFlow: release.yml)."
+        type: string
+        required: false
+        default: ""
+      backmerge-to:
+        description: "Rama destino del back-merge tras liberar (GitFlow: develop)."
+        type: string
+        required: false
+        default: ""
+      test-suite:
+        description: "Suite Karate (vacío = service-name)."
+        type: string
+        required: false
+        default: ""
+      openapi-path:
+        description: "Contrato OpenAPI (vacío = sin APIM)."
+        type: string
+        required: false
+        default: ""
+      api-path:
+        description: "Sufijo público en APIM."
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    name: Configuración
+    uses: mi-org/platform-workflows/.github/workflows/shared-config.yml@v4.0.0
+    with:
+      service-name: ${{ inputs.service-name }}
+      family: fn
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-config (decisión de plataforma)
+
+  readiness:
+    name: Release readiness
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      rc-tag: ${{ steps.rc.outputs.tag }}
+      final-tag: ${{ steps.check.outputs.final-tag }}
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - name: Resolver rc (input o tag de ejecución)
+        id: rc
+        env:
+          INPUT_RC: ${{ inputs.rc-tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          RC="$INPUT_RC"
+          [[ -n "$RC" || "$REF_TYPE" != "tag" ]] || RC="$REF"
+          [[ -n "$RC" ]] || { echo "::error::Indica rc-tag o ejecuta el workflow desde el tag del rc"; exit 1; }
+          echo "tag=$RC" >> "$GITHUB_OUTPUT"
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validar rc
+        id: check
+        uses: mi-org/platform-actions/platform-engineering/release-readiness@v3.0.0
+        with:
+          rc-tag: ${{ steps.rc.outputs.tag }}
+          github-token: ${{ github.token }}
+          require-merged-to: ${{ inputs.require-merged-to }}
+          gates-workflow: ${{ inputs.gates-workflow }}
+
+  release:
+    name: Release final
+    needs: [config, readiness]
+    permissions:
+      contents: write
+      id-token: write
+    uses: mi-org/platform-workflows/.github/workflows/platform-release.yml@v4.0.0
+    with:
+      mode: final
+      tag: ${{ needs.readiness.outputs.final-tag }}
+      source-rc-tag: ${{ needs.readiness.outputs.rc-tag }}
+      service-name: ${{ needs.config.outputs.service-name }}
+      artifact-kind: assets
+      port-enabled: ${{ needs.config.outputs.port-enabled == 'true' }}
+    secrets:
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
+      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
+
+  deploy-prod:
+    name: Deploy prod
+    needs: [config, readiness, release]
+    permissions:
+      contents: read
+      id-token: write
+    uses: mi-org/platform-workflows/.github/workflows/backend-fun-deploy.yml@v4.0.0
+    with:
+      environment: prod
+      service-name: ${{ needs.config.outputs.service-name }}
+      version: ${{ needs.readiness.outputs.final-tag }}
+      package-source: release
+      change-type: deploy
+      resource-group: ${{ needs.config.outputs.func-resource-group-prod }}
+      test-suite: ${{ inputs.test-suite }}
+      platform-app-id: ${{ needs.config.outputs.platform-app-id }}
+      testing-ref: ${{ needs.config.outputs.testing-ref }}
+      port-enabled: ${{ needs.config.outputs.port-enabled == 'true' }}
+    secrets:
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
+      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
+
+  api-prod:
+    name: APIM prod
+    needs: [config, readiness, deploy-prod]
+    if: inputs.openapi-path != ''
+    permissions:
+      contents: read
+      id-token: write
+    uses: mi-org/platform-workflows/.github/workflows/backend-api-publish.yml@v4.0.0
+    with:
+      environment: prod
+      spec-path: ${{ inputs.openapi-path }}
+      api-id: ${{ needs.config.outputs.service-name }}
+      api-path: ${{ inputs.api-path }}
+      service-url: ${{ needs.deploy-prod.outputs.url }}
+      version-label: ${{ needs.readiness.outputs.final-tag }}
+      apim-resource-group: ${{ needs.config.outputs.apim-resource-group }}
+      apim-name-prefix: ${{ needs.config.outputs.apim-name-prefix }}
+    secrets:
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+
+  backmerge:
+    name: Back-merge
+    needs: [config, readiness, deploy-prod]
+    if: inputs.backmerge-to != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Token del repo (el PR debe disparar los checks; GITHUB_TOKEN no lo hace)
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ needs.config.outputs.platform-app-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: read
+          permission-pull-requests: write
+      - name: PR main -> ${{ inputs.backmerge-to }}
+        uses: mi-org/platform-actions/shared/gitflow-backmerge@v3.0.0
+        with:
+          github-token: ${{ steps.token.outputs.token }}
+          release-tag: ${{ needs.readiness.outputs.final-tag }}
+          target-branch: ${{ inputs.backmerge-to }}

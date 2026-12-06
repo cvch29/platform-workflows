@@ -1,0 +1,91 @@
+name: testing-mobile
+
+# [testing-automation] E2E móvil en dispositivos reales (Kobiton + Appium/WebdriverIO) sobre el MISMO build
+# que se distribuye en qa. Android usa el APK release; iOS el IPA ad hoc (requiere perfil ad hoc).
+on:
+  workflow_call:
+    inputs:
+      platform:
+        description: "android | ios."
+        type: string
+        required: true
+      binaries-artifact:
+        description: "Artifact de mobile-package."
+        type: string
+        required: true
+      suite:
+        description: "Suite en platform-testing-automation/mobile."
+        type: string
+        required: true
+      devices:
+        description: "Grupo de dispositivos de la suite."
+        type: string
+        required: false
+        default: "default"
+      platform-app-id:
+        description: "App ID de la GitHub App de plataforma."
+        type: string
+        required: true
+      testing-ref:
+        description: "Tag de platform-testing-automation."
+        type: string
+        required: false
+        default: "v3.0.0"
+    secrets:
+      KOBITON_USERNAME:
+        description: "Usuario de Kobiton."
+        required: true
+      KOBITON_API_KEY:
+        description: "API key de Kobiton."
+        required: true
+      PLATFORM_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de plataforma."
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: Kobiton · ${{ inputs.platform }} · ${{ inputs.suite }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Binarios
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.binaries-artifact }}
+          path: .bin
+      - name: App a probar
+        id: app
+        env:
+          PLATFORM: ${{ inputs.platform }}
+        run: |
+          set -euo pipefail
+          if [[ "$PLATFORM" == "android" ]]; then F=.bin/app-release.apk; else F=.bin/app-adhoc.ipa; fi
+          [[ -f "$F" ]] || { echo "::error::No existe $F (iOS requiere IOS_ADHOC_PROFILE_BASE64 para pruebas en dispositivos)"; exit 1; }
+          echo "path=$F" >> "$GITHUB_OUTPUT"
+      - name: Token pruebas
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ inputs.platform-app-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: platform-testing-automation
+          permission-contents: read
+      - name: Kobiton + Appium
+        uses: mi-org/platform-actions/testing-automation/kobiton-appium@v3.0.0
+        with:
+          app-path: ${{ steps.app.outputs.path }}
+          platform: ${{ inputs.platform }}
+          suite: ${{ inputs.suite }}
+          devices: ${{ inputs.devices }}
+          kobiton-username: ${{ secrets.KOBITON_USERNAME }}
+          kobiton-api-key: ${{ secrets.KOBITON_API_KEY }}
+          testing-repository: ${{ github.repository_owner }}/platform-testing-automation
+          testing-ref: ${{ inputs.testing-ref }}
+          repo-token: ${{ steps.token.outputs.token }}

@@ -1,0 +1,121 @@
+name: mobile-test
+
+# [mobile] Calidad de apps móviles: lint, pruebas unitarias con cobertura y SonarQube (Quality Gate).
+#   android       -> Android Lint + JUnit (JVM) + JaCoCo            (ubuntu)
+#   ios           -> xcodebuild test en simulador + xccov            (macOS)
+#   react-native  -> type-check + ESLint + jest + expo-doctor        (ubuntu)
+on:
+  workflow_call:
+    inputs:
+      stack:
+        description: "Stack móvil (android | ios | react-native)."
+        type: string
+        required: true
+      ios-scheme:
+        description: "Scheme de Xcode con las pruebas (ios)."
+        type: string
+        required: false
+        default: "App"
+      macos-runner:
+        description: "Label del runner macOS."
+        type: string
+        required: false
+        default: "macos-15"
+      sonar-host-url:
+        description: "URL https de SonarQube."
+        type: string
+        required: true
+      sonar-project-key:
+        description: "Clave del proyecto en SonarQube."
+        type: string
+        required: true
+    secrets:
+      SONAR_TOKEN:
+        description: "Token de SonarQube."
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test · Sonar (${{ inputs.stack }})
+    runs-on: ${{ inputs.stack == 'ios' && inputs.macos-runner || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Validar stack
+        env:
+          STACK: ${{ inputs.stack }}
+        run: '[[ "$STACK" =~ ^(android|ios|react-native)$ ]] || { echo "::error::stack debe ser android|ios|react-native"; exit 1; }'
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # ---------------- Android
+      - name: Android · setup
+        id: android
+        if: inputs.stack == 'android'
+        uses: mi-org/platform-actions/domains/mobile/android/setup@v3.0.0
+      - name: Android · lint + unit tests + JaCoCo
+        if: inputs.stack == 'android'
+        uses: mi-org/platform-actions/domains/mobile/android/build-test@v3.0.0
+        with:
+          gradle: ${{ steps.android.outputs.gradle }}
+      - name: Android · Sonar
+        if: inputs.stack == 'android'
+        uses: mi-org/platform-actions/quality/sonar-scan@v3.0.0
+        with:
+          sonar-host-url: ${{ inputs.sonar-host-url }}
+          sonar-token: ${{ secrets.SONAR_TOKEN }}
+          project-key: ${{ inputs.sonar-project-key }}
+          extra-properties: |
+            sonar.sources=app/src/main
+            sonar.tests=app/src/test
+            sonar.java.binaries=app/build/intermediates/**/classes,app/build/tmp/kotlin-classes/debug
+            sonar.coverage.jacoco.xmlReportPaths=app/build/reports/coverage/test/debug/report.xml
+            sonar.androidLint.reportPaths=app/build/reports/lint-results-debug.xml
+
+      # ---------------- iOS
+      - name: iOS · setup
+        if: inputs.stack == 'ios'
+        uses: mi-org/platform-actions/domains/mobile/ios/setup@v3.0.0
+      - name: iOS · xcodebuild test + cobertura
+        if: inputs.stack == 'ios'
+        uses: mi-org/platform-actions/domains/mobile/ios/build-test@v3.0.0
+        with:
+          scheme: ${{ inputs.ios-scheme }}
+      - name: iOS · Sonar
+        if: inputs.stack == 'ios'
+        uses: mi-org/platform-actions/quality/sonar-scan@v3.0.0
+        with:
+          sonar-host-url: ${{ inputs.sonar-host-url }}
+          sonar-token: ${{ secrets.SONAR_TOKEN }}
+          project-key: ${{ inputs.sonar-project-key }}
+          extra-properties: |
+            sonar.sources=Sources
+            sonar.tests=Tests
+            sonar.coverageReportPaths=build/sonar-coverage.xml
+
+      # ---------------- React Native
+      - name: React Native · setup
+        if: inputs.stack == 'react-native'
+        uses: mi-org/platform-actions/domains/mobile/react-native/setup@v3.0.0
+      - name: React Native · typecheck + lint + jest
+        if: inputs.stack == 'react-native'
+        uses: mi-org/platform-actions/domains/mobile/react-native/build-test@v3.0.0
+      - name: React Native · Sonar
+        if: inputs.stack == 'react-native'
+        uses: mi-org/platform-actions/quality/sonar-scan@v3.0.0
+        with:
+          sonar-host-url: ${{ inputs.sonar-host-url }}
+          sonar-token: ${{ secrets.SONAR_TOKEN }}
+          project-key: ${{ inputs.sonar-project-key }}
+          extra-properties: |
+            sonar.sources=src
+            sonar.tests=__tests__
+            sonar.javascript.lcov.reportPaths=coverage/lcov.info

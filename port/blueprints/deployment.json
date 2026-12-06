@@ -1,0 +1,103 @@
+{
+  "identifier": "deployment",
+  "title": "Despliegue",
+  "icon": "Deployment",
+  "description": "Estado actual de un servicio en un ambiente/canal: AKS (<servicio>-<ambiente>), Azure Functions (<servicio>-<ambiente>) o tiendas móviles (<app>-<android|ios>-<ambiente>). Lo actualizan platform-deploy, backend-fun-deploy y mobile-distribute.",
+  "schema": {
+    "properties": {
+      "environment": {
+        "type": "string",
+        "title": "Ambiente",
+        "enum": [
+          "dev",
+          "qa",
+          "prod"
+        ],
+        "enumColors": {
+          "dev": "blue",
+          "qa": "orange",
+          "prod": "red"
+        }
+      },
+      "version": {
+        "type": "string",
+        "title": "Versión desplegada"
+      },
+      "status": {
+        "type": "string",
+        "title": "Resultado",
+        "enum": [
+          "success",
+          "failure",
+          "cancelled"
+        ],
+        "enumColors": {
+          "success": "green",
+          "failure": "red",
+          "cancelled": "lightGray"
+        }
+      },
+      "gitopsRevision": {
+        "type": "string",
+        "title": "Commit GitOps"
+      },
+      "pipelineUrl": {
+        "type": "string",
+        "format": "url",
+        "title": "Pipeline"
+      },
+      "changeType": {
+        "type": "string",
+        "title": "Tipo de cambio",
+        "enum": [
+          "deploy",
+          "rollback"
+        ],
+        "enumColors": {
+          "deploy": "green",
+          "rollback": "orange"
+        }
+      },
+      "runtime": {
+        "type": "string",
+        "title": "Runtime / canal",
+        "enum": [
+          "aks",
+          "azure-functions",
+          "android",
+          "ios"
+        ],
+        "enumColors": {
+          "aks": "blue",
+          "azure-functions": "purple",
+          "android": "green",
+          "ios": "darkGray"
+        },
+        "description": "aks: Argo CD/Rollouts · azure-functions: slot + swap · android: Firebase/Google Play · ios: Firebase/TestFlight/App Store."
+      },
+      "buildNumber": {
+        "type": "string",
+        "title": "Build number (móvil)",
+        "description": "versionCode / CFBundleVersion del binario promovido."
+      }
+    },
+    "required": [
+      "environment",
+      "version"
+    ]
+  },
+  "relations": {
+    "service": {
+      "title": "Servicio",
+      "target": "service",
+      "required": true,
+      "many": false
+    },
+    "release": {
+      "title": "Release",
+      "target": "release",
+      "required": false,
+      "many": false
+    }
+  }
+}

@@ -1,0 +1,105 @@
+name: pipeline-fn-rollback
+
+# ORQUESTADOR · backend-fun · ROLLBACK.
+#   prod sin versión -> swap inverso de slots (inmediato: la versión anterior quedó en staging).
+#   con versión      -> redeploy del zip del GitHub Release de ese tag (rc en dev/qa, final en prod).
+#
+# Configuración (URLs de Sonar/Nexus/ACR, clústeres, Port) y secretos los resuelve la plataforma
+# (shared-config + `secrets: inherit` desde el repo del servicio). El servicio solo declara qué es.
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: "Ambiente a revertir (dev | qa | prod)."
+        type: string
+        required: true
+      target-version:
+        description: "Tag liberado a redesplegar (vacío en prod = swap inmediato a la versión anterior)."
+        type: string
+        required: false
+        default: ""
+      reason:
+        description: "Motivo del rollback (incidente / ticket)."
+        type: string
+        required: true
+      service-name:
+        description: "Nombre del servicio (vacío = repositorio)."
+        type: string
+        required: false
+        default: ""
+      test-suite:
+        description: "Suite Karate (vacío = service-name)."
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    name: Configuración
+    uses: mi-org/platform-workflows/.github/workflows/shared-config.yml@v4.0.0
+    with:
+      service-name: ${{ inputs.service-name }}
+      family: fn
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-config (decisión de plataforma)
+
+  validate:
+    name: Validar solicitud
+    needs: config
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    outputs:
+      source: ${{ steps.v.outputs.source }}
+    steps:
+      - name: Modo de rollback
+        id: v
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          TARGET: ${{ inputs.target-version }}
+          REASON: ${{ inputs.reason }}
+          ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$ENVIRONMENT" =~ ^(dev|qa|prod)$ ]] || { echo "::error::environment inválido"; exit 1; }
+          (( ${#REASON} >= 10 )) || { echo "::error::reason obligatorio (mín. 10 caracteres)"; exit 1; }
+          if [[ -z "$TARGET" ]]; then
+            [[ "$ENVIRONMENT" == "prod" ]] || { echo "::error::En $ENVIRONMENT indica target-version (no hay slots)"; exit 1; }
+            SOURCE=swap
+          else
+            gh release view "$TARGET" --repo "$REPO" >/dev/null || { echo "::error::$TARGET no tiene GitHub Release con paquete"; exit 1; }
+            SOURCE=release
+          fi
+          echo "source=$SOURCE" >> "$GITHUB_OUTPUT"
+          { echo "### Rollback $ENVIRONMENT por @$ACTOR ($SOURCE ${TARGET:-swap})"; echo "> $REASON"; } >> "$GITHUB_STEP_SUMMARY"
+
+  rollback:
+    name: Rollback ${{ inputs.environment }}
+    needs: [config, validate]
+    permissions:
+      contents: read
+      id-token: write
+    uses: mi-org/platform-workflows/.github/workflows/backend-fun-deploy.yml@v4.0.0
+    with:
+      environment: ${{ inputs.environment }}
+      service-name: ${{ needs.config.outputs.service-name }}
+      version: ${{ inputs.target-version || 'swap' }}
+      package-source: ${{ needs.validate.outputs.source }}
+      change-type: rollback
+      resource-group: ${{ inputs.environment == 'prod' && needs.config.outputs.func-resource-group-prod || (inputs.environment == 'qa' && needs.config.outputs.func-resource-group-qa || needs.config.outputs.func-resource-group-dev) }}
+      test-suite: ${{ inputs.test-suite }}
+      platform-app-id: ${{ needs.config.outputs.platform-app-id }}
+      testing-ref: ${{ needs.config.outputs.testing-ref }}
+      port-enabled: ${{ needs.config.outputs.port-enabled == 'true' }}
+    secrets:
+      AZURE_CLIENT_ID: ${{ inputs.environment == 'qa' && secrets.AZURE_CLIENT_ID_QA || (inputs.environment == 'dev' && secrets.AZURE_CLIENT_ID_DEV || '') }}
+      AZURE_SUBSCRIPTION_ID: ${{ inputs.environment != 'prod' && secrets.AZURE_SUBSCRIPTION_ID_NONPROD || '' }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
+      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}

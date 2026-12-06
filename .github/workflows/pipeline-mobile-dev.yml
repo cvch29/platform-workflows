@@ -1,0 +1,262 @@
+name: pipeline-mobile-dev
+
+# ORQUESTADOR · mobile (Android nativo | iOS nativo | React Native) · integración + DESARROLLO.
+#   version (X.Y.Z + build number) ─ lint/tests/Sonar ─ CodeQL/SCA/mobsfscan ─ builds firmados
+#   ─ Firebase App Distribution (grupo dev-team)
+#
+# Configuración (URLs de Sonar/Nexus/ACR, clústeres, Port) y secretos los resuelve la plataforma
+# (shared-config + `secrets: inherit` desde el repo del servicio). El servicio solo declara qué es.
+on:
+  workflow_call:
+    inputs:
+      stack:
+        description: "Stack móvil (android | ios | react-native)."
+        type: string
+        required: true
+      branching-strategy:
+        description: "Estrategia de ramas del repositorio (tbd | gitflow)."
+        type: string
+        required: true
+      service-name:
+        description: "Nombre del servicio (vacío = nombre del repositorio)."
+        type: string
+        required: false
+        default: ""
+      android-package:
+        description: "applicationId Android (android | react-native)."
+        type: string
+        required: false
+        default: ""
+      ios-bundle-id:
+        description: "Bundle identifier iOS (ios | react-native)."
+        type: string
+        required: false
+        default: ""
+      apple-team-id:
+        description: "Apple Team ID (ios | react-native)."
+        type: string
+        required: false
+        default: ""
+      ios-scheme:
+        description: "Scheme de Xcode."
+        type: string
+        required: false
+        default: "App"
+      firebase-app-id-android:
+        description: "Firebase App ID Android."
+        type: string
+        required: false
+        default: ""
+      firebase-app-id-ios:
+        description: "Firebase App ID iOS."
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    name: Configuración
+    uses: mi-org/platform-workflows/.github/workflows/shared-config.yml@v4.0.0
+    with:
+      service-name: ${{ inputs.service-name }}
+      family: mobile
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-config (decisión de plataforma)
+  context:
+    name: Contexto (dev)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      expected-version: ${{ steps.ctx.outputs.expected-version }}
+      hotfix: ${{ steps.ctx.outputs.hotfix }}
+      app: ${{ steps.c.outputs.app || 'true' }}
+      workflows: ${{ steps.c.outputs.workflows || 'false' }}
+    steps:
+      - name: Validar rama y evento
+        id: ctx
+        env:
+          STRATEGY: ${{ inputs.branching-strategy }}
+          STACK: ${{ inputs.stack }}
+          REF: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          [[ "$EVENT" =~ ^(push|workflow_dispatch)$ ]] || { echo "::error::Solo push/workflow_dispatch"; exit 1; }
+          [[ "$STACK" =~ ^(android|ios|react-native)$ ]] || { echo "::error::stack no soportado por este pipeline: $STACK"; exit 1; }
+          case "$STRATEGY" in
+            tbd)     EXPECTED=main ;;
+            gitflow) EXPECTED=develop ;;
+            *) echo "::error::branching-strategy debe ser tbd|gitflow"; exit 1 ;;
+          esac
+          [[ "$REF" == "$EXPECTED" ]] || { echo "::error::$STRATEGY despliega a dev solo desde $EXPECTED (rama: $REF)"; exit 1; }
+          { echo "expected-version="; echo "hotfix=false"; } >> "$GITHUB_OUTPUT
+      - name: Clasificar archivos
+        id: c
+        uses: mi-org/platform-actions/shared/changed-files@v3.0.0
+        with:
+          github-token: ${{ github.token }}
+
+  workflow-lint:
+    name: Linters CI
+    needs: context
+    if: needs.context.outputs.workflows == 'true'
+    permissions:
+      contents: read
+    uses: mi-org/platform-workflows/.github/workflows/quality-workflow-lint.yml@v4.0.0
+
+  secrets:
+    name: Secretos
+    permissions:
+      contents: read
+    uses: mi-org/platform-workflows/.github/workflows/security-secrets.yml@v4.0.0
+
+  version:
+    name: Versión (dev)
+    needs: context
+    if: needs.context.outputs.app == 'true'
+    uses: mi-org/platform-workflows/.github/workflows/shared-version.yml@v4.0.0
+    with:
+      mode: dev
+
+  test:
+    name: Test · Sonar
+    needs: [config, version]
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: mi-org/platform-workflows/.github/workflows/mobile-test.yml@v4.0.0
+    with:
+      stack: ${{ inputs.stack }}
+      ios-scheme: ${{ inputs.ios-scheme }}
+      macos-runner: ${{ needs.config.outputs.macos-runner }}
+      sonar-host-url: ${{ needs.config.outputs.sonar-host-url }}
+      sonar-project-key: ${{ needs.config.outputs.sonar-project-key }}
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+  security-code:
+    name: Seguridad código
+    needs: [config, version]
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+      pull-requests: write
+    uses: mi-org/platform-workflows/.github/workflows/security-code.yml@v4.0.0
+    with:
+      stack: ${{ inputs.stack }}
+      macos-runner: ${{ needs.config.outputs.macos-runner }}
+
+  package-android:
+    name: Build firmado android
+    needs: [config, version, test, security-code, secrets]
+    if: contains(fromJSON('["android","react-native"]'), inputs.stack)
+    permissions:
+      contents: read
+    uses: mi-org/platform-workflows/.github/workflows/mobile-package.yml@v4.0.0
+    with:
+      platform: android
+      framework: ${{ inputs.stack == 'react-native' && 'react-native' || 'native' }}
+      version-name: ${{ needs.version.outputs.version }}
+      build-number: ${{ needs.version.outputs.build-number }}
+      bundle-id: ${{ inputs.android-package }}
+      apple-team-id: ${{ inputs.apple-team-id }}
+      ios-scheme: ${{ inputs.ios-scheme }}
+      macos-runner: ${{ needs.config.outputs.macos-runner }}
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+      IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+      IOS_APPSTORE_PROFILE_BASE64: ${{ secrets.IOS_APPSTORE_PROFILE_BASE64 }}
+      IOS_ADHOC_PROFILE_BASE64: ${{ secrets.IOS_ADHOC_PROFILE_BASE64 }}
+
+  package-ios:
+    name: Build firmado ios
+    needs: [config, version, test, security-code, secrets]
+    if: contains(fromJSON('["ios","react-native"]'), inputs.stack)
+    permissions:
+      contents: read
+    uses: mi-org/platform-workflows/.github/workflows/mobile-package.yml@v4.0.0
+    with:
+      platform: ios
+      framework: ${{ inputs.stack == 'react-native' && 'react-native' || 'native' }}
+      version-name: ${{ needs.version.outputs.version }}
+      build-number: ${{ needs.version.outputs.build-number }}
+      bundle-id: ${{ inputs.ios-bundle-id }}
+      apple-team-id: ${{ inputs.apple-team-id }}
+      ios-scheme: ${{ inputs.ios-scheme }}
+      macos-runner: ${{ needs.config.outputs.macos-runner }}
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+      IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+      IOS_APPSTORE_PROFILE_BASE64: ${{ secrets.IOS_APPSTORE_PROFILE_BASE64 }}
+      IOS_ADHOC_PROFILE_BASE64: ${{ secrets.IOS_ADHOC_PROFILE_BASE64 }}
+
+  dev-android:
+    name: Distribución dev android
+    needs: [config, version, package-android]
+    if: contains(fromJSON('["android","react-native"]'), inputs.stack)
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    uses: mi-org/platform-workflows/.github/workflows/mobile-distribute.yml@v4.0.0
+    with:
+      stage: dev
+      platform: android
+      service-name: ${{ needs.config.outputs.service-name }}
+      bundle-id: ${{ inputs.android-package }}
+      version-name: ${{ needs.version.outputs.version }}
+      build-number: ${{ needs.version.outputs.build-number }}
+      binaries-artifact: mobile-android
+      firebase-app-id: ${{ inputs.firebase-app-id-android }}
+      gcp-wif-provider: ${{ needs.config.outputs.gcp-wif-provider }}
+      gcp-service-account: ${{ needs.config.outputs.gcp-service-account }}
+      port-enabled: ${{ needs.config.outputs.port-enabled == 'true' }}
+    secrets:
+      PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+      APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
+      APPSTORE_API_ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+      APPSTORE_API_KEY_P8_BASE64: ${{ secrets.APPSTORE_API_KEY_P8_BASE64 }}
+      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
+      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
+
+  dev-ios:
+    name: Distribución dev ios
+    needs: [config, version, package-ios]
+    if: contains(fromJSON('["ios","react-native"]'), inputs.stack)
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    uses: mi-org/platform-workflows/.github/workflows/mobile-distribute.yml@v4.0.0
+    with:
+      stage: dev
+      platform: ios
+      service-name: ${{ needs.config.outputs.service-name }}
+      bundle-id: ${{ inputs.ios-bundle-id }}
+      version-name: ${{ needs.version.outputs.version }}
+      build-number: ${{ needs.version.outputs.build-number }}
+      binaries-artifact: mobile-ios
+      firebase-app-id: ${{ inputs.firebase-app-id-ios }}
+      gcp-wif-provider: ${{ needs.config.outputs.gcp-wif-provider }}
+      gcp-service-account: ${{ needs.config.outputs.gcp-service-account }}
+      port-enabled: ${{ needs.config.outputs.port-enabled == 'true' }}
+    secrets:
+      PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+      APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
+      APPSTORE_API_ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+      APPSTORE_API_KEY_P8_BASE64: ${{ secrets.APPSTORE_API_KEY_P8_BASE64 }}
+      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
+      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}

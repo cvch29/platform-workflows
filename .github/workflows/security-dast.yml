@@ -1,0 +1,36 @@
+name: security-dast
+
+# [security] DAST en la etapa del rc (QA). ZAP por defecto; Fortify según estándar corporativo.
+on:
+  workflow_call:
+    inputs:
+      target-url:
+        description: "URL https del servicio en QA."
+        type: string
+        required: true
+      scan-type:
+        description: "baseline | api."
+        type: string
+        required: false
+        default: "api"
+
+permissions:
+  contents: read
+
+jobs:
+  dast:
+    name: DAST · ${{ inputs.target-url }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout (reglas ZAP del servicio)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: DAST
+        uses: mi-org/platform-actions/security/dast-scan@v3.0.0
+        with:
+          target-url: ${{ inputs.target-url }}
+          scan-type: ${{ inputs.scan-type }}

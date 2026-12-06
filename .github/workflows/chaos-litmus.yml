@@ -1,0 +1,108 @@
+name: chaos-litmus
+
+# [chaos-engineering] LitmusChaos. Ejecuta los experimentos en serie (max-parallel 1)
+# para no solapar fallas, y bloquea si alguna hipótesis de estado estable no se cumple.
+on:
+  workflow_call:
+    inputs:
+      experiments:
+        description: 'Lista JSON de plantillas, ej. ["experiments/web-api/pod-delete.yaml"].'
+        type: string
+        required: true
+      service-name:
+        description: "Servicio bajo prueba."
+        type: string
+        required: true
+      service-port:
+        description: "Puerto del Service."
+        type: number
+        required: false
+        default: 8080
+      probe-path:
+        description: "Endpoint HTTP que valida la disponibilidad durante el caos."
+        type: string
+        required: false
+        default: "/actuator/health/readiness"
+      target-namespace:
+        description: "Namespace del servicio bajo prueba."
+        type: string
+        required: true
+      aks-resource-group:
+        description: "Resource group del AKS."
+        type: string
+        required: true
+      aks-cluster-name:
+        description: "Nombre del AKS."
+        type: string
+        required: true
+      platform-app-id:
+        description: "App ID de la GitHub App de plataforma."
+        type: string
+        required: true
+      chaos-ref:
+        description: "Tag inmutable de platform-chaos-engineering."
+        type: string
+        required: false
+        default: "v2.0.0"
+    secrets:
+      AZURE_CLIENT_ID:
+        description: "Client ID OIDC con permisos sobre ChaosEngine en el namespace litmus."
+        required: true
+      AZURE_TENANT_ID:
+        description: "Tenant ID."
+        required: true
+      AZURE_SUBSCRIPTION_ID:
+        description: "Subscription ID."
+        required: true
+      PLATFORM_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de plataforma."
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  experiment:
+    name: Chaos · ${{ matrix.experiment }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: true
+      max-parallel: 1
+      matrix:
+        experiment: ${{ fromJSON(inputs.experiments) }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Token chaos
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ inputs.platform-app-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: platform-chaos-engineering
+          permission-contents: read
+      - name: Azure login (OIDC)
+        uses: mi-org/platform-actions/shared/azure-login@v3.0.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Conectar AKS
+        uses: mi-org/platform-actions/shared/aks-connect@v3.0.0
+        with:
+          resource-group: ${{ inputs.aks-resource-group }}
+          cluster-name: ${{ inputs.aks-cluster-name }}
+      - name: Litmus
+        uses: mi-org/platform-actions/chaos-engineering/litmus-experiment@v3.0.0
+        with:
+          experiment: ${{ matrix.experiment }}
+          service-name: ${{ inputs.service-name }}
+          service-port: ${{ inputs.service-port }}
+          probe-path: ${{ inputs.probe-path }}
+          target-namespace: ${{ inputs.target-namespace }}
+          chaos-repository: ${{ github.repository_owner }}/platform-chaos-engineering
+          chaos-ref: ${{ inputs.chaos-ref }}
+          repo-token: ${{ steps.token.outputs.token }}

@@ -1,0 +1,227 @@
+name: pipeline-mobile-prod
+
+# ORQUESTADOR · mobile · PRODUCCIÓN (stores) de un rc validado: se promueve el MISMO build, no se recompila.
+#   GitFlow : prod.yml manual (workflow_dispatch) desde el tag del rc o indicando rc-tag; exige rc integrado
+#             en main (PR release/* -> main completado) y release.yml en verde para ese commit.
+#   TBD     : lo invoca el orquestador de release en el mismo run tras los gates.
+#   readiness ─ release final (assets del rc) ─ Play: internal -> production (rollout escalonado) · App Store: revisión + phased release ─ back-merge
+#
+# Configuración (URLs de Sonar/Nexus/ACR, clústeres, Port) y secretos los resuelve la plataforma
+# (shared-config + `secrets: inherit` desde el repo del servicio). El servicio solo declara qué es.
+on:
+  workflow_call:
+    inputs:
+      stack:
+        description: "android | ios | react-native."
+        type: string
+        required: true
+      rc-tag:
+        description: "rc a liberar (vX.Y.Z-rc.N). Vacío = el tag desde el que se ejecutó el workflow."
+        type: string
+        required: false
+        default: ""
+      service-name:
+        description: "Nombre del servicio (vacío = nombre del repositorio)."
+        type: string
+        required: false
+        default: ""
+      require-merged-to:
+        description: "Rama que debe contener el rc (GitFlow: main). Vacío = no validar."
+        type: string
+        required: false
+        default: ""
+      gates-workflow:
+        description: "Workflow cuyos gates deben estar en verde para el rc (GitFlow: release.yml)."
+        type: string
+        required: false
+        default: ""
+      backmerge-to:
+        description: "Rama destino del back-merge tras liberar (GitFlow: develop)."
+        type: string
+        required: false
+        default: ""
+      android-package:
+        description: "applicationId Android."
+        type: string
+        required: false
+        default: ""
+      ios-bundle-id:
+        description: "Bundle identifier iOS."
+        type: string
+        required: false
+        default: ""
+      play-rollout:
+        description: "Fracción inicial del rollout en Google Play (0.01-1.0)."
+        type: string
+        required: false
+        default: "0.1"
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    name: Configuración
+    uses: mi-org/platform-workflows/.github/workflows/shared-config.yml@v4.0.0
+    with:
+      service-name: ${{ inputs.service-name }}
+      family: mobile
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-config (decisión de plataforma)
+
+  readiness:
+    name: Release readiness
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      rc-tag: ${{ steps.rc.outputs.tag }}
+      final-tag: ${{ steps.check.outputs.final-tag }}
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - name: Resolver rc (input o tag de ejecución)
+        id: rc
+        env:
+          INPUT_RC: ${{ inputs.rc-tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          RC="$INPUT_RC"
+          [[ -n "$RC" || "$REF_TYPE" != "tag" ]] || RC="$REF"
+          [[ -n "$RC" ]] || { echo "::error::Indica rc-tag o ejecuta el workflow desde el tag del rc"; exit 1; }
+          echo "tag=$RC" >> "$GITHUB_OUTPUT"
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validar rc
+        id: check
+        uses: mi-org/platform-actions/platform-engineering/release-readiness@v3.0.0
+        with:
+          rc-tag: ${{ steps.rc.outputs.tag }}
+          github-token: ${{ github.token }}
+          require-merged-to: ${{ inputs.require-merged-to }}
+          gates-workflow: ${{ inputs.gates-workflow }}
+
+  release:
+    name: Release final
+    needs: [config, readiness]
+    permissions:
+      contents: write
+      id-token: write
+    uses: mi-org/platform-workflows/.github/workflows/platform-release.yml@v4.0.0
+    with:
+      mode: final
+      tag: ${{ needs.readiness.outputs.final-tag }}
+      source-rc-tag: ${{ needs.readiness.outputs.rc-tag }}
+      service-name: ${{ needs.config.outputs.service-name }}
+      artifact-kind: assets
+      port-enabled: ${{ needs.config.outputs.port-enabled == 'true' }}
+    secrets:
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
+      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
+
+  build-info:
+    name: Build numbers del rc
+    needs: readiness
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    outputs:
+      android: ${{ steps.bi.outputs.android }}
+      ios: ${{ steps.bi.outputs.ios }}
+    steps:
+      - name: Leer build-info del pre-release
+        id: bi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RC: ${{ needs.readiness.outputs.rc-tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release download "$RC" --repo "$REPO" --pattern 'build-info-*.json' --dir bi
+          for p in android ios; do
+            [[ -f "bi/build-info-$p.json" ]] && echo "$p=$(jq -r .buildNumber "bi/build-info-$p.json")" >> "$GITHUB_OUTPUT" || echo "$p=" >> "$GITHUB_OUTPUT"
+          done
+
+  prod-android:
+    name: Distribución prod android
+    needs: [config, readiness, release, build-info]
+    if: contains(fromJSON('["android","react-native"]'), inputs.stack)
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    uses: mi-org/platform-workflows/.github/workflows/mobile-distribute.yml@v4.0.0
+    with:
+      stage: prod
+      platform: android
+      service-name: ${{ needs.config.outputs.service-name }}
+      bundle-id: ${{ inputs.android-package }}
+      version-name: ${{ needs.readiness.outputs.version }}
+      build-number: ${{ needs.build-info.outputs.android }}
+      play-rollout: ${{ inputs.play-rollout }}
+      port-enabled: ${{ needs.config.outputs.port-enabled == 'true' }}
+    secrets:
+      PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+      APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
+      APPSTORE_API_ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+      APPSTORE_API_KEY_P8_BASE64: ${{ secrets.APPSTORE_API_KEY_P8_BASE64 }}
+      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
+      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
+
+  prod-ios:
+    name: Distribución prod ios
+    needs: [config, readiness, release, build-info]
+    if: contains(fromJSON('["ios","react-native"]'), inputs.stack)
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    uses: mi-org/platform-workflows/.github/workflows/mobile-distribute.yml@v4.0.0
+    with:
+      stage: prod
+      platform: ios
+      service-name: ${{ needs.config.outputs.service-name }}
+      bundle-id: ${{ inputs.ios-bundle-id }}
+      version-name: ${{ needs.readiness.outputs.version }}
+      build-number: ${{ needs.build-info.outputs.ios }}
+      port-enabled: ${{ needs.config.outputs.port-enabled == 'true' }}
+    secrets:
+      PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+      APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
+      APPSTORE_API_ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+      APPSTORE_API_KEY_P8_BASE64: ${{ secrets.APPSTORE_API_KEY_P8_BASE64 }}
+      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
+      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
+
+  backmerge:
+    name: Back-merge
+    needs: [config, readiness, prod-android, prod-ios]
+    if: always() && inputs.backmerge-to != '' && !contains(needs.*.result, 'failure')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Token del repo (el PR debe disparar los checks; GITHUB_TOKEN no lo hace)
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ needs.config.outputs.platform-app-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: read
+          permission-pull-requests: write
+      - name: PR main -> ${{ inputs.backmerge-to }}
+        uses: mi-org/platform-actions/shared/gitflow-backmerge@v3.0.0
+        with:
+          github-token: ${{ steps.token.outputs.token }}
+          release-tag: ${{ needs.readiness.outputs.final-tag }}
+          target-branch: ${{ inputs.backmerge-to }}

@@ -1,0 +1,88 @@
+name: backend-api-publish
+
+# [backend-api] Publica el contrato OpenAPI del servicio en Azure API Management del ambiente
+# (apim-<prefijo>-<env>) apuntando al backend desplegado. Se ejecuta después de cada despliegue.
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: "Ambiente (dev | qa | prod)."
+        type: string
+        required: true
+      spec-path:
+        description: "Ruta al contrato OpenAPI."
+        type: string
+        required: true
+      api-id:
+        description: "Id de la API en APIM (ej. ms-orders-v1)."
+        type: string
+        required: true
+      api-path:
+        description: "Sufijo público en APIM (ej. orders)."
+        type: string
+        required: true
+      service-url:
+        description: "URL del backend (Service interno, gateway de Istio o Function App)."
+        type: string
+        required: true
+      version-label:
+        description: "Versión desplegada."
+        type: string
+        required: true
+      apim-resource-group:
+        description: "Resource group de APIM."
+        type: string
+        required: true
+      apim-name-prefix:
+        description: "Prefijo de las instancias APIM."
+        type: string
+        required: true
+    secrets:
+      AZURE_CLIENT_ID:
+        description: "Identidad OIDC con API Management Service Contributor (si existe en el environment, prevalece)."
+        required: false
+      AZURE_TENANT_ID:
+        description: "Tenant ID."
+        required: true
+      AZURE_SUBSCRIPTION_ID:
+        description: "Subscription de APIM (si existe en el environment, prevalece)."
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: APIM ${{ inputs.environment }} · ${{ inputs.api-id }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Validar ambiente
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: '[[ "$ENVIRONMENT" =~ ^(dev|qa|prod)$ ]] || { echo "::error::environment inválido"; exit 1; }'
+      - name: Checkout (contrato)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Azure login (OIDC)
+        uses: mi-org/platform-actions/shared/azure-login@v3.0.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Publicar en APIM
+        uses: mi-org/platform-actions/domains/backend-api/apim-publish@v3.0.0
+        with:
+          resource-group: ${{ inputs.apim-resource-group }}
+          apim-name: apim-${{ inputs.apim-name-prefix }}-${{ inputs.environment }}
+          api-id: ${{ inputs.api-id }}
+          api-path: ${{ inputs.api-path }}
+          spec-path: ${{ inputs.spec-path }}
+          service-url: ${{ inputs.service-url }}
+          version-label: ${{ inputs.version-label }}

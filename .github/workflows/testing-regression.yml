@@ -1,0 +1,142 @@
+name: testing-regression
+
+# [testing-automation] Regresión funcional (Karate @regression) de platform-testing-automation.
+# port-forward: microservicios en AKS · url: Azure Functions, APIs publicadas en APIM.
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: "Ambiente (dev | qa)."
+        type: string
+        required: true
+      service-name:
+        description: "Nombre del servicio."
+        type: string
+        required: true
+      namespace:
+        description: "Namespace del servicio."
+        type: string
+        required: true
+      test-suite:
+        description: "Carpeta de features Karate (vacío = service-name)."
+        type: string
+        required: false
+        default: ""
+      service-port:
+        description: "Puerto del Service."
+        type: number
+        required: false
+        default: 8080
+      target-mode:
+        description: "port-forward (Service en AKS) | url (Function App, APIM o ingress)."
+        type: string
+        required: false
+        default: "port-forward"
+      base-url:
+        description: "URL https del servicio cuando target-mode es url."
+        type: string
+        required: false
+        default: ""
+      function-app:
+        description: "Function App a probar (url + authLevel FUNCTION). Vacío = sin llave de función."
+        type: string
+        required: false
+        default: ""
+      function-resource-group:
+        description: "Resource group de la Function App."
+        type: string
+        required: false
+        default: ""
+      aks-resource-group:
+        description: "Resource group del AKS (port-forward)."
+        type: string
+        required: false
+        default: ""
+      aks-cluster-name:
+        description: "Nombre del AKS (port-forward)."
+        type: string
+        required: false
+        default: ""
+      platform-app-id:
+        description: "App ID de la GitHub App de plataforma."
+        type: string
+        required: true
+      testing-ref:
+        description: "Tag inmutable de platform-testing-automation."
+        type: string
+        required: false
+        default: "v3.0.0"
+    secrets:
+      AZURE_CLIENT_ID:
+        description: "Client ID OIDC: lectura en el AKS (port-forward) o listKeys en la Function App."
+        required: false
+      AZURE_TENANT_ID:
+        description: "Tenant ID."
+        required: true
+      AZURE_SUBSCRIPTION_ID:
+        description: "Subscription ID (port-forward o function-app)."
+        required: false
+      PLATFORM_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de plataforma."
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    name: Regresión ${{ inputs.service-name }} (${{ inputs.environment }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Validar inputs
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: '[[ "$ENVIRONMENT" =~ ^(dev|qa)$ ]] || { echo "::error::La regresión corre solo en dev|qa"; exit 1; }'
+      - name: Token pruebas
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ inputs.platform-app-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: platform-testing-automation
+          permission-contents: read
+      - name: Azure login (OIDC)
+        if: inputs.target-mode == 'port-forward' || inputs.function-app != ''
+        uses: mi-org/platform-actions/shared/azure-login@v3.0.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Conectar AKS
+        if: inputs.target-mode == 'port-forward'
+        uses: mi-org/platform-actions/shared/aks-connect@v3.0.0
+        with:
+          resource-group: ${{ inputs.aks-resource-group }}
+          cluster-name: ${{ inputs.aks-cluster-name }}
+      - name: Llave de función
+        id: fnkey
+        if: inputs.function-app != ''
+        uses: mi-org/platform-actions/domains/backend-fun/azure-functions/function-key@v3.0.0
+        with:
+          resource-group: ${{ inputs.function-resource-group }}
+          app-name: ${{ inputs.function-app }}
+      - name: Karate @regression
+        uses: mi-org/platform-actions/testing-automation/karate-tests@v3.0.0
+        with:
+          suite: regression
+          target-mode: ${{ inputs.target-mode }}
+          base-url: ${{ inputs.base-url }}
+          service-name: ${{ inputs.service-name }}
+          test-suite: ${{ inputs.test-suite }}
+          environment: ${{ inputs.environment }}
+          namespace: ${{ inputs.namespace }}
+          service-port: ${{ inputs.service-port }}
+          testing-repository: ${{ github.repository_owner }}/platform-testing-automation
+          testing-ref: ${{ inputs.testing-ref }}
+          repo-token: ${{ steps.token.outputs.token }}
+          function-key: ${{ steps.fnkey.outputs.key }}

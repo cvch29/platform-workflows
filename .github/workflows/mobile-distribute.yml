@@ -1,0 +1,213 @@
+name: mobile-distribute
+
+# [mobile] Distribución por ambiente de un build firmado (siempre el mismo binario a lo largo del flujo):
+#   dev  -> Firebase App Distribution, grupo dev (APK / IPA ad hoc)
+#   qa   -> Google Play track internal + TestFlight interno (+ Firebase grupo qa)
+#   prod -> Play: promote internal -> production con rollout escalonado · App Store: envío a revisión con phased release
+#   halt -> rollback móvil: detener rollout (Play) / pausar phased release (App Store)
+on:
+  workflow_call:
+    inputs:
+      stage:
+        description: "dev | qa | prod | halt."
+        type: string
+        required: true
+      platform:
+        description: "android | ios."
+        type: string
+        required: true
+      bundle-id:
+        description: "applicationId / bundle identifier."
+        type: string
+        required: true
+      version-name:
+        description: "Versión (X.Y.Z)."
+        type: string
+        required: true
+      build-number:
+        description: "versionCode / CFBundleVersion del build (prod / halt)."
+        type: string
+        required: false
+        default: ""
+      binaries-artifact:
+        description: "Artifact de mobile-package (dev / qa)."
+        type: string
+        required: false
+        default: ""
+      firebase-app-id:
+        description: "Firebase App ID de la plataforma (dev / qa)."
+        type: string
+        required: false
+        default: ""
+      play-rollout:
+        description: "Fracción inicial del rollout en producción Android (0.01-1.0)."
+        type: string
+        required: false
+        default: "0.1"
+      gcp-wif-provider:
+        description: "Proveedor WIF de GCP (Firebase)."
+        type: string
+        required: false
+        default: ""
+      gcp-service-account:
+        description: "Service account de GCP (Firebase)."
+        type: string
+        required: false
+        default: ""
+      port-enabled:
+        description: "Registrar la distribución en Port."
+        type: boolean
+        required: false
+        default: false
+      service-name:
+        description: "Nombre de la app en Port."
+        type: string
+        required: true
+    secrets:
+      PLAY_SERVICE_ACCOUNT_JSON:
+        description: "Service account de Play Console (android qa/prod/halt)."
+        required: false
+      APPSTORE_API_KEY_ID:
+        description: "App Store Connect API Key ID (ios qa/prod/halt)."
+        required: false
+      APPSTORE_API_ISSUER_ID:
+        description: "App Store Connect Issuer ID."
+        required: false
+      APPSTORE_API_KEY_P8_BASE64:
+        description: "Llave .p8 en base64."
+        required: false
+      PORT_CLIENT_ID:
+        description: "Client ID de Port."
+        required: false
+      PORT_CLIENT_SECRET:
+        description: "Client secret de Port."
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  distribute:
+    name: ${{ inputs.platform }} · ${{ inputs.stage }} · ${{ inputs.version-name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment:
+      name: ${{ inputs.stage == 'halt' && 'prod' || inputs.stage }}
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    steps:
+      - name: Validar inputs
+        env:
+          STAGE: ${{ inputs.stage }}
+          PLATFORM: ${{ inputs.platform }}
+          BIN: ${{ inputs.binaries-artifact }}
+          BN: ${{ inputs.build-number }}
+        run: |
+          set -euo pipefail
+          [[ "$STAGE" =~ ^(dev|qa|prod|halt)$ ]] || { echo "::error::stage inválido"; exit 1; }
+          [[ "$PLATFORM" =~ ^(android|ios)$ ]] || { echo "::error::platform inválida"; exit 1; }
+          if [[ "$STAGE" =~ ^(dev|qa)$ ]]; then [[ -n "$BIN" ]] || { echo "::error::binaries-artifact requerido en $STAGE"; exit 1; }; fi
+          if [[ "$STAGE" =~ ^(prod|halt)$ && "$PLATFORM" == "android" ]]; then [[ "$BN" =~ ^[0-9]+$ ]] || { echo "::error::build-number requerido"; exit 1; }; fi
+
+      - name: Binarios firmados
+        if: inputs.binaries-artifact != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.binaries-artifact }}
+          path: .bin
+
+      # ---------------- dev / qa · Firebase App Distribution
+      - name: Firebase App Distribution
+        if: contains(fromJSON('["dev","qa"]'), inputs.stage) && inputs.firebase-app-id != ''
+        uses: mi-org/platform-actions/domains/mobile/distribute/firebase@v3.0.0
+        with:
+          app-id: ${{ inputs.firebase-app-id }}
+          file: ${{ inputs.platform == 'android' && '.bin/app-release.apk' || '.bin/app-adhoc.ipa' }}
+          groups: ${{ inputs.stage == 'dev' && 'dev-team' || 'qa-team' }}
+          release-notes: ${{ inputs.service-name }} ${{ inputs.version-name }} (${{ inputs.build-number }}) · ${{ github.ref_name }}
+          workload-identity-provider: ${{ inputs.gcp-wif-provider }}
+          service-account: ${{ inputs.gcp-service-account }}
+
+      # ---------------- qa · stores (pruebas internas)
+      - name: Google Play · internal
+        if: inputs.stage == 'qa' && inputs.platform == 'android'
+        uses: mi-org/platform-actions/domains/mobile/distribute/google-play@v3.0.0
+        with:
+          operation: upload
+          package-name: ${{ inputs.bundle-id }}
+          service-account-json: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          track: internal
+          aab-path: .bin/app-release.aab
+      - name: TestFlight · interno
+        if: inputs.stage == 'qa' && inputs.platform == 'ios'
+        uses: mi-org/platform-actions/domains/mobile/distribute/app-store@v3.0.0
+        with:
+          operation: testflight
+          bundle-id: ${{ inputs.bundle-id }}
+          api-key-id: ${{ secrets.APPSTORE_API_KEY_ID }}
+          api-issuer-id: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+          api-key-p8-base64: ${{ secrets.APPSTORE_API_KEY_P8_BASE64 }}
+          ipa-path: .bin/app-appstore.ipa
+
+      # ---------------- prod · mismo build probado en qa
+      - name: Google Play · promote internal -> production (rollout escalonado)
+        if: inputs.stage == 'prod' && inputs.platform == 'android'
+        uses: mi-org/platform-actions/domains/mobile/distribute/google-play@v3.0.0
+        with:
+          operation: promote
+          package-name: ${{ inputs.bundle-id }}
+          service-account-json: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          from-track: internal
+          track: production
+          version-code: ${{ inputs.build-number }}
+          rollout: ${{ inputs.play-rollout }}
+      - name: App Store · revisión + phased release
+        if: inputs.stage == 'prod' && inputs.platform == 'ios'
+        uses: mi-org/platform-actions/domains/mobile/distribute/app-store@v3.0.0
+        with:
+          operation: submit
+          bundle-id: ${{ inputs.bundle-id }}
+          api-key-id: ${{ secrets.APPSTORE_API_KEY_ID }}
+          api-issuer-id: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+          api-key-p8-base64: ${{ secrets.APPSTORE_API_KEY_P8_BASE64 }}
+          version-name: ${{ inputs.version-name }}
+          build-number: ${{ inputs.build-number }}
+
+      # ---------------- halt · rollback móvil
+      - name: Google Play · halt rollout
+        if: inputs.stage == 'halt' && inputs.platform == 'android'
+        uses: mi-org/platform-actions/domains/mobile/distribute/google-play@v3.0.0
+        with:
+          operation: halt
+          package-name: ${{ inputs.bundle-id }}
+          service-account-json: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          track: production
+          version-code: ${{ inputs.build-number }}
+      - name: App Store · pausar phased release
+        if: inputs.stage == 'halt' && inputs.platform == 'ios'
+        uses: mi-org/platform-actions/domains/mobile/distribute/app-store@v3.0.0
+        with:
+          operation: pause
+          bundle-id: ${{ inputs.bundle-id }}
+          api-key-id: ${{ secrets.APPSTORE_API_KEY_ID }}
+          api-issuer-id: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+          api-key-p8-base64: ${{ secrets.APPSTORE_API_KEY_P8_BASE64 }}
+          version-name: ${{ inputs.version-name }}
+
+      - name: Port · distribución
+        if: always() && inputs.port-enabled
+        uses: mi-org/platform-actions/platform-engineering/port-report@v3.0.0
+        with:
+          client-id: ${{ secrets.PORT_CLIENT_ID }}
+          client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
+          blueprint: deployment
+          identifier: ${{ inputs.service-name }}-${{ inputs.platform }}-${{ inputs.stage == 'halt' && 'prod' || inputs.stage }}
+          title: ${{ inputs.service-name }} ${{ inputs.platform }} @ ${{ inputs.stage }}
+          properties: >-
+            {"environment": "${{ inputs.stage == 'halt' && 'prod' || inputs.stage }}", "version": "${{ inputs.version-name }}",
+             "changeType": "${{ inputs.stage == 'halt' && 'rollback' || 'deploy' }}", "status": "${{ job.status }}",
+             "runtime": "${{ inputs.platform }}", "buildNumber": "${{ inputs.build-number }}",
+             "pipelineUrl": "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"}
+          relations: '{"service": "${{ inputs.service-name }}"}'

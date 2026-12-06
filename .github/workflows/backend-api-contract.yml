@@ -1,0 +1,41 @@
+name: backend-api-contract
+
+# [backend-api] Gobierno del contrato OpenAPI en el PR: reglas de diseño (Spectral) y detección de
+# cambios incompatibles contra la rama base (oasdiff).
+on:
+  workflow_call:
+    inputs:
+      spec-path:
+        description: "Ruta al contrato OpenAPI del servicio."
+        type: string
+        required: true
+      allow-breaking:
+        description: "Permitir breaking changes (solo con versión MAJOR planificada)."
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    name: Contrato OpenAPI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Spectral
+        uses: mi-org/platform-actions/domains/backend-api/openapi-lint@v3.0.0
+        with:
+          spec-path: ${{ inputs.spec-path }}
+      - name: Breaking changes
+        if: github.event_name == 'pull_request'
+        uses: mi-org/platform-actions/domains/backend-api/breaking-changes@v3.0.0
+        with:
+          spec-path: ${{ inputs.spec-path }}
+          allow-breaking: ${{ inputs.allow-breaking }}

@@ -1,0 +1,235 @@
+name: backend-fun-deploy
+
+# [backend-fun] Despliegue de Azure Functions (Run-From-Package) por ambiente + smoke + Port.
+#   dev / qa : despliega el zip en la Function App del ambiente (func-<servicio>-<env>).
+#   prod     : despliega al slot "staging", smoke sobre staging y SWAP a producción (blue/green).
+#   rollback : prod -> swap inverso (la versión anterior quedó en staging) o redeploy de un tag liberado.
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: "Ambiente (dev | qa | prod)."
+        type: string
+        required: true
+      service-name:
+        description: "Nombre del servicio (Function App: func-<servicio>-<env>)."
+        type: string
+        required: true
+      version:
+        description: "Versión a desplegar (tag del paquete)."
+        type: string
+        required: true
+      package-source:
+        description: "artifact (paquete de este run) | release (asset del GitHub Release del tag) | swap (solo rollback prod)."
+        type: string
+        required: false
+        default: "artifact"
+      package-artifact:
+        description: "Nombre del artifact del paquete (package-source artifact)."
+        type: string
+        required: false
+        default: "function-package"
+      resource-group:
+        description: "Resource group de Function Apps del ambiente."
+        type: string
+        required: true
+      change-type:
+        description: "deploy | rollback."
+        type: string
+        required: false
+        default: "deploy"
+      health-path:
+        description: "Ruta de salud de la función."
+        type: string
+        required: false
+        default: "/api/health"
+      platform-app-id:
+        description: "App ID de la GitHub App de plataforma."
+        type: string
+        required: true
+      testing-ref:
+        description: "Tag de platform-testing-automation."
+        type: string
+        required: false
+        default: "v3.0.0"
+      test-suite:
+        description: "Suite Karate (vacío = service-name)."
+        type: string
+        required: false
+        default: ""
+      port-enabled:
+        description: "Registrar el despliegue en Port."
+        type: boolean
+        required: false
+        default: false
+    secrets:
+      AZURE_CLIENT_ID:
+        description: "Identidad OIDC con Website Contributor sobre las Function Apps (prod: secret del environment)."
+        required: false
+      AZURE_TENANT_ID:
+        description: "Tenant ID."
+        required: true
+      AZURE_SUBSCRIPTION_ID:
+        description: "Subscription (prod: secret del environment)."
+        required: false
+      PLATFORM_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de plataforma."
+        required: true
+      PORT_CLIENT_ID:
+        description: "Client ID de Port."
+        required: false
+      PORT_CLIENT_SECRET:
+        description: "Client secret de Port."
+        required: false
+    outputs:
+      url:
+        description: "URL de la Function App desplegada."
+        value: ${{ jobs.deploy.outputs.url }}
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: ${{ inputs.change-type == 'rollback' && 'Rollback' || 'Deploy' }} ${{ inputs.service-name }} ${{ inputs.version }} -> ${{ inputs.environment }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: ${{ inputs.environment }}
+    concurrency:
+      group: deploy-${{ inputs.service-name }}-${{ inputs.environment }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      url: ${{ steps.url.outputs.url }}
+    steps:
+      - name: Validar inputs
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          SOURCE: ${{ inputs.package-source }}
+          CHANGE: ${{ inputs.change-type }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$ENVIRONMENT" =~ ^(dev|qa|prod)$ ]] || { echo "::error::environment inválido"; exit 1; }
+          [[ "$SOURCE" =~ ^(artifact|release|swap)$ ]] || { echo "::error::package-source inválido"; exit 1; }
+          [[ "$CHANGE" =~ ^(deploy|rollback)$ ]] || { echo "::error::change-type inválido"; exit 1; }
+          [[ "$SOURCE" != "swap" || "$ENVIRONMENT" == "prod" ]] || { echo "::error::swap solo existe en prod (slots)"; exit 1; }
+          case "$ENVIRONMENT" in
+            prod) RE='^v[0-9]+\.[0-9]+\.[0-9]+$' ;;
+            qa)   RE='^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$' ;;
+            dev)  RE='^v[0-9]+\.[0-9]+\.[0-9]+(-(rc|dev)\.[0-9]+)?$' ;;
+          esac
+          [[ "$SOURCE" == "swap" || "$VERSION" =~ $RE ]] || { echo "::error::Versión $VERSION no permitida en $ENVIRONMENT"; exit 1; }
+
+      - name: Paquete (artifact de este run)
+        if: inputs.package-source == 'artifact'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.package-artifact }}
+          path: .pkg
+
+      - name: Paquete (asset del GitHub Release)
+        if: inputs.package-source == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release download "$VERSION" --repo "$REPO" --dir .pkg --pattern "function-*.zip*"
+
+      - name: Verificar integridad
+        if: inputs.package-source != 'swap'
+        id: pkg
+        run: |
+          set -euo pipefail
+          cd .pkg
+          shasum -a 256 -c ./*.sha256
+          echo "zip=$PWD/$(ls function-*.zip | head -1)" >> "$GITHUB_OUTPUT"
+
+      - name: Azure login (OIDC)
+        uses: mi-org/platform-actions/shared/azure-login@v3.0.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Desplegar (dev/qa directo · prod a staging)
+        id: deploy
+        if: inputs.package-source != 'swap'
+        uses: mi-org/platform-actions/domains/backend-fun/azure-functions/deploy@v3.0.0
+        with:
+          resource-group: ${{ inputs.resource-group }}
+          app-name: func-${{ inputs.service-name }}-${{ inputs.environment }}
+          slot: ${{ inputs.environment == 'prod' && 'staging' || '' }}
+          package-path: ${{ steps.pkg.outputs.zip }}
+          version: ${{ inputs.version }}
+          health-path: ${{ inputs.health-path }}
+
+      - name: Token pruebas (lectura)
+        id: testing-token
+        if: inputs.package-source != 'swap'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ inputs.platform-app-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: platform-testing-automation
+          permission-contents: read
+
+      - name: Llave de función (smoke)
+        id: fnkey
+        if: inputs.package-source != 'swap'
+        uses: mi-org/platform-actions/domains/backend-fun/azure-functions/function-key@v3.0.0
+        with:
+          resource-group: ${{ inputs.resource-group }}
+          app-name: func-${{ inputs.service-name }}-${{ inputs.environment }}
+          slot: ${{ inputs.environment == 'prod' && 'staging' || '' }}
+
+      - name: Smoke (${{ inputs.environment == 'prod' && 'slot staging' || inputs.environment }})
+        if: inputs.package-source != 'swap'
+        uses: mi-org/platform-actions/testing-automation/karate-tests@v3.0.0
+        with:
+          suite: smoke
+          target-mode: url
+          base-url: ${{ steps.deploy.outputs.url }}
+          service-name: ${{ inputs.service-name }}
+          test-suite: ${{ inputs.test-suite }}
+          environment: ${{ inputs.environment }}
+          testing-repository: ${{ github.repository_owner }}/platform-testing-automation
+          testing-ref: ${{ inputs.testing-ref }}
+          repo-token: ${{ steps.testing-token.outputs.token }}
+          function-key: ${{ steps.fnkey.outputs.key }}
+
+      - name: Swap staging -> producción (blue/green)
+        if: inputs.environment == 'prod'
+        uses: mi-org/platform-actions/domains/backend-fun/azure-functions/slot-swap@v3.0.0
+        with:
+          resource-group: ${{ inputs.resource-group }}
+          app-name: func-${{ inputs.service-name }}-prod
+          expected-version: ${{ inputs.package-source != 'swap' && inputs.version || '' }}
+
+      - name: URL final
+        id: url
+        env:
+          RG: ${{ inputs.resource-group }}
+          APP: func-${{ inputs.service-name }}-${{ inputs.environment }}
+        run: echo "url=https://$(az functionapp show -g "$RG" -n "$APP" --query defaultHostName -o tsv)" >> "$GITHUB_OUTPUT"
+
+      - name: Port · despliegue
+        if: always() && inputs.port-enabled
+        uses: mi-org/platform-actions/platform-engineering/port-report@v3.0.0
+        with:
+          client-id: ${{ secrets.PORT_CLIENT_ID }}
+          client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
+          blueprint: deployment
+          identifier: ${{ inputs.service-name }}-${{ inputs.environment }}
+          title: ${{ inputs.service-name }} @ ${{ inputs.environment }}
+          properties: >-
+            {"environment": "${{ inputs.environment }}", "version": "${{ inputs.version }}", "changeType": "${{ inputs.change-type }}",
+             "status": "${{ job.status }}", "runtime": "azure-functions",
+             "pipelineUrl": "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"}
+          relations: '{"service": "${{ inputs.service-name }}"}'

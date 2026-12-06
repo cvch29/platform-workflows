@@ -1,0 +1,238 @@
+name: pipeline-pr
+
+# ORQUESTADOR · Pull Request para TODOS los stacks (backend-ms, backend-fun, mobile).
+#   siempre ............ governance (título, ramas, commits) + secretos
+#   .github / CI ....... linters de workflows (yamllint, actionlint, zizmor, pinning)
+#   código ............. build/test/Sonar del stack + CodeQL + SCA (+ mobsfscan móvil)
+#                        + IaC/Kyverno e imagen (backend-ms) + contrato OpenAPI (si aplica)
+#   solo docs .......... nada más
+# "PR gate" consolida el resultado: único check requerido en branch protection.
+#
+# Configuración (URLs de Sonar/Nexus/ACR, clústeres, Port) y secretos los resuelve la plataforma
+# (shared-config + `secrets: inherit` desde el repo del servicio). El servicio solo declara qué es.
+on:
+  workflow_call:
+    inputs:
+      stack:
+        description: "java | nodejs | golang | python | android | ios | react-native."
+        type: string
+        required: true
+      branching-strategy:
+        description: "Estrategia de ramas (tbd | gitflow)."
+        type: string
+        required: true
+      service-name:
+        description: "Nombre del servicio (vacío = nombre del repositorio)."
+        type: string
+        required: false
+        default: ""
+      openapi-path:
+        description: "Contrato OpenAPI (vacío = sin gobierno de API)."
+        type: string
+        required: false
+        default: ""
+      ios-scheme:
+        description: "Scheme de Xcode con pruebas (ios)."
+        type: string
+        required: false
+        default: "App"
+      ticket-pattern:
+        description: "Regex del ticket exigido en título o rama (vacío = no exigir)."
+        type: string
+        required: false
+        default: "[A-Z][A-Z0-9]+-[0-9]+"
+      max-changed-lines:
+        description: "Máximo de líneas cambiadas por PR."
+        type: number
+        required: false
+        default: 800
+      require-signed-commits:
+        description: "Exigir commits firmados."
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    name: Configuración
+    uses: mi-org/platform-workflows/.github/workflows/shared-config.yml@v4.0.0
+    with:
+      service-name: ${{ inputs.service-name }}
+      family: pr
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-config (decisión de plataforma)
+
+  changes:
+    name: Detectar cambios
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      app: ${{ steps.c.outputs.app }}
+      workflows: ${{ steps.c.outputs.workflows }}
+    steps:
+      - name: Validar inputs
+        env:
+          STACK: ${{ inputs.stack }}
+          STRATEGY: ${{ inputs.branching-strategy }}
+        run: |
+          [[ "$STACK" =~ ^(java|nodejs|golang|python|android|ios|react-native)$ ]] || { echo "::error::stack inválido"; exit 1; }
+          [[ "$STRATEGY" =~ ^(tbd|gitflow)$ ]] || { echo "::error::branching-strategy debe ser tbd|gitflow"; exit 1; }
+      - name: Clasificar archivos
+        id: c
+        uses: mi-org/platform-actions/shared/changed-files@v3.0.0
+        with:
+          github-token: ${{ github.token }}
+          app-pattern: '^(src/|app/|lib/|cmd/|internal/|tests?/|Sources/|Tests/|__tests__/|pom\.xml$|build\.gradle|settings\.gradle|gradle/|package(-lock)?\.json$|go\.(mod|sum)$|requirements.*\.txt$|function_app\.py$|host\.json$|project\.yml$|app\.json$|Dockerfile$|\.dockerignore$|helm/|api/|openapi|\.trivyignore$|CHANGELOG\.md$)'
+
+  governance:
+    name: Governance
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: mi-org/platform-workflows/.github/workflows/quality-governance.yml@v4.0.0
+    with:
+      branching-strategy: ${{ inputs.branching-strategy }}
+      ticket-pattern: ${{ inputs.ticket-pattern }}
+      max-changed-lines: ${{ inputs.max-changed-lines }}
+      require-signed-commits: ${{ inputs.require-signed-commits }}
+
+  secrets:
+    name: Secretos
+    permissions:
+      contents: read
+    uses: mi-org/platform-workflows/.github/workflows/security-secrets.yml@v4.0.0
+
+  workflow-lint:
+    name: Linters CI
+    needs: changes
+    if: needs.changes.outputs.workflows == 'true'
+    permissions:
+      contents: read
+    uses: mi-org/platform-workflows/.github/workflows/quality-workflow-lint.yml@v4.0.0
+
+  build:
+    name: Backend-ms · build · test · Sonar
+    needs: [config, changes]
+    if: needs.changes.outputs.app == 'true' && contains(fromJSON('["java","nodejs","golang"]'), inputs.stack)
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: mi-org/platform-workflows/.github/workflows/backend-ms-build.yml@v4.0.0
+    with:
+      stack: ${{ inputs.stack }}
+      version: pr-${{ github.event.pull_request.number }}
+      sonar-host-url: ${{ needs.config.outputs.sonar-host-url }}
+      sonar-project-key: ${{ needs.config.outputs.sonar-project-key }}
+      registry-url: ${{ inputs.stack == 'java' && needs.config.outputs.nexus-maven-url || (inputs.stack == 'nodejs' && needs.config.outputs.nexus-npm-url || needs.config.outputs.nexus-goproxy-url) }}
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      NEXUS_USERNAME: ${{ secrets.NEXUS_USERNAME }}
+      NEXUS_PASSWORD: ${{ secrets.NEXUS_PASSWORD }}
+
+  fn-build:
+    name: Backend-fun · build · test · Sonar
+    needs: [config, changes]
+    if: needs.changes.outputs.app == 'true' && inputs.stack == 'python'
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: mi-org/platform-workflows/.github/workflows/backend-fun-build.yml@v4.0.0
+    with:
+      sonar-host-url: ${{ needs.config.outputs.sonar-host-url }}
+      sonar-project-key: ${{ needs.config.outputs.sonar-project-key }}
+      pip-index-url: ${{ needs.config.outputs.nexus-pypi-url }}
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+  mobile-build:
+    name: Mobile · test · Sonar
+    needs: [config, changes]
+    if: needs.changes.outputs.app == 'true' && contains(fromJSON('["android","ios","react-native"]'), inputs.stack)
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: mi-org/platform-workflows/.github/workflows/mobile-test.yml@v4.0.0
+    with:
+      stack: ${{ inputs.stack }}
+      ios-scheme: ${{ inputs.ios-scheme }}
+      macos-runner: ${{ needs.config.outputs.macos-runner }}
+      sonar-host-url: ${{ needs.config.outputs.sonar-host-url }}
+      sonar-project-key: ${{ needs.config.outputs.sonar-project-key }}
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+  security-code:
+    name: Seguridad código
+    needs: [config, changes]
+    if: needs.changes.outputs.app == 'true'
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+      pull-requests: write
+    uses: mi-org/platform-workflows/.github/workflows/security-code.yml@v4.0.0
+    with:
+      stack: ${{ inputs.stack }}
+      macos-runner: ${{ needs.config.outputs.macos-runner }}
+
+  security-iac:
+    name: Seguridad IaC
+    needs: [config, changes]
+    if: needs.changes.outputs.app == 'true' && contains(fromJSON('["java","nodejs","golang"]'), inputs.stack)
+    permissions:
+      contents: read
+      security-events: write
+    uses: mi-org/platform-workflows/.github/workflows/security-iac.yml@v4.0.0
+    with:
+      service-name: ${{ needs.config.outputs.service-name }}
+      platform-app-id: ${{ needs.config.outputs.platform-app-id }}
+      platform-charts-ref: ${{ needs.config.outputs.platform-charts-ref }}
+    secrets:
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+
+  api-contract:
+    name: Contrato OpenAPI
+    needs: changes
+    if: needs.changes.outputs.app == 'true' && inputs.openapi-path != ''
+    permissions:
+      contents: read
+    uses: mi-org/platform-workflows/.github/workflows/backend-api-contract.yml@v4.0.0
+    with:
+      spec-path: ${{ inputs.openapi-path }}
+
+  container:
+    name: Imagen
+    needs: [config, changes, build]
+    if: needs.changes.outputs.app == 'true' && contains(fromJSON('["java","nodejs","golang"]'), inputs.stack)
+    permissions:
+      contents: read
+      security-events: write
+      id-token: write
+    uses: mi-org/platform-workflows/.github/workflows/platform-container.yml@v4.0.0
+    with:
+      service-name: ${{ needs.config.outputs.service-name }}
+      image-tag: pr-${{ github.event.pull_request.number }}
+      dist-artifact: ${{ needs.build.outputs.dist-artifact }}
+      dist-path: ${{ needs.build.outputs.dist-path }}
+      publish: false
+
+  gate:
+    name: PR gate
+    if: always()
+    needs: [config, changes, governance, secrets, workflow-lint, build, fn-build, mobile-build, security-code, security-iac, api-contract, container]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Consolidar resultados
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          echo "$NEEDS" | jq -r 'to_entries[] | "| \(.key) | \(.value.result) |"' >> "$GITHUB_STEP_SUMMARY"
+          echo "$NEEDS" | jq -e '[.[].result] | all(. == "success" or . == "skipped")' >/dev/null \
+            || { echo "::error::Uno o más checks del PR fallaron o fueron cancelados"; exit 1; }

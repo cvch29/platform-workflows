@@ -1,0 +1,386 @@
+name: pipeline-mobile-release
+
+# ORQUESTADOR · mobile · rama de estabilización -> QA (y stores en TBD).
+#   version rc ─ tests ─ seguridad ─ builds firmados (AAB/APK · IPA app-store/ad hoc) ─ tag rc (pre-release con binarios)
+#   ─ Play internal + TestFlight + Firebase qa-team ─ E2E Kobiton en dispositivos reales ─ gates ─ [TBD] pipeline-mobile-prod
+#
+# Configuración (URLs de Sonar/Nexus/ACR, clústeres, Port) y secretos los resuelve la plataforma
+# (shared-config + `secrets: inherit` desde el repo del servicio). El servicio solo declara qué es.
+on:
+  workflow_call:
+    inputs:
+      stack:
+        description: "Stack móvil (android | ios | react-native)."
+        type: string
+        required: true
+      branching-strategy:
+        description: "Estrategia de ramas del repositorio (tbd | gitflow)."
+        type: string
+        required: true
+      service-name:
+        description: "Nombre del servicio (vacío = nombre del repositorio)."
+        type: string
+        required: false
+        default: ""
+      android-package:
+        description: "applicationId Android (android | react-native)."
+        type: string
+        required: false
+        default: ""
+      ios-bundle-id:
+        description: "Bundle identifier iOS (ios | react-native)."
+        type: string
+        required: false
+        default: ""
+      apple-team-id:
+        description: "Apple Team ID (ios | react-native)."
+        type: string
+        required: false
+        default: ""
+      ios-scheme:
+        description: "Scheme de Xcode."
+        type: string
+        required: false
+        default: "App"
+      firebase-app-id-android:
+        description: "Firebase App ID Android."
+        type: string
+        required: false
+        default: ""
+      firebase-app-id-ios:
+        description: "Firebase App ID iOS."
+        type: string
+        required: false
+        default: ""
+      kobiton-suite:
+        description: "Suite E2E en platform-testing-automation/mobile."
+        type: string
+        required: true
+      run-performance-on-hotfix:
+        description: "No aplica a móvil (compatibilidad de interfaz)."
+        type: boolean
+        required: false
+        default: false
+      promote-to-prod:
+        description: "TBD: promover a stores en este mismo run tras los gates (con aprobación)."
+        type: boolean
+        required: false
+        default: false
+      play-rollout:
+        description: "Fracción inicial del rollout en Google Play (0.01-1.0)."
+        type: string
+        required: false
+        default: "0.1"
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    name: Configuración
+    uses: mi-org/platform-workflows/.github/workflows/shared-config.yml@v4.0.0
+    with:
+      service-name: ${{ inputs.service-name }}
+      family: mobile
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-config (decisión de plataforma)
+  context:
+    name: Contexto (release)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      expected-version: ${{ steps.ctx.outputs.expected-version }}
+      hotfix: ${{ steps.ctx.outputs.hotfix }}
+      app: 'true'
+      workflows: 'false'
+    steps:
+      - name: Validar rama y evento
+        id: ctx
+        env:
+          STRATEGY: ${{ inputs.branching-strategy }}
+          STACK: ${{ inputs.stack }}
+          REF: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          [[ "$EVENT" =~ ^(push|workflow_dispatch)$ ]] || { echo "::error::Solo push/workflow_dispatch"; exit 1; }
+          [[ "$STACK" =~ ^(android|ios|react-native)$ ]] || { echo "::error::stack no soportado por este pipeline: $STACK"; exit 1; }
+          case "$STRATEGY" in
+            tbd)     RE='^release/[0-9]+\.[0-9]+\.[0-9]+$' ;;
+            gitflow) RE='^(release|hotfix)/[0-9]+\.[0-9]+\.[0-9]+$' ;;
+            *) echo "::error::branching-strategy debe ser tbd|gitflow"; exit 1 ;;
+          esac
+          [[ "$REF" =~ $RE ]] || { echo "::error::Rama $REF no es de estabilización válida para $STRATEGY"; exit 1; }
+          HOTFIX=false; [[ "$REF" == hotfix/* ]] && HOTFIX=true
+          { echo "expected-version=${REF#*/}"; echo "hotfix=$HOTFIX"; } >> "$GITHUB_OUTPUT
+
+  workflow-lint:
+    name: Linters CI
+    needs: context
+    if: needs.context.outputs.workflows == 'true'
+    permissions:
+      contents: read
+    uses: mi-org/platform-workflows/.github/workflows/quality-workflow-lint.yml@v4.0.0
+
+  secrets:
+    name: Secretos
+    permissions:
+      contents: read
+    uses: mi-org/platform-workflows/.github/workflows/security-secrets.yml@v4.0.0
+
+  version:
+    name: Versión (rc)
+    needs: context
+    uses: mi-org/platform-workflows/.github/workflows/shared-version.yml@v4.0.0
+    with:
+      mode: rc
+      expected-version: ${{ needs.context.outputs.expected-version }}
+
+  test:
+    name: Test · Sonar
+    needs: [config, version]
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: mi-org/platform-workflows/.github/workflows/mobile-test.yml@v4.0.0
+    with:
+      stack: ${{ inputs.stack }}
+      ios-scheme: ${{ inputs.ios-scheme }}
+      macos-runner: ${{ needs.config.outputs.macos-runner }}
+      sonar-host-url: ${{ needs.config.outputs.sonar-host-url }}
+      sonar-project-key: ${{ needs.config.outputs.sonar-project-key }}
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+  security-code:
+    name: Seguridad código
+    needs: [config, version]
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+      pull-requests: write
+    uses: mi-org/platform-workflows/.github/workflows/security-code.yml@v4.0.0
+    with:
+      stack: ${{ inputs.stack }}
+      macos-runner: ${{ needs.config.outputs.macos-runner }}
+
+  package-android:
+    name: Build firmado android
+    needs: [config, version, test, security-code, secrets]
+    if: contains(fromJSON('["android","react-native"]'), inputs.stack)
+    permissions:
+      contents: read
+    uses: mi-org/platform-workflows/.github/workflows/mobile-package.yml@v4.0.0
+    with:
+      platform: android
+      framework: ${{ inputs.stack == 'react-native' && 'react-native' || 'native' }}
+      version-name: ${{ needs.version.outputs.version }}
+      build-number: ${{ needs.version.outputs.build-number }}
+      bundle-id: ${{ inputs.android-package }}
+      apple-team-id: ${{ inputs.apple-team-id }}
+      ios-scheme: ${{ inputs.ios-scheme }}
+      macos-runner: ${{ needs.config.outputs.macos-runner }}
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+      IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+      IOS_APPSTORE_PROFILE_BASE64: ${{ secrets.IOS_APPSTORE_PROFILE_BASE64 }}
+      IOS_ADHOC_PROFILE_BASE64: ${{ secrets.IOS_ADHOC_PROFILE_BASE64 }}
+
+  package-ios:
+    name: Build firmado ios
+    needs: [config, version, test, security-code, secrets]
+    if: contains(fromJSON('["ios","react-native"]'), inputs.stack)
+    permissions:
+      contents: read
+    uses: mi-org/platform-workflows/.github/workflows/mobile-package.yml@v4.0.0
+    with:
+      platform: ios
+      framework: ${{ inputs.stack == 'react-native' && 'react-native' || 'native' }}
+      version-name: ${{ needs.version.outputs.version }}
+      build-number: ${{ needs.version.outputs.build-number }}
+      bundle-id: ${{ inputs.ios-bundle-id }}
+      apple-team-id: ${{ inputs.apple-team-id }}
+      ios-scheme: ${{ inputs.ios-scheme }}
+      macos-runner: ${{ needs.config.outputs.macos-runner }}
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+      IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+      IOS_APPSTORE_PROFILE_BASE64: ${{ secrets.IOS_APPSTORE_PROFILE_BASE64 }}
+      IOS_ADHOC_PROFILE_BASE64: ${{ secrets.IOS_ADHOC_PROFILE_BASE64 }}
+
+  tag-rc:
+    name: Tag rc
+    needs: [config, version, package-android, package-ios]
+    if: always() && needs.version.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    permissions:
+      contents: write
+      actions: read
+    uses: mi-org/platform-workflows/.github/workflows/platform-release.yml@v4.0.0
+    with:
+      mode: rc
+      tag: ${{ needs.version.outputs.tag }}
+      service-name: ${{ needs.config.outputs.service-name }}
+      artifact-kind: assets
+      assets-artifact: mobile-*
+
+  qa-android:
+    name: Distribución qa android
+    needs: [config, version, tag-rc]
+    if: contains(fromJSON('["android","react-native"]'), inputs.stack)
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    uses: mi-org/platform-workflows/.github/workflows/mobile-distribute.yml@v4.0.0
+    with:
+      stage: qa
+      platform: android
+      service-name: ${{ needs.config.outputs.service-name }}
+      bundle-id: ${{ inputs.android-package }}
+      version-name: ${{ needs.version.outputs.version }}
+      build-number: ${{ needs.version.outputs.build-number }}
+      binaries-artifact: mobile-android
+      firebase-app-id: ${{ inputs.firebase-app-id-android }}
+      gcp-wif-provider: ${{ needs.config.outputs.gcp-wif-provider }}
+      gcp-service-account: ${{ needs.config.outputs.gcp-service-account }}
+      port-enabled: ${{ needs.config.outputs.port-enabled == 'true' }}
+    secrets:
+      PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+      APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
+      APPSTORE_API_ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+      APPSTORE_API_KEY_P8_BASE64: ${{ secrets.APPSTORE_API_KEY_P8_BASE64 }}
+      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
+      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
+
+  qa-ios:
+    name: Distribución qa ios
+    needs: [config, version, tag-rc]
+    if: contains(fromJSON('["ios","react-native"]'), inputs.stack)
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    uses: mi-org/platform-workflows/.github/workflows/mobile-distribute.yml@v4.0.0
+    with:
+      stage: qa
+      platform: ios
+      service-name: ${{ needs.config.outputs.service-name }}
+      bundle-id: ${{ inputs.ios-bundle-id }}
+      version-name: ${{ needs.version.outputs.version }}
+      build-number: ${{ needs.version.outputs.build-number }}
+      binaries-artifact: mobile-ios
+      firebase-app-id: ${{ inputs.firebase-app-id-ios }}
+      gcp-wif-provider: ${{ needs.config.outputs.gcp-wif-provider }}
+      gcp-service-account: ${{ needs.config.outputs.gcp-service-account }}
+      port-enabled: ${{ needs.config.outputs.port-enabled == 'true' }}
+    secrets:
+      PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+      APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
+      APPSTORE_API_ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+      APPSTORE_API_KEY_P8_BASE64: ${{ secrets.APPSTORE_API_KEY_P8_BASE64 }}
+      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
+      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
+
+  e2e-android:
+    name: E2E Kobiton android
+    needs: [config, package-android]
+    if: contains(fromJSON('["android","react-native"]'), inputs.stack)
+    permissions:
+      contents: read
+      actions: read
+    uses: mi-org/platform-workflows/.github/workflows/testing-mobile.yml@v4.0.0
+    with:
+      platform: android
+      binaries-artifact: mobile-android
+      suite: ${{ inputs.kobiton-suite }}
+      platform-app-id: ${{ needs.config.outputs.platform-app-id }}
+      testing-ref: ${{ needs.config.outputs.testing-ref }}
+    secrets:
+      KOBITON_USERNAME: ${{ secrets.KOBITON_USERNAME }}
+      KOBITON_API_KEY: ${{ secrets.KOBITON_API_KEY }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+
+  e2e-ios:
+    name: E2E Kobiton ios
+    needs: [config, package-ios]
+    if: contains(fromJSON('["ios","react-native"]'), inputs.stack)
+    permissions:
+      contents: read
+      actions: read
+    uses: mi-org/platform-workflows/.github/workflows/testing-mobile.yml@v4.0.0
+    with:
+      platform: ios
+      binaries-artifact: mobile-ios
+      suite: ${{ inputs.kobiton-suite }}
+      platform-app-id: ${{ needs.config.outputs.platform-app-id }}
+      testing-ref: ${{ needs.config.outputs.testing-ref }}
+    secrets:
+      KOBITON_USERNAME: ${{ secrets.KOBITON_USERNAME }}
+      KOBITON_API_KEY: ${{ secrets.KOBITON_API_KEY }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+
+  gates:
+    name: Gates qa
+    if: always() && needs.tag-rc.result == 'success'
+    needs: [config, version, tag-rc, qa-android, qa-ios, e2e-android, e2e-ios]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      passed: ${{ steps.eval.outputs.passed }}
+    steps:
+      - name: Evaluar gates (skipped = plataforma que el stack no tiene)
+        id: eval
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          echo "$NEEDS" | jq -r 'to_entries[] | "| \(.key) | \(.value.result) |"' >> "$GITHUB_STEP_SUMMARY"
+          if echo "$NEEDS" | jq -e '[.[].result] | all(. == "success" or . == "skipped")' >/dev/null; then P=true; else P=false; fi
+          echo "passed=$P" >> "$GITHUB_OUTPUT"
+          [[ "$P" == "true" ]] || { echo "::error::Gates de qa no aprobados"; exit 1; }
+      - name: Port · gates del rc
+        if: always() && needs.config.outputs.port-enabled == 'true'
+        uses: mi-org/platform-actions/platform-engineering/port-report@v3.0.0
+        with:
+          client-id: ${{ secrets.PORT_CLIENT_ID }}
+          client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
+          blueprint: release
+          identifier: ${{ needs.config.outputs.service-name }}-${{ needs.version.outputs.tag }}
+          title: ${{ needs.config.outputs.service-name }} ${{ needs.version.outputs.tag }}
+          properties: >-
+            {"regression": "${{ (needs.e2e-android.result == 'failure' || needs.e2e-ios.result == 'failure') && 'failure' || 'success' }}", "status": "built"}
+          relations: '{"service": "${{ needs.config.outputs.service-name }}"}'
+
+  prod:
+    name: Producción
+    needs: [version, gates]
+    if: inputs.promote-to-prod && needs.gates.outputs.passed == 'true'
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: read
+      id-token: write
+    uses: mi-org/platform-workflows/.github/workflows/pipeline-mobile-prod.yml@v4.0.0
+    with:
+      rc-tag: ${{ needs.version.outputs.tag }}
+      service-name: ${{ inputs.service-name }}
+      stack: ${{ inputs.stack }}
+      android-package: ${{ inputs.android-package }}
+      ios-bundle-id: ${{ inputs.ios-bundle-id }}
+      play-rollout: ${{ inputs.play-rollout }}
+      # gates verificados en este mismo run; TBD no integra release/* a main
+      gates-workflow: ""
+      require-merged-to: ""
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-config (decisión de plataforma)

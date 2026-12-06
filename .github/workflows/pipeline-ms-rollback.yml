@@ -1,0 +1,147 @@
+name: pipeline-ms-rollback
+
+# ORQUESTADOR · backend-ms · ROLLBACK GitOps.
+#   Solo a versiones ya desplegadas en el ambiente (historial de platform-charts); por defecto la anterior MENOR.
+#   Argo Rollouts aplica rollbackWindow (sin repetir canary). prod exige la aprobación del environment.
+#
+# Configuración (URLs de Sonar/Nexus/ACR, clústeres, Port) y secretos los resuelve la plataforma
+# (shared-config + `secrets: inherit` desde el repo del servicio). El servicio solo declara qué es.
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: "Ambiente a revertir (dev | qa | prod)."
+        type: string
+        required: true
+      target-version:
+        description: "Tag destino (vacío = versión anterior menor desplegada)."
+        type: string
+        required: false
+        default: ""
+      reason:
+        description: "Motivo del rollback (incidente / ticket)."
+        type: string
+        required: true
+      service-name:
+        description: "Nombre del servicio (vacío = repositorio)."
+        type: string
+        required: false
+        default: ""
+      namespace:
+        description: "Namespace en AKS."
+        type: string
+        required: true
+      service-port:
+        description: "Puerto del Service."
+        type: number
+        required: false
+        default: 8080
+      test-suite:
+        description: "Suite Karate (vacío = service-name)."
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    name: Configuración
+    uses: mi-org/platform-workflows/.github/workflows/shared-config.yml@v4.0.0
+    with:
+      service-name: ${{ inputs.service-name }}
+      family: ms
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-config (decisión de plataforma)
+
+  resolve:
+    name: Resolver versión destino
+    needs: config
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      target-tag: ${{ steps.history.outputs.target-tag }}
+      source-revision: ${{ steps.history.outputs.source-revision }}
+      resource-group: ${{ steps.cluster.outputs.rg }}
+      cluster-name: ${{ steps.cluster.outputs.name }}
+    steps:
+      - name: Validar solicitud
+        id: cluster
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          REASON: ${{ inputs.reason }}
+          ACTOR: ${{ github.actor }}
+          RG_DEV: ${{ needs.config.outputs.aks-resource-group-dev }}
+          CL_DEV: ${{ needs.config.outputs.aks-cluster-name-dev }}
+          RG_QA: ${{ needs.config.outputs.aks-resource-group-qa }}
+          CL_QA: ${{ needs.config.outputs.aks-cluster-name-qa }}
+          RG_PROD: ${{ needs.config.outputs.aks-resource-group-prod }}
+          CL_PROD: ${{ needs.config.outputs.aks-cluster-name-prod }}
+        run: |
+          set -euo pipefail
+          case "$ENVIRONMENT" in
+            dev)  RG="$RG_DEV";  CL="$CL_DEV" ;;
+            qa)   RG="$RG_QA";   CL="$CL_QA" ;;
+            prod) RG="$RG_PROD"; CL="$CL_PROD" ;;
+            *) echo "::error::environment debe ser dev|qa|prod"; exit 1 ;;
+          esac
+          (( ${#REASON} >= 10 )) || { echo "::error::reason obligatorio (mín. 10 caracteres, incluye ticket/incidente)"; exit 1; }
+          { echo "rg=$RG"; echo "name=$CL"; } >> "$GITHUB_OUTPUT"
+          { echo "### Rollback solicitado por @$ACTOR en $ENVIRONMENT"; echo "> $REASON"; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Token de plataforma (lectura)
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ needs.config.outputs.platform-app-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: platform-charts
+          permission-contents: read
+      - name: Checkout platform-charts (historial)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/platform-charts
+          token: ${{ steps.token.outputs.token }}
+          path: platform-charts
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Historial GitOps
+        id: history
+        uses: mi-org/platform-actions/platform-engineering/gitops-history@v3.0.0
+        with:
+          gitops-path: platform-charts
+          environment: ${{ inputs.environment }}
+          service-name: ${{ needs.config.outputs.service-name }}
+          target-version: ${{ inputs.target-version }}
+
+  rollback:
+    name: Rollback ${{ inputs.environment }}
+    needs: [config, resolve]
+    permissions:
+      contents: read
+      id-token: write
+    uses: mi-org/platform-workflows/.github/workflows/platform-deploy.yml@v4.0.0
+    with:
+      environment: ${{ inputs.environment }}
+      change-type: rollback
+      service-name: ${{ needs.config.outputs.service-name }}
+      namespace: ${{ inputs.namespace }}
+      service-port: ${{ inputs.service-port }}
+      image-tag: ${{ needs.resolve.outputs.target-tag }}
+      source-revision: ${{ needs.resolve.outputs.source-revision }}
+      test-suite: ${{ inputs.test-suite }}
+      aks-resource-group: ${{ needs.resolve.outputs.resource-group }}
+      aks-cluster-name: ${{ needs.resolve.outputs.cluster-name }}
+      platform-app-id: ${{ needs.config.outputs.platform-app-id }}
+      testing-ref: ${{ needs.config.outputs.testing-ref }}
+      port-enabled: ${{ needs.config.outputs.port-enabled == 'true' }}
+    secrets:
+      # prod: identidades del GitHub Environment "prod" (con aprobación)
+      AZURE_CLIENT_ID: ${{ inputs.environment == 'qa' && secrets.AZURE_CLIENT_ID_QA || (inputs.environment == 'dev' && secrets.AZURE_CLIENT_ID_DEV || '') }}
+      AZURE_SUBSCRIPTION_ID: ${{ inputs.environment != 'prod' && secrets.AZURE_SUBSCRIPTION_ID_NONPROD || '' }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
+      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}

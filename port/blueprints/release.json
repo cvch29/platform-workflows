@@ -1,0 +1,116 @@
+{
+  "identifier": "release",
+  "title": "Release",
+  "icon": "Package",
+  "description": "Versión construida por el pipeline (rc o final). La actualizan platform-container, platform-release y el job port-gates de los orquestadores.",
+  "schema": {
+    "properties": {
+      "version": {
+        "type": "string",
+        "title": "Versión"
+      },
+      "status": {
+        "type": "string",
+        "title": "Estado",
+        "enum": [
+          "built",
+          "released"
+        ],
+        "enumColors": {
+          "built": "yellow",
+          "released": "green"
+        }
+      },
+      "image": {
+        "type": "string",
+        "title": "Imagen (digest)"
+      },
+      "commit": {
+        "type": "string",
+        "title": "Commit"
+      },
+      "promotedFrom": {
+        "type": "string",
+        "title": "Promovida desde (rc)"
+      },
+      "signed": {
+        "type": "boolean",
+        "title": "Firmada (Cosign)"
+      },
+      "sbom": {
+        "type": "boolean",
+        "title": "SBOM atestada"
+      },
+      "regression": {
+        "type": "string",
+        "title": "Regresión qa",
+        "enum": [
+          "success",
+          "failure",
+          "cancelled",
+          "skipped"
+        ]
+      },
+      "performance": {
+        "type": "string",
+        "title": "k6 qa",
+        "enum": [
+          "success",
+          "failure",
+          "cancelled",
+          "skipped"
+        ]
+      },
+      "chaos": {
+        "type": "string",
+        "title": "Chaos qa",
+        "enum": [
+          "success",
+          "failure",
+          "cancelled",
+          "skipped"
+        ]
+      },
+      "dast": {
+        "type": "string",
+        "title": "DAST qa",
+        "enum": [
+          "success",
+          "failure",
+          "cancelled",
+          "skipped"
+        ]
+      },
+      "pipelineUrl": {
+        "type": "string",
+        "format": "url",
+        "title": "Pipeline"
+      },
+      "releaseUrl": {
+        "type": "string",
+        "format": "url",
+        "title": "GitHub Release"
+      },
+      "artifactKind": {
+        "type": "string",
+        "title": "Tipo de artefacto",
+        "enum": [
+          "image",
+          "assets"
+        ],
+        "description": "image: contenedor firmado (AKS) · assets: zip de Function o binarios móviles adjuntos al GitHub Release."
+      }
+    },
+    "required": [
+      "version"
+    ]
+  },
+  "relations": {
+    "service": {
+      "title": "Servicio",
+      "target": "service",
+      "required": true,
+      "many": false
+    }
+  }
+}

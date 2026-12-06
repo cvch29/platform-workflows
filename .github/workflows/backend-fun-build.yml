@@ -1,0 +1,89 @@
+name: backend-fun-build
+
+# [backend-fun] Azure Functions en Python: lint, pruebas + cobertura, pip-audit, SonarQube (Quality Gate)
+# y, si se indica versión, el paquete zip Run-From-Package inmutable (artifact function-package).
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Versión del paquete (vX.Y.Z-dev.N | vX.Y.Z-rc.N). Vacío = no empaquetar (PR)."
+        type: string
+        required: false
+        default: ""
+      python-version:
+        description: "Versión de Python del runtime (3.11 | 3.12 | 3.13)."
+        type: string
+        required: false
+        default: "3.12"
+      sonar-host-url:
+        description: "URL https de SonarQube."
+        type: string
+        required: true
+      sonar-project-key:
+        description: "Clave del proyecto en SonarQube."
+        type: string
+        required: true
+      pip-index-url:
+        description: "Índice PyPI de Nexus (vacío = PyPI)."
+        type: string
+        required: false
+        default: ""
+    secrets:
+      SONAR_TOKEN:
+        description: "Token de SonarQube."
+        required: true
+    outputs:
+      package-artifact:
+        description: "Artifact con el zip y su sha256."
+        value: ${{ jobs.build.outputs.package-artifact }}
+      sha256:
+        description: "sha256 del zip."
+        value: ${{ jobs.build.outputs.sha256 }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build · test · Sonar (python)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      package-artifact: ${{ steps.pkg.outputs.artifact-name }}
+      sha256: ${{ steps.pkg.outputs.sha256 }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Python
+        uses: mi-org/platform-actions/domains/backend-fun/python/setup@v3.0.0
+        with:
+          python-version: ${{ inputs.python-version }}
+          pip-index-url: ${{ inputs.pip-index-url }}
+      - name: Lint + pytest + cobertura + pip-audit
+        uses: mi-org/platform-actions/domains/backend-fun/python/build-test@v3.0.0
+        with:
+          source-package: src
+      - name: Sonar
+        uses: mi-org/platform-actions/quality/sonar-scan@v3.0.0
+        with:
+          sonar-host-url: ${{ inputs.sonar-host-url }}
+          sonar-token: ${{ secrets.SONAR_TOKEN }}
+          project-key: ${{ inputs.sonar-project-key }}
+          extra-properties: |
+            sonar.sources=src,function_app.py
+            sonar.tests=tests
+            sonar.python.version=${{ inputs.python-version }}
+            sonar.python.coverage.reportPaths=coverage.xml
+      - name: Paquete Run-From-Package
+        id: pkg
+        if: inputs.version != ''
+        uses: mi-org/platform-actions/domains/backend-fun/python/package@v3.0.0
+        with:
+          version: ${{ inputs.version }}
+          python-version: ${{ inputs.python-version }}

@@ -1,0 +1,341 @@
+name: pipeline-fn-release
+
+# ORQUESTADOR · backend-fun · rama de estabilización -> QA (y prod en TBD).
+#   version rc ─ build + paquete ─ seguridad ─ tag rc (pre-release con el zip) ─ deploy qa (+smoke) ─ APIM qa
+#   ─ regresión ─ k6 (k6-operator en AKS qa contra la Function) ─ DAST ─ gates ─ [TBD] pipeline-fn-prod
+#   (Chaos Litmus no aplica a PaaS; resiliencia de Functions: Azure Chaos Studio, fuera de este pipeline)
+#
+# Configuración (URLs de Sonar/Nexus/ACR, clústeres, Port) y secretos los resuelve la plataforma
+# (shared-config + `secrets: inherit` desde el repo del servicio). El servicio solo declara qué es.
+on:
+  workflow_call:
+    inputs:
+      stack:
+        description: "Stack de la función (python)."
+        type: string
+        required: false
+        default: "python"
+      branching-strategy:
+        description: "Estrategia de ramas del repositorio (tbd | gitflow)."
+        type: string
+        required: true
+      service-name:
+        description: "Nombre del servicio (vacío = nombre del repositorio)."
+        type: string
+        required: false
+        default: ""
+      python-version:
+        description: "Runtime de Python (3.11 | 3.12 | 3.13)."
+        type: string
+        required: false
+        default: "3.12"
+      test-suite:
+        description: "Carpeta de features Karate (vacío = service-name)."
+        type: string
+        required: false
+        default: ""
+      openapi-path:
+        description: "Contrato OpenAPI a publicar en APIM (vacío = no se publica)."
+        type: string
+        required: false
+        default: ""
+      api-path:
+        description: "Sufijo público en APIM."
+        type: string
+        required: false
+        default: ""
+      k6-script:
+        description: "Script k6 en platform-testing-automation."
+        type: string
+        required: true
+      k6-profile:
+        description: "Perfil de carga (smoke | load | stress | spike)."
+        type: string
+        required: false
+        default: "load"
+      run-performance-on-hotfix:
+        description: "Ejecutar pruebas de carga/caos también en hotfix/*."
+        type: boolean
+        required: false
+        default: false
+      promote-to-prod:
+        description: "TBD: liberar y desplegar a prod en este mismo run tras los gates (con aprobación)."
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    name: Configuración
+    uses: mi-org/platform-workflows/.github/workflows/shared-config.yml@v4.0.0
+    with:
+      service-name: ${{ inputs.service-name }}
+      family: fn
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-config (decisión de plataforma)
+  context:
+    name: Contexto (release)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      expected-version: ${{ steps.ctx.outputs.expected-version }}
+      hotfix: ${{ steps.ctx.outputs.hotfix }}
+      app: 'true'
+      workflows: 'false'
+    steps:
+      - name: Validar rama y evento
+        id: ctx
+        env:
+          STRATEGY: ${{ inputs.branching-strategy }}
+          STACK: ${{ inputs.stack }}
+          REF: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          [[ "$EVENT" =~ ^(push|workflow_dispatch)$ ]] || { echo "::error::Solo push/workflow_dispatch"; exit 1; }
+          [[ "$STACK" =~ ^python$ ]] || { echo "::error::stack no soportado por este pipeline: $STACK"; exit 1; }
+          case "$STRATEGY" in
+            tbd)     RE='^release/[0-9]+\.[0-9]+\.[0-9]+$' ;;
+            gitflow) RE='^(release|hotfix)/[0-9]+\.[0-9]+\.[0-9]+$' ;;
+            *) echo "::error::branching-strategy debe ser tbd|gitflow"; exit 1 ;;
+          esac
+          [[ "$REF" =~ $RE ]] || { echo "::error::Rama $REF no es de estabilización válida para $STRATEGY"; exit 1; }
+          HOTFIX=false; [[ "$REF" == hotfix/* ]] && HOTFIX=true
+          { echo "expected-version=${REF#*/}"; echo "hotfix=$HOTFIX"; } >> "$GITHUB_OUTPUT
+
+  workflow-lint:
+    name: Linters CI
+    needs: context
+    if: needs.context.outputs.workflows == 'true'
+    permissions:
+      contents: read
+    uses: mi-org/platform-workflows/.github/workflows/quality-workflow-lint.yml@v4.0.0
+
+  secrets:
+    name: Secretos
+    permissions:
+      contents: read
+    uses: mi-org/platform-workflows/.github/workflows/security-secrets.yml@v4.0.0
+
+  version:
+    name: Versión (rc)
+    needs: context
+    uses: mi-org/platform-workflows/.github/workflows/shared-version.yml@v4.0.0
+    with:
+      mode: rc
+      expected-version: ${{ needs.context.outputs.expected-version }}
+
+  build:
+    name: Build · test · Sonar · paquete
+    needs: [config, version]
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: mi-org/platform-workflows/.github/workflows/backend-fun-build.yml@v4.0.0
+    with:
+      version: ${{ needs.version.outputs.tag }}
+      python-version: ${{ inputs.python-version }}
+      sonar-host-url: ${{ needs.config.outputs.sonar-host-url }}
+      sonar-project-key: ${{ needs.config.outputs.sonar-project-key }}
+      pip-index-url: ${{ needs.config.outputs.nexus-pypi-url }}
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+  security-code:
+    name: Seguridad código
+    needs: [config, version]
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+      pull-requests: write
+    uses: mi-org/platform-workflows/.github/workflows/security-code.yml@v4.0.0
+    with:
+      stack: ${{ inputs.stack }}
+      macos-runner: ${{ needs.config.outputs.macos-runner }}
+
+  tag-rc:
+    name: Tag rc
+    needs: [config, version, build, security-code, secrets]
+    permissions:
+      contents: write
+      actions: read
+    uses: mi-org/platform-workflows/.github/workflows/platform-release.yml@v4.0.0
+    with:
+      mode: rc
+      tag: ${{ needs.version.outputs.tag }}
+      service-name: ${{ needs.config.outputs.service-name }}
+      artifact-kind: assets
+      assets-artifact: function-package
+
+  deploy-qa:
+    name: Deploy qa
+    needs: [config, version, tag-rc]
+    permissions:
+      contents: read
+      id-token: write
+    uses: mi-org/platform-workflows/.github/workflows/backend-fun-deploy.yml@v4.0.0
+    with:
+      environment: qa
+      service-name: ${{ needs.config.outputs.service-name }}
+      version: ${{ needs.version.outputs.tag }}
+      package-source: artifact
+      change-type: deploy
+      resource-group: ${{ needs.config.outputs.func-resource-group-qa }}
+      test-suite: ${{ inputs.test-suite }}
+      platform-app-id: ${{ needs.config.outputs.platform-app-id }}
+      testing-ref: ${{ needs.config.outputs.testing-ref }}
+      port-enabled: ${{ needs.config.outputs.port-enabled == 'true' }}
+    secrets:
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_QA }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
+      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
+
+  api-qa:
+    name: APIM qa
+    needs: [config, version, deploy-qa]
+    if: inputs.openapi-path != ''
+    permissions:
+      contents: read
+      id-token: write
+    uses: mi-org/platform-workflows/.github/workflows/backend-api-publish.yml@v4.0.0
+    with:
+      environment: qa
+      spec-path: ${{ inputs.openapi-path }}
+      api-id: ${{ needs.config.outputs.service-name }}
+      api-path: ${{ inputs.api-path }}
+      service-url: ${{ needs.deploy-qa.outputs.url }}
+      version-label: ${{ needs.version.outputs.tag }}
+      apim-resource-group: ${{ needs.config.outputs.apim-resource-group }}
+      apim-name-prefix: ${{ needs.config.outputs.apim-name-prefix }}
+    secrets:
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_QA }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
+
+  regression-qa:
+    name: Regresión qa
+    needs: [config, deploy-qa]
+    permissions:
+      contents: read
+      id-token: write
+    uses: mi-org/platform-workflows/.github/workflows/testing-regression.yml@v4.0.0
+    with:
+      environment: qa
+      service-name: ${{ needs.config.outputs.service-name }}
+      namespace: functions
+      service-port: 8080
+      test-suite: ${{ inputs.test-suite }}
+      platform-app-id: ${{ needs.config.outputs.platform-app-id }}
+      testing-ref: ${{ needs.config.outputs.testing-ref }}
+      target-mode: url
+      base-url: ${{ needs.deploy-qa.outputs.url }}
+      function-app: func-${{ needs.config.outputs.service-name }}-qa
+      function-resource-group: ${{ needs.config.outputs.func-resource-group-qa }}
+    secrets:
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_QA }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+
+  performance-qa:
+    name: Rendimiento k6 qa
+    needs: [config, context, deploy-qa, regression-qa]
+    if: needs.context.outputs.hotfix != 'true' || inputs.run-performance-on-hotfix
+    permissions:
+      contents: read
+      id-token: write
+    uses: mi-org/platform-workflows/.github/workflows/testing-performance.yml@v4.0.0
+    with:
+      service-name: ${{ needs.config.outputs.service-name }}
+      namespace: functions
+      service-port: 8080
+      script: ${{ inputs.k6-script }}
+      profile: ${{ inputs.k6-profile }}
+      target-url: ${{ needs.deploy-qa.outputs.url }}
+      aks-resource-group: ${{ needs.config.outputs.aks-resource-group-qa }}
+      aks-cluster-name: ${{ needs.config.outputs.aks-cluster-name-qa }}
+      platform-app-id: ${{ needs.config.outputs.platform-app-id }}
+      testing-ref: ${{ needs.config.outputs.testing-ref }}
+    secrets:
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_QA }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+
+  dast-qa:
+    name: DAST qa
+    needs: deploy-qa
+    permissions:
+      contents: read
+    uses: mi-org/platform-workflows/.github/workflows/security-dast.yml@v4.0.0
+    with:
+      target-url: ${{ needs.deploy-qa.outputs.url }}
+      scan-type: api
+
+  gates:
+    name: Gates qa
+    if: always() && needs.deploy-qa.result == 'success'
+    needs: [config, version, deploy-qa, regression-qa, performance-qa, dast-qa]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      passed: ${{ steps.eval.outputs.passed }}
+    steps:
+      - name: Evaluar gates (skipped solo permitido en pruebas opcionales de hotfix)
+        id: eval
+        env:
+          REGRESSION_QA: ${{ needs.regression-qa.result }}
+          PERFORMANCE_QA: ${{ needs.performance-qa.result }}
+          DAST_QA: ${{ needs.dast-qa.result }}
+        run: |
+          set -euo pipefail
+          PASSED=true
+          for kv in "regression-qa=$REGRESSION_QA" "performance-qa=$PERFORMANCE_QA" "dast-qa=$DAST_QA"; do
+            k="${kv%%=*}"; v="${kv#*=}"
+            echo "| $k | $v |" >> "$GITHUB_STEP_SUMMARY"
+            [[ "$v" == "success" || ( "$v" == "skipped" && "$k" =~ ^(performance-qa|chaos-qa)$ ) ]] || PASSED=false
+          done
+          echo "passed=$PASSED" >> "$GITHUB_OUTPUT"
+          [[ "$PASSED" == "true" ]] || { echo "::error::Gates de qa no aprobados: el rc no puede liberarse"; exit 1; }
+      - name: Port · gates del rc
+        if: always() && needs.config.outputs.port-enabled == 'true'
+        uses: mi-org/platform-actions/platform-engineering/port-report@v3.0.0
+        with:
+          client-id: ${{ secrets.PORT_CLIENT_ID }}
+          client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
+          blueprint: release
+          identifier: ${{ needs.config.outputs.service-name }}-${{ needs.version.outputs.tag }}
+          title: ${{ needs.config.outputs.service-name }} ${{ needs.version.outputs.tag }}
+          properties: '{"regression": "${{ needs.regression-qa.result }}", "performance": "${{ needs.performance-qa.result }}", "dast": "${{ needs.dast-qa.result }}"}'
+          relations: '{"service": "${{ needs.config.outputs.service-name }}"}'
+
+  prod:
+    name: Producción
+    needs: [version, gates]
+    if: inputs.promote-to-prod && needs.gates.outputs.passed == 'true'
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: read
+      id-token: write
+    uses: mi-org/platform-workflows/.github/workflows/pipeline-fn-prod.yml@v4.0.0
+    with:
+      rc-tag: ${{ needs.version.outputs.tag }}
+      service-name: ${{ inputs.service-name }}
+      test-suite: ${{ inputs.test-suite }}
+      openapi-path: ${{ inputs.openapi-path }}
+      api-path: ${{ inputs.api-path }}
+      # gates verificados en este mismo run; TBD no integra release/* a main
+      gates-workflow: ""
+      require-merged-to: ""
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-config (decisión de plataforma)
