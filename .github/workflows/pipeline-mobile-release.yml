@@ -1,12 +1,13 @@
 name: pipeline-mobile-release
 
 # ORQUESTADOR · mobile · rama de estabilización -> QA (y stores en TBD).
-#   version rc ─ builds firmados (AAB/APK · IPA app-store/ad hoc) ─ tag rc (pre-release con binarios)
+#   validation (ejecutor, rc + build number, environments qa/release) ─ builds firmados (AAB/APK · IPA app-store/ad hoc) ─ tag rc (pre-release con binarios)
 #   ─ Play internal + TestFlight + Firebase qa-team ─ E2E Kobiton en dispositivos reales ─ gates ─ [TBD] pipeline-mobile-prod
 #   Pruebas, cobertura, SonarQube, CodeQL/SCA, mobsfscan y gitleaks: en pipeline-pr (los fixes llegan a release/* por PR).
 #
-# Configuración (URLs de Sonar/Nexus/ACR, clústeres, Port) y secretos los resuelve la plataforma
-# (shared-config + `secrets: inherit` desde el repo del servicio). El servicio solo declara qué es.
+# Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
+# configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
+# El servicio solo declara qué es.
 on:
   workflow_call:
     inputs:
@@ -77,64 +78,24 @@ permissions:
   contents: read
 
 jobs:
-  config:
-    name: Configuración
-    uses: cvch29/platform-workflows/.github/workflows/shared-config.yml@main
+  validation:
+    name: Validación
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
     with:
-      service-name: ${{ inputs.service-name }}
+      stage: release
       family: mobile
-    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-config (decisión de plataforma)
-  context:
-    name: Contexto (release)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    outputs:
-      expected-version: ${{ steps.ctx.outputs.expected-version }}
-      hotfix: ${{ steps.ctx.outputs.hotfix }}
-      app: 'true'
-      workflows: 'false'
-    steps:
-      - name: Validar rama y evento
-        id: ctx
-        env:
-          STRATEGY: ${{ inputs.branching-strategy }}
-          STACK: ${{ inputs.stack }}
-          REF: ${{ github.ref_name }}
-          EVENT: ${{ github.event_name }}
-        run: |
-          set -euo pipefail
-          [[ "$EVENT" =~ ^(push|workflow_dispatch)$ ]] || { echo "::error::Solo push/workflow_dispatch"; exit 1; }
-          [[ "$STACK" =~ ^(android|ios|react-native)$ ]] || { echo "::error::stack no soportado por este pipeline: $STACK"; exit 1; }
-          case "$STRATEGY" in
-            tbd)     RE='^release/[0-9]+\.[0-9]+\.[0-9]+$' ;;
-            gitflow) RE='^(release|hotfix)/[0-9]+\.[0-9]+\.[0-9]+$' ;;
-            *) echo "::error::branching-strategy debe ser tbd|gitflow"; exit 1 ;;
-          esac
-          [[ "$REF" =~ $RE ]] || { echo "::error::Rama $REF no es de estabilización válida para $STRATEGY"; exit 1; }
-          HOTFIX=false; [[ "$REF" == hotfix/* ]] && HOTFIX=true
-          { echo "expected-version=${REF#*/}"; echo "hotfix=$HOTFIX"; } >> "$GITHUB_OUTPUT"
+      stack: ${{ inputs.stack }}
+      branching-strategy: ${{ inputs.branching-strategy }}
+      service-name: ${{ inputs.service-name }}
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
-  workflow-lint:
-    name: Linters CI
-    needs: context
-    if: needs.context.outputs.workflows == 'true'
-    permissions:
-      contents: read
-    uses: cvch29/platform-workflows/.github/workflows/quality-workflow-lint.yml@main
-
-  version:
-    name: Versión (rc)
-    needs: context
-    uses: cvch29/platform-workflows/.github/workflows/shared-version.yml@main
-    with:
-      mode: rc
-      expected-version: ${{ needs.context.outputs.expected-version }}
-
-  package-android:
+  build-android:
     name: Build firmado android
-    needs: [config, version]
+    needs: validation
     if: contains(fromJSON('["android","react-native"]'), inputs.stack)
     permissions:
       contents: read
@@ -142,12 +103,12 @@ jobs:
     with:
       platform: android
       framework: ${{ inputs.stack == 'react-native' && 'react-native' || 'native' }}
-      version-name: ${{ needs.version.outputs.version }}
-      build-number: ${{ needs.version.outputs.build-number }}
+      version-name: ${{ needs.validation.outputs.version }}
+      build-number: ${{ needs.validation.outputs.build-number }}
       bundle-id: ${{ inputs.android-package }}
       apple-team-id: ${{ inputs.apple-team-id }}
       ios-scheme: ${{ inputs.ios-scheme }}
-      macos-runner: ${{ needs.config.outputs.macos-runner }}
+      macos-runner: ${{ needs.validation.outputs.macos-runner }}
     secrets:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -158,9 +119,9 @@ jobs:
       IOS_APPSTORE_PROFILE_BASE64: ${{ secrets.IOS_APPSTORE_PROFILE_BASE64 }}
       IOS_ADHOC_PROFILE_BASE64: ${{ secrets.IOS_ADHOC_PROFILE_BASE64 }}
 
-  package-ios:
+  build-ios:
     name: Build firmado ios
-    needs: [config, version]
+    needs: validation
     if: contains(fromJSON('["ios","react-native"]'), inputs.stack)
     permissions:
       contents: read
@@ -168,12 +129,12 @@ jobs:
     with:
       platform: ios
       framework: ${{ inputs.stack == 'react-native' && 'react-native' || 'native' }}
-      version-name: ${{ needs.version.outputs.version }}
-      build-number: ${{ needs.version.outputs.build-number }}
+      version-name: ${{ needs.validation.outputs.version }}
+      build-number: ${{ needs.validation.outputs.build-number }}
       bundle-id: ${{ inputs.ios-bundle-id }}
       apple-team-id: ${{ inputs.apple-team-id }}
       ios-scheme: ${{ inputs.ios-scheme }}
-      macos-runner: ${{ needs.config.outputs.macos-runner }}
+      macos-runner: ${{ needs.validation.outputs.macos-runner }}
     secrets:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -186,22 +147,22 @@ jobs:
 
   tag-rc:
     name: Tag rc
-    needs: [config, version, package-android, package-ios]
-    if: always() && needs.version.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    needs: [validation, build-android, build-ios]
+    if: always() && needs.validation.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     permissions:
       contents: write
       actions: read
     uses: cvch29/platform-workflows/.github/workflows/platform-release.yml@main
     with:
       mode: rc
-      tag: ${{ needs.version.outputs.tag }}
-      service-name: ${{ needs.config.outputs.service-name }}
+      tag: ${{ needs.validation.outputs.tag }}
+      service-name: ${{ needs.validation.outputs.service-name }}
       artifact-kind: assets
       assets-artifact: mobile-*
 
   qa-android:
     name: Distribución qa android
-    needs: [config, version, tag-rc]
+    needs: [validation, tag-rc]
     if: contains(fromJSON('["android","react-native"]'), inputs.stack)
     permissions:
       contents: read
@@ -211,15 +172,15 @@ jobs:
     with:
       stage: qa
       platform: android
-      service-name: ${{ needs.config.outputs.service-name }}
+      service-name: ${{ needs.validation.outputs.service-name }}
       bundle-id: ${{ inputs.android-package }}
-      version-name: ${{ needs.version.outputs.version }}
-      build-number: ${{ needs.version.outputs.build-number }}
+      version-name: ${{ needs.validation.outputs.version }}
+      build-number: ${{ needs.validation.outputs.build-number }}
       binaries-artifact: mobile-android
       firebase-app-id: ${{ inputs.firebase-app-id-android }}
-      gcp-wif-provider: ${{ needs.config.outputs.gcp-wif-provider }}
-      gcp-service-account: ${{ needs.config.outputs.gcp-service-account }}
-      port-enabled: ${{ needs.config.outputs.port-enabled == 'true' }}
+      gcp-wif-provider: ${{ needs.validation.outputs.gcp-wif-provider }}
+      gcp-service-account: ${{ needs.validation.outputs.gcp-service-account }}
+      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
       PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
       APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
@@ -230,7 +191,7 @@ jobs:
 
   qa-ios:
     name: Distribución qa ios
-    needs: [config, version, tag-rc]
+    needs: [validation, tag-rc]
     if: contains(fromJSON('["ios","react-native"]'), inputs.stack)
     permissions:
       contents: read
@@ -240,15 +201,15 @@ jobs:
     with:
       stage: qa
       platform: ios
-      service-name: ${{ needs.config.outputs.service-name }}
+      service-name: ${{ needs.validation.outputs.service-name }}
       bundle-id: ${{ inputs.ios-bundle-id }}
-      version-name: ${{ needs.version.outputs.version }}
-      build-number: ${{ needs.version.outputs.build-number }}
+      version-name: ${{ needs.validation.outputs.version }}
+      build-number: ${{ needs.validation.outputs.build-number }}
       binaries-artifact: mobile-ios
       firebase-app-id: ${{ inputs.firebase-app-id-ios }}
-      gcp-wif-provider: ${{ needs.config.outputs.gcp-wif-provider }}
-      gcp-service-account: ${{ needs.config.outputs.gcp-service-account }}
-      port-enabled: ${{ needs.config.outputs.port-enabled == 'true' }}
+      gcp-wif-provider: ${{ needs.validation.outputs.gcp-wif-provider }}
+      gcp-service-account: ${{ needs.validation.outputs.gcp-service-account }}
+      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
       PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
       APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
@@ -259,7 +220,7 @@ jobs:
 
   e2e-android:
     name: E2E Kobiton android
-    needs: [config, package-android]
+    needs: [validation, build-android]
     if: contains(fromJSON('["android","react-native"]'), inputs.stack)
     permissions:
       contents: read
@@ -269,8 +230,8 @@ jobs:
       platform: android
       binaries-artifact: mobile-android
       suite: ${{ inputs.kobiton-suite }}
-      platform-app-id: ${{ needs.config.outputs.platform-app-id }}
-      testing-ref: ${{ needs.config.outputs.testing-ref }}
+      platform-app-id: ${{ needs.validation.outputs.platform-app-id }}
+      testing-ref: ${{ needs.validation.outputs.testing-ref }}
     secrets:
       KOBITON_USERNAME: ${{ secrets.KOBITON_USERNAME }}
       KOBITON_API_KEY: ${{ secrets.KOBITON_API_KEY }}
@@ -278,7 +239,7 @@ jobs:
 
   e2e-ios:
     name: E2E Kobiton ios
-    needs: [config, package-ios]
+    needs: [validation, build-ios]
     if: contains(fromJSON('["ios","react-native"]'), inputs.stack)
     permissions:
       contents: read
@@ -288,8 +249,8 @@ jobs:
       platform: ios
       binaries-artifact: mobile-ios
       suite: ${{ inputs.kobiton-suite }}
-      platform-app-id: ${{ needs.config.outputs.platform-app-id }}
-      testing-ref: ${{ needs.config.outputs.testing-ref }}
+      platform-app-id: ${{ needs.validation.outputs.platform-app-id }}
+      testing-ref: ${{ needs.validation.outputs.testing-ref }}
     secrets:
       KOBITON_USERNAME: ${{ secrets.KOBITON_USERNAME }}
       KOBITON_API_KEY: ${{ secrets.KOBITON_API_KEY }}
@@ -298,8 +259,8 @@ jobs:
   gates:
     name: Gates qa
     if: always() && needs.tag-rc.result == 'success'
-    needs: [config, version, tag-rc, qa-android, qa-ios, e2e-android, e2e-ios]
-    runs-on: ubuntu-24.04
+    needs: [validation, tag-rc, qa-android, qa-ios, e2e-android, e2e-ios]
+    runs-on: ${{ needs.validation.outputs.runner }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -317,21 +278,21 @@ jobs:
           echo "passed=$P" >> "$GITHUB_OUTPUT"
           [[ "$P" == "true" ]] || { echo "::error::Gates de qa no aprobados"; exit 1; }
       - name: Port · gates del rc
-        if: always() && needs.config.outputs.port-enabled == 'true'
+        if: always() && needs.validation.outputs.port-enabled == 'true'
         uses: cvch29/platform-actions/platform-engineering/port-report@main
         with:
           client-id: ${{ secrets.PORT_CLIENT_ID }}
           client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
           blueprint: release
-          identifier: ${{ needs.config.outputs.service-name }}-${{ needs.version.outputs.tag }}
-          title: ${{ needs.config.outputs.service-name }} ${{ needs.version.outputs.tag }}
+          identifier: ${{ needs.validation.outputs.service-name }}-${{ needs.validation.outputs.tag }}
+          title: ${{ needs.validation.outputs.service-name }} ${{ needs.validation.outputs.tag }}
           properties: >-
             {"regression": "${{ (needs.e2e-android.result == 'failure' || needs.e2e-ios.result == 'failure') && 'failure' || 'success' }}", "status": "built"}
-          relations: '{"service": "${{ needs.config.outputs.service-name }}"}'
+          relations: '{"service": "${{ needs.validation.outputs.service-name }}"}'
 
   prod:
     name: Producción
-    needs: [version, gates]
+    needs: [validation, gates]
     if: inputs.promote-to-prod && needs.gates.outputs.passed == 'true'
     permissions:
       contents: write
@@ -340,7 +301,7 @@ jobs:
       id-token: write
     uses: cvch29/platform-workflows/.github/workflows/pipeline-mobile-prod.yml@main
     with:
-      rc-tag: ${{ needs.version.outputs.tag }}
+      rc-tag: ${{ needs.validation.outputs.tag }}
       service-name: ${{ inputs.service-name }}
       stack: ${{ inputs.stack }}
       android-package: ${{ inputs.android-package }}
@@ -349,4 +310,4 @@ jobs:
       # gates verificados en este mismo run; TBD no integra release/* a main
       gates-workflow: ""
       require-merged-to: ""
-    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-config (decisión de plataforma)
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)

@@ -2,19 +2,19 @@ name: pipeline-pr
 
 # ORQUESTADOR · Verificación de código para TODOS los stacks (backend-ms, backend-fun, mobile).
 # ÚNICO lugar donde corren pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks (dev/release solo empaquetan).
-#   pull_request ....... sobre el PR (governance + análisis según lo que cambió)
-#   schedule ........... nocturno sobre la rama por defecto: análisis completo, baseline de Sonar/CodeQL,
-#                        CVEs nuevos en dependencias e historial completo de secretos
-#   workflow_dispatch .. manual sobre cualquier rama: análisis completo
-#   siempre ............ secretos (gitleaks) · solo en PR: governance (título, ramas, commits)
-#   .github / CI ....... linters de workflows (yamllint, actionlint, zizmor, pinning)
-#   código ............. build/test/Sonar del stack + CodeQL + SCA (+ mobsfscan móvil)
-#                        + IaC/Kyverno e imagen (backend-ms) + contrato OpenAPI (si aplica)
-#   solo docs .......... nada más
+#   pull_request ....... sobre el PR · schedule: nocturno sobre la rama por defecto (baseline Sonar/CodeQL,
+#                        CVEs nuevos, historial completo de secretos) · workflow_dispatch: manual, cualquier rama
+#   validation ......... ejecutor, etiqueta pr-N | nightly-N | manual-N, cambios, gitleaks, linters de .github/
+#   pr-lint ............ solo pull_request: título, rama origen -> destino, plantilla, tamaño, commits
+#   build .............. backend-ms: build + test + Sonar + IaC (values dev/qa/prod) + imagen local con Trivy
+#                        backend-fun: lint + test + pip-audit + Sonar · mobile: test + Sonar
+#   security-code ...... CodeQL + SCA (+ mobsfscan) · api-contract: OpenAPI (si aplica)
+#   solo docs .......... validation + pr-lint
 # "PR gate" consolida el resultado: único check requerido en branch protection.
 #
-# Configuración (URLs de Sonar/Nexus/ACR, clústeres, Port) y secretos los resuelve la plataforma
-# (shared-config + `secrets: inherit` desde el repo del servicio). El servicio solo declara qué es.
+# Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
+# configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
+# El servicio solo declara qué es.
 on:
   workflow_call:
     inputs:
@@ -61,121 +61,86 @@ permissions:
   contents: read
 
 jobs:
-  config:
-    name: Configuración
-    uses: cvch29/platform-workflows/.github/workflows/shared-config.yml@main
-    with:
-      service-name: ${{ inputs.service-name }}
-      family: pr
-    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-config (decisión de plataforma)
-
-  changes:
-    name: Detectar cambios
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
+  validation:
+    name: Validación
     permissions:
       contents: read
+      actions: read
       pull-requests: read
-    outputs:
-      app: ${{ steps.c.outputs.app }}
-      workflows: ${{ steps.c.outputs.workflows }}
-      label: ${{ steps.ev.outputs.label }}
-    steps:
-      - name: Validar inputs y evento
-        id: ev
-        env:
-          STACK: ${{ inputs.stack }}
-          STRATEGY: ${{ inputs.branching-strategy }}
-          EVENT: ${{ github.event_name }}
-          PR: ${{ github.event.pull_request.number }}
-          RUN: ${{ github.run_number }}
-        run: |
-          set -euo pipefail
-          [[ "$STACK" =~ ^(java|nodejs|golang|python|android|ios|react-native)$ ]] || { echo "::error::stack inválido"; exit 1; }
-          [[ "$STRATEGY" =~ ^(tbd|gitflow)$ ]] || { echo "::error::branching-strategy debe ser tbd|gitflow"; exit 1; }
-          # Etiqueta del build/imagen local (nunca se publica): pr-N · nightly-N · manual-N
-          case "$EVENT" in
-            pull_request)      LABEL="pr-$PR" ;;
-            schedule)          LABEL="nightly-$RUN" ;;
-            workflow_dispatch) LABEL="manual-$RUN" ;;
-            *) echo "::error::Evento no soportado: $EVENT (pull_request | schedule | workflow_dispatch)"; exit 1 ;;
-          esac
-          [[ "$LABEL" =~ ^(pr|nightly|manual)-[0-9]+$ ]] || { echo "::error::No se pudo resolver la etiqueta del run"; exit 1; }
-          echo "label=$LABEL" >> "$GITHUB_OUTPUT"
-      - name: Clasificar archivos
-        id: c
-        uses: cvch29/platform-actions/shared/changed-files@main
-        with:
-          github-token: ${{ github.token }}
-          app-pattern: '^(src/|app/|lib/|cmd/|internal/|tests?/|Sources/|Tests/|__tests__/|pom\.xml$|build\.gradle|settings\.gradle|gradle/|package(-lock)?\.json$|go\.(mod|sum)$|requirements.*\.txt$|function_app\.py$|host\.json$|project\.yml$|app\.json$|Dockerfile$|\.dockerignore$|helm/|api/|openapi|\.trivyignore$|CHANGELOG\.md$)'
+    uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
+    with:
+      stage: pr
+      family: pr
+      stack: ${{ inputs.stack }}
+      branching-strategy: ${{ inputs.branching-strategy }}
+      service-name: ${{ inputs.service-name }}
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
-  governance:
-    name: Governance
+  pr-lint:
+    name: PR lint
+    needs: validation
     if: github.event_name == 'pull_request'
     permissions:
       contents: read
       pull-requests: write
-    uses: cvch29/platform-workflows/.github/workflows/quality-governance.yml@main
+    uses: cvch29/platform-workflows/.github/workflows/quality-pr-lint.yml@main
     with:
       branching-strategy: ${{ inputs.branching-strategy }}
+      runner: ${{ needs.validation.outputs.runner }}
       ticket-pattern: ${{ inputs.ticket-pattern }}
       max-changed-lines: ${{ inputs.max-changed-lines }}
       require-signed-commits: ${{ inputs.require-signed-commits }}
 
-  secrets:
-    name: Secretos
-    permissions:
-      contents: read
-    uses: cvch29/platform-workflows/.github/workflows/security-secrets.yml@main
-
-  workflow-lint:
-    name: Linters CI
-    needs: changes
-    if: needs.changes.outputs.workflows == 'true'
-    permissions:
-      contents: read
-    uses: cvch29/platform-workflows/.github/workflows/quality-workflow-lint.yml@main
-
   build:
-    name: Backend-ms · build · test · Sonar
-    needs: [config, changes]
-    if: needs.changes.outputs.app == 'true' && contains(fromJSON('["java","nodejs","golang"]'), inputs.stack)
+    name: Build · test · Sonar · IaC · imagen
+    needs: [validation]
+    if: needs.validation.outputs.app == 'true' && contains(fromJSON('["java","nodejs","golang"]'), inputs.stack)
     permissions:
       contents: read
       pull-requests: read
+      security-events: write
+      id-token: write
     uses: cvch29/platform-workflows/.github/workflows/backend-ms-build.yml@main
     with:
       stack: ${{ inputs.stack }}
+      service-name: ${{ needs.validation.outputs.service-name }}
       mode: verify
-      version: ${{ needs.changes.outputs.label }}
-      sonar-host-url: ${{ needs.config.outputs.sonar-host-url }}
-      sonar-project-key: ${{ needs.config.outputs.sonar-project-key }}
-      registry-url: ${{ inputs.stack == 'java' && needs.config.outputs.nexus-maven-url || (inputs.stack == 'nodejs' && needs.config.outputs.nexus-npm-url || needs.config.outputs.nexus-goproxy-url) }}
+      version: ${{ needs.validation.outputs.label }}
+      publish: false
+      environments: dev qa prod
+      runner: ${{ needs.validation.outputs.runner }}
+      sonar-host-url: ${{ needs.validation.outputs.sonar-host-url }}
+      sonar-project-key: ${{ needs.validation.outputs.sonar-project-key }}
+      registry-url: ${{ inputs.stack == 'java' && needs.validation.outputs.nexus-maven-url || (inputs.stack == 'nodejs' && needs.validation.outputs.nexus-npm-url || needs.validation.outputs.nexus-goproxy-url) }}
+      platform-app-id: ${{ needs.validation.outputs.platform-app-id }}
+      platform-charts-ref: ${{ needs.validation.outputs.platform-charts-ref }}
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
       NEXUS_USERNAME: ${{ secrets.NEXUS_USERNAME }}
       NEXUS_PASSWORD: ${{ secrets.NEXUS_PASSWORD }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
 
   fn-build:
-    name: Backend-fun · build · test · Sonar
-    needs: [config, changes]
-    if: needs.changes.outputs.app == 'true' && inputs.stack == 'python'
+    name: Build · test · Sonar (python)
+    needs: validation
+    if: needs.validation.outputs.app == 'true' && inputs.stack == 'python'
     permissions:
       contents: read
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/backend-fun-build.yml@main
     with:
       mode: verify
-      sonar-host-url: ${{ needs.config.outputs.sonar-host-url }}
-      sonar-project-key: ${{ needs.config.outputs.sonar-project-key }}
-      pip-index-url: ${{ needs.config.outputs.nexus-pypi-url }}
+      runner: ${{ needs.validation.outputs.runner }}
+      sonar-host-url: ${{ needs.validation.outputs.sonar-host-url }}
+      sonar-project-key: ${{ needs.validation.outputs.sonar-project-key }}
+      pip-index-url: ${{ needs.validation.outputs.nexus-pypi-url }}
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
   mobile-build:
-    name: Mobile · test · Sonar
-    needs: [config, changes]
-    if: needs.changes.outputs.app == 'true' && contains(fromJSON('["android","ios","react-native"]'), inputs.stack)
+    name: Build · test · Sonar (mobile)
+    needs: validation
+    if: needs.validation.outputs.app == 'true' && contains(fromJSON('["android","ios","react-native"]'), inputs.stack)
     permissions:
       contents: read
       pull-requests: read
@@ -183,16 +148,16 @@ jobs:
     with:
       stack: ${{ inputs.stack }}
       ios-scheme: ${{ inputs.ios-scheme }}
-      macos-runner: ${{ needs.config.outputs.macos-runner }}
-      sonar-host-url: ${{ needs.config.outputs.sonar-host-url }}
-      sonar-project-key: ${{ needs.config.outputs.sonar-project-key }}
+      macos-runner: ${{ needs.validation.outputs.macos-runner }}
+      sonar-host-url: ${{ needs.validation.outputs.sonar-host-url }}
+      sonar-project-key: ${{ needs.validation.outputs.sonar-project-key }}
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
   security-code:
     name: Seguridad código
-    needs: [config, changes]
-    if: needs.changes.outputs.app == 'true'
+    needs: validation
+    if: needs.validation.outputs.app == 'true'
     permissions:
       contents: read
       security-events: write
@@ -201,54 +166,23 @@ jobs:
     uses: cvch29/platform-workflows/.github/workflows/security-code.yml@main
     with:
       stack: ${{ inputs.stack }}
-      macos-runner: ${{ needs.config.outputs.macos-runner }}
-
-  security-iac:
-    name: Seguridad IaC
-    needs: [config, changes]
-    if: needs.changes.outputs.app == 'true' && contains(fromJSON('["java","nodejs","golang"]'), inputs.stack)
-    permissions:
-      contents: read
-      security-events: write
-    uses: cvch29/platform-workflows/.github/workflows/security-iac.yml@main
-    with:
-      service-name: ${{ needs.config.outputs.service-name }}
-      platform-app-id: ${{ needs.config.outputs.platform-app-id }}
-      platform-charts-ref: ${{ needs.config.outputs.platform-charts-ref }}
-    secrets:
-      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      macos-runner: ${{ needs.validation.outputs.macos-runner }}
 
   api-contract:
     name: Contrato OpenAPI
-    needs: changes
-    if: needs.changes.outputs.app == 'true' && inputs.openapi-path != ''
+    needs: validation
+    if: needs.validation.outputs.app == 'true' && inputs.openapi-path != ''
     permissions:
       contents: read
     uses: cvch29/platform-workflows/.github/workflows/backend-api-contract.yml@main
     with:
       spec-path: ${{ inputs.openapi-path }}
 
-  container:
-    name: Imagen
-    needs: [config, changes, build]
-    if: needs.changes.outputs.app == 'true' && contains(fromJSON('["java","nodejs","golang"]'), inputs.stack)
-    permissions:
-      contents: read
-      security-events: write
-      id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/platform-container.yml@main
-    with:
-      service-name: ${{ needs.config.outputs.service-name }}
-      image-tag: ${{ needs.changes.outputs.label }}
-      dist-artifact: ${{ needs.build.outputs.dist-artifact }}
-      dist-path: ${{ needs.build.outputs.dist-path }}
-      publish: false
-
   gate:
     name: PR gate
     if: always()
-    needs: [config, changes, governance, secrets, workflow-lint, build, fn-build, mobile-build, security-code, security-iac, api-contract, container]
-    runs-on: ubuntu-24.04
+    needs: [validation, pr-lint, build, fn-build, mobile-build, security-code, api-contract]
+    runs-on: ${{ needs.validation.outputs.runner || 'ubuntu-24.04' }}
     timeout-minutes: 2
     steps:
       - name: Consolidar resultados
@@ -257,5 +191,7 @@ jobs:
         run: |
           set -euo pipefail
           echo "$NEEDS" | jq -r 'to_entries[] | "| \(.key) | \(.value.result) |"' >> "$GITHUB_STEP_SUMMARY"
+          echo "$NEEDS" | jq -e '.validation.result == "success"' >/dev/null \
+            || { echo "::error::La validación del pipeline falló"; exit 1; }
           echo "$NEEDS" | jq -e '[.[].result] | all(. == "success" or . == "skipped")' >/dev/null \
             || { echo "::error::Uno o más checks del PR fallaron o fueron cancelados"; exit 1; }

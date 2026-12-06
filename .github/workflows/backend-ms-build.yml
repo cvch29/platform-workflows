@@ -1,9 +1,11 @@
 name: backend-ms-build
 
-# [backend-ms] Build de microservicios Java (Maven), Node.js (TypeScript) o Go en el runner.
-#   mode verify  (PR, nocturno, manual): build + pruebas + cobertura + SonarQube (Quality Gate)
-#   mode package (dev, release): solo compila y publica el runtime (artifact app-dist) para la imagen;
-#                la calidad ya se verificó en el PR (al día con la rama base) y se revalida cada noche.
+# [backend-ms] Job ÚNICO de build de microservicios Java (Maven), Node.js (TypeScript) o Go:
+#   1) build ....... mode verify (PR, nocturno, manual): + pruebas + cobertura + SonarQube (Quality Gate)
+#                    mode package (dev, release): solo el runtime; la calidad se verificó en el PR y cada noche
+#   2) IaC ......... Helm (contrato + render por ambiente con helm/values-<env>.yaml) + Kyverno + Hadolint + Trivy config
+#   3) imagen ...... runtime-only con el binario recién construido en el mismo runner + Trivy
+#                    publish=true (dev / release): push por digest a ACR + SBOM + firma Cosign + Port
 on:
   workflow_call:
     inputs:
@@ -11,16 +13,34 @@ on:
         description: "Stack del microservicio (java | nodejs | golang)."
         type: string
         required: true
-      version:
-        description: "Versión a embeber en el binario (tag)."
+      service-name:
+        description: "Nombre del servicio / imagen (kebab-case)."
         type: string
-        required: false
-        default: "dev"
+        required: true
+      version:
+        description: "Versión / tag de la imagen (vX.Y.Z-dev.N, vX.Y.Z-rc.N; pr-N | nightly-N | manual-N en verify)."
+        type: string
+        required: true
       mode:
-        description: "verify (pruebas + Sonar) | package (solo artefacto)."
+        description: "verify (pruebas + Sonar, imagen local) | package (solo runtime)."
         type: string
         required: false
         default: "verify"
+      publish:
+        description: "Publicar la imagen en ACR, firmarla y generar SBOM (solo mode package)."
+        type: boolean
+        required: false
+        default: false
+      environments:
+        description: "Ambientes cuyos values se renderizan y validan (PR: dev qa prod · dev: dev · release: qa prod)."
+        type: string
+        required: false
+        default: "dev qa prod"
+      runner:
+        description: "Runner Linux (output runner de shared-validation)."
+        type: string
+        required: false
+        default: "ubuntu-24.04"
       sonar-host-url:
         description: "URL https de SonarQube (obligatoria en mode verify)."
         type: string
@@ -36,11 +56,30 @@ on:
         type: string
         required: false
         default: ""
-      publish-dist:
-        description: "Publicar el artifact app-dist para construir la imagen."
+      registry:
+        description: "Login server de ACR (obligatorio si publish es true)."
+        type: string
+        required: false
+        default: ""
+      platform-app-id:
+        description: "App ID de la GitHub App de plataforma (lectura de platform-charts)."
+        type: string
+        required: true
+      platform-charts-ref:
+        description: "Tag inmutable de platform-charts contra el que se valida."
+        type: string
+        required: false
+        default: "v2.2.0"
+      severity:
+        description: "Severidades bloqueantes de IaC e imagen (CRITICAL | CRITICAL,HIGH | CRITICAL,HIGH,MEDIUM)."
+        type: string
+        required: false
+        default: "CRITICAL,HIGH"
+      port-enabled:
+        description: "Registrar el release construido en Port (solo con publish)."
         type: boolean
         required: false
-        default: true
+        default: false
     secrets:
       SONAR_TOKEN:
         description: "Token de SonarQube (obligatorio en mode verify)."
@@ -51,42 +90,71 @@ on:
       NEXUS_PASSWORD:
         description: "Password/token de Nexus."
         required: false
+      PLATFORM_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de plataforma."
+        required: true
+      AZURE_CLIENT_ID:
+        description: "Client ID con AcrPush (OIDC). Obligatorio si publish es true."
+        required: false
+      AZURE_TENANT_ID:
+        description: "Tenant ID."
+        required: false
+      AZURE_SUBSCRIPTION_ID:
+        description: "Subscription ID."
+        required: false
+      PORT_CLIENT_ID:
+        description: "Client ID de Port."
+        required: false
+      PORT_CLIENT_SECRET:
+        description: "Client secret de Port."
+        required: false
     outputs:
-      dist-artifact:
-        description: "Artifact con el runtime de la app."
-        value: ${{ jobs.build.outputs.dist-artifact }}
-      dist-path:
-        description: "Ruta donde el Dockerfile espera el runtime (target/extracted | .dist)."
-        value: ${{ jobs.build.outputs.dist-path }}
+      image-ref:
+        description: "Imagen publicada por digest (registry/nombre@sha256:...); local en verify."
+        value: ${{ jobs.build.outputs.image-ref }}
+      digest:
+        description: "Digest de la imagen publicada (vacío en verify)."
+        value: ${{ jobs.build.outputs.digest }}
 
 permissions:
   contents: read
 
 jobs:
   build:
-    name: ${{ inputs.mode == 'package' && 'Build' || 'Build · test · Sonar' }} (${{ inputs.stack }})
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    name: Build ${{ inputs.mode == 'verify' && '· test · Sonar ' || '' }}· IaC · imagen (${{ inputs.stack }})
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 45
     permissions:
       contents: read
-      pull-requests: read
+      pull-requests: read # Sonar: decoración del PR
+      security-events: write # SARIF de IaC e imagen
+      id-token: write # OIDC Azure + firma keyless Sigstore
     outputs:
-      dist-artifact: app-dist
-      dist-path: ${{ inputs.stack == 'java' && 'target/extracted' || '.dist' }}
+      image-ref: ${{ steps.image.outputs.image-ref }}
+      digest: ${{ steps.image.outputs.digest }}
+    env:
+      DIST_PATH: ${{ inputs.stack == 'java' && 'target/extracted' || '.dist' }}
     steps:
       - name: Validar inputs
         env:
           STACK: ${{ inputs.stack }}
           MODE: ${{ inputs.mode }}
+          PUBLISH: ${{ inputs.publish }}
+          REGISTRY: ${{ inputs.registry }}
           SONAR_URL: ${{ inputs.sonar-host-url }}
           SONAR_KEY: ${{ inputs.sonar-project-key }}
           HAS_SONAR_TOKEN: ${{ secrets.SONAR_TOKEN != '' }}
+          HAS_AZURE: ${{ secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_TENANT_ID != '' && secrets.AZURE_SUBSCRIPTION_ID != '' }}
         run: |
           set -euo pipefail
           [[ "$STACK" =~ ^(java|nodejs|golang)$ ]] || { echo "::error::stack debe ser java|nodejs|golang"; exit 1; }
           [[ "$MODE" =~ ^(verify|package)$ ]] || { echo "::error::mode debe ser verify|package"; exit 1; }
           if [[ "$MODE" == "verify" ]]; then
             [[ -n "$SONAR_URL" && -n "$SONAR_KEY" && "$HAS_SONAR_TOKEN" == "true" ]] || { echo "::error::mode verify requiere sonar-host-url, sonar-project-key y SONAR_TOKEN"; exit 1; }
+            [[ "$PUBLISH" == "false" ]] || { echo "::error::mode verify nunca publica la imagen"; exit 1; }
+          fi
+          if [[ "$PUBLISH" == "true" ]]; then
+            [[ -n "$REGISTRY" && "$HAS_AZURE" == "true" ]] || { echo "::error::publish requiere registry y AZURE_CLIENT_ID / AZURE_TENANT_ID / AZURE_SUBSCRIPTION_ID"; exit 1; }
           fi
 
       - name: Checkout
@@ -95,6 +163,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # ======================================================== 1) build
       # ---------------- Java (Maven)
       - name: Java · setup
         if: inputs.stack == 'java'
@@ -116,11 +185,12 @@ jobs:
           sonar-host-url: ${{ inputs.sonar-host-url }}
           sonar-token: ${{ secrets.SONAR_TOKEN }}
           project-key: ${{ inputs.sonar-project-key }}
-      - name: Java · dist (capas Spring Boot)
-        if: inputs.stack == 'java' && inputs.publish-dist
+      - name: Java · runtime (capas Spring Boot)
+        if: inputs.stack == 'java'
         uses: cvch29/platform-actions/domains/backend-ms/java/dist@main
         with:
           jar-name: app.jar
+          upload: "false"
 
       # ---------------- Node.js (TypeScript)
       - name: Node.js · setup
@@ -145,9 +215,11 @@ jobs:
             sonar.sources=src
             sonar.tests=test
             sonar.javascript.lcov.reportPaths=coverage/lcov.info
-      - name: Node.js · dist
-        if: inputs.stack == 'nodejs' && inputs.publish-dist
+      - name: Node.js · runtime
+        if: inputs.stack == 'nodejs'
         uses: cvch29/platform-actions/domains/backend-ms/nodejs/dist@main
+        with:
+          upload: "false"
 
       # ---------------- Go
       - name: Go · setup
@@ -174,8 +246,94 @@ jobs:
             sonar.test.inclusions=**/*_test.go
             sonar.go.coverage.reportPaths=coverage.out
             sonar.coverage.exclusions=cmd/**
-      - name: Go · dist (binario estático)
-        if: inputs.stack == 'golang' && inputs.publish-dist
+      - name: Go · runtime (binario estático)
+        if: inputs.stack == 'golang'
         uses: cvch29/platform-actions/domains/backend-ms/golang/dist@main
         with:
           version: ${{ inputs.version }}
+          upload: "false"
+
+      # ======================================================== 2) IaC
+      - name: Token de plataforma (platform-charts, solo lectura)
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ inputs.platform-app-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: platform-charts
+          permission-contents: read
+
+      - name: Checkout platform-charts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/platform-charts
+          ref: ${{ inputs.platform-charts-ref }}
+          token: ${{ steps.app-token.outputs.token }}
+          path: .platform-charts
+          persist-credentials: false
+
+      - name: Helm · contrato + values por ambiente (${{ inputs.environments }}) + Kyverno
+        uses: cvch29/platform-actions/platform-engineering/helm-validate@main
+        with:
+          service-name: ${{ inputs.service-name }}
+          service-values: helm/values.yaml
+          environments: ${{ inputs.environments }}
+          platform-charts-path: .platform-charts
+          output-dir: .rendered
+
+      - name: Hadolint + Trivy config
+        uses: cvch29/platform-actions/security/iac-scan@main
+        with:
+          dockerfile: Dockerfile
+          manifests-dir: .rendered
+          severity: ${{ inputs.severity }}
+
+      - name: Limpiar contexto de build (charts y manifiestos fuera de la imagen)
+        run: rm -rf .platform-charts .rendered
+
+      # ======================================================== 3) imagen
+      - name: Azure login (OIDC)
+        if: inputs.publish
+        uses: cvch29/platform-actions/shared/azure-login@main
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Imagen runtime${{ inputs.publish && ' + push' || ' (local)' }}
+        id: image
+        uses: cvch29/platform-actions/platform-engineering/container-build@main
+        with:
+          image-name: ${{ inputs.service-name }}
+          registry: ${{ inputs.registry }}
+          tag: ${{ inputs.version }}
+          push: ${{ inputs.publish }}
+          dist-path: ${{ env.DIST_PATH }}
+
+      - name: Trivy imagen
+        uses: cvch29/platform-actions/security/container-scan@main
+        with:
+          image-ref: ${{ steps.image.outputs.image-ref }}
+          severity: ${{ inputs.severity }}
+
+      - name: SBOM + firma
+        if: inputs.publish
+        uses: cvch29/platform-actions/security/sbom-sign@main
+        with:
+          image-ref: ${{ steps.image.outputs.image-ref }}
+
+      - name: Port · release construido
+        if: inputs.publish && inputs.port-enabled
+        uses: cvch29/platform-actions/platform-engineering/port-report@main
+        with:
+          client-id: ${{ secrets.PORT_CLIENT_ID }}
+          client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
+          blueprint: release
+          identifier: ${{ inputs.service-name }}-${{ inputs.version }}
+          title: ${{ inputs.service-name }} ${{ inputs.version }}
+          properties: >-
+            {"version": "${{ inputs.version }}", "status": "built", "image": "${{ steps.image.outputs.image-ref }}",
+             "commit": "${{ github.sha }}", "pipelineUrl": "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}",
+             "signed": true, "sbom": true}
+          relations: '{"service": "${{ inputs.service-name }}"}'

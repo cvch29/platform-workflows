@@ -1,11 +1,12 @@
 name: pipeline-fn-dev
 
 # ORQUESTADOR · backend-fun (Azure Functions · Python) · integración + DESARROLLO.
-#   version (vX.Y.Z-dev.N) ─ zip Run-From-Package ─ deploy func-<servicio>-dev (+smoke) ─ APIM dev ─ regresión dev
+#   validation (ejecutor, vX.Y.Z-dev.N, environment dev) ─ build (zip Run-From-Package) ─ deploy func-<servicio>-dev (+smoke) ─ APIM dev ─ regresión dev
 #   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks: en pipeline-pr (PR al día con la rama base + nocturno), no aquí.
 #
-# Configuración (URLs de Sonar/Nexus/ACR, clústeres, Port) y secretos los resuelve la plataforma
-# (shared-config + `secrets: inherit` desde el repo del servicio). El servicio solo declara qué es.
+# Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
+# configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
+# El servicio solo declara qué es.
 on:
   workflow_call:
     inputs:
@@ -48,96 +49,54 @@ permissions:
   contents: read
 
 jobs:
-  config:
-    name: Configuración
-    uses: cvch29/platform-workflows/.github/workflows/shared-config.yml@main
+  validation:
+    name: Validación
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
     with:
-      service-name: ${{ inputs.service-name }}
+      stage: dev
       family: fn
-    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-config (decisión de plataforma)
-  context:
-    name: Contexto (dev)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    outputs:
-      expected-version: ${{ steps.ctx.outputs.expected-version }}
-      hotfix: ${{ steps.ctx.outputs.hotfix }}
-      app: ${{ steps.c.outputs.app || 'true' }}
-      workflows: ${{ steps.c.outputs.workflows || 'false' }}
-    steps:
-      - name: Validar rama y evento
-        id: ctx
-        env:
-          STRATEGY: ${{ inputs.branching-strategy }}
-          STACK: ${{ inputs.stack }}
-          REF: ${{ github.ref_name }}
-          EVENT: ${{ github.event_name }}
-        run: |
-          set -euo pipefail
-          [[ "$EVENT" =~ ^(push|workflow_dispatch)$ ]] || { echo "::error::Solo push/workflow_dispatch"; exit 1; }
-          [[ "$STACK" =~ ^python$ ]] || { echo "::error::stack no soportado por este pipeline: $STACK"; exit 1; }
-          case "$STRATEGY" in
-            tbd)     EXPECTED=main ;;
-            gitflow) EXPECTED=develop ;;
-            *) echo "::error::branching-strategy debe ser tbd|gitflow"; exit 1 ;;
-          esac
-          [[ "$REF" == "$EXPECTED" ]] || { echo "::error::$STRATEGY despliega a dev solo desde $EXPECTED (rama: $REF)"; exit 1; }
-          { echo "expected-version="; echo "hotfix=false"; } >> "$GITHUB_OUTPUT"
-      - name: Clasificar archivos
-        id: c
-        uses: cvch29/platform-actions/shared/changed-files@main
-        with:
-          github-token: ${{ github.token }}
-
-  workflow-lint:
-    name: Linters CI
-    needs: context
-    if: needs.context.outputs.workflows == 'true'
-    permissions:
-      contents: read
-    uses: cvch29/platform-workflows/.github/workflows/quality-workflow-lint.yml@main
-
-  version:
-    name: Versión (dev)
-    needs: context
-    if: needs.context.outputs.app == 'true'
-    uses: cvch29/platform-workflows/.github/workflows/shared-version.yml@main
-    with:
-      mode: dev
+      stack: ${{ inputs.stack }}
+      branching-strategy: ${{ inputs.branching-strategy }}
+      service-name: ${{ inputs.service-name }}
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
   build:
-    name: Paquete
-    needs: [config, version]
+    name: Build · paquete (python)
+    needs: validation
+    if: needs.validation.outputs.app == 'true'
     permissions:
       contents: read
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/backend-fun-build.yml@main
     with:
       mode: package
-      version: ${{ needs.version.outputs.tag }}
+      version: ${{ needs.validation.outputs.tag }}
+      runner: ${{ needs.validation.outputs.runner }}
       python-version: ${{ inputs.python-version }}
-      pip-index-url: ${{ needs.config.outputs.nexus-pypi-url }}
+      pip-index-url: ${{ needs.validation.outputs.nexus-pypi-url }}
 
   deploy-dev:
     name: Deploy dev
-    needs: [config, version, build]
+    needs: [validation, build]
     permissions:
       contents: read
       id-token: write
     uses: cvch29/platform-workflows/.github/workflows/backend-fun-deploy.yml@main
     with:
       environment: dev
-      service-name: ${{ needs.config.outputs.service-name }}
-      version: ${{ needs.version.outputs.tag }}
+      service-name: ${{ needs.validation.outputs.service-name }}
+      version: ${{ needs.validation.outputs.tag }}
       package-source: artifact
       change-type: deploy
-      resource-group: ${{ needs.config.outputs.func-resource-group-dev }}
+      resource-group: ${{ needs.validation.outputs.func-resource-group-dev }}
       test-suite: ${{ inputs.test-suite }}
-      platform-app-id: ${{ needs.config.outputs.platform-app-id }}
-      testing-ref: ${{ needs.config.outputs.testing-ref }}
-      port-enabled: ${{ needs.config.outputs.port-enabled == 'true' }}
+      platform-app-id: ${{ needs.validation.outputs.platform-app-id }}
+      testing-ref: ${{ needs.validation.outputs.testing-ref }}
+      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_DEV }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
@@ -148,7 +107,7 @@ jobs:
 
   api-dev:
     name: APIM dev
-    needs: [config, version, deploy-dev]
+    needs: [validation, deploy-dev]
     if: inputs.openapi-path != ''
     permissions:
       contents: read
@@ -157,12 +116,12 @@ jobs:
     with:
       environment: dev
       spec-path: ${{ inputs.openapi-path }}
-      api-id: ${{ needs.config.outputs.service-name }}
+      api-id: ${{ needs.validation.outputs.service-name }}
       api-path: ${{ inputs.api-path }}
       service-url: ${{ needs.deploy-dev.outputs.url }}
-      version-label: ${{ needs.version.outputs.tag }}
-      apim-resource-group: ${{ needs.config.outputs.apim-resource-group }}
-      apim-name-prefix: ${{ needs.config.outputs.apim-name-prefix }}
+      version-label: ${{ needs.validation.outputs.tag }}
+      apim-resource-group: ${{ needs.validation.outputs.apim-resource-group }}
+      apim-name-prefix: ${{ needs.validation.outputs.apim-name-prefix }}
     secrets:
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_DEV }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
@@ -170,23 +129,23 @@ jobs:
 
   regression-dev:
     name: Regresión dev
-    needs: [config, deploy-dev]
+    needs: [validation, deploy-dev]
     permissions:
       contents: read
       id-token: write
     uses: cvch29/platform-workflows/.github/workflows/testing-regression.yml@main
     with:
       environment: dev
-      service-name: ${{ needs.config.outputs.service-name }}
+      service-name: ${{ needs.validation.outputs.service-name }}
       namespace: functions
       service-port: 8080
       test-suite: ${{ inputs.test-suite }}
-      platform-app-id: ${{ needs.config.outputs.platform-app-id }}
-      testing-ref: ${{ needs.config.outputs.testing-ref }}
+      platform-app-id: ${{ needs.validation.outputs.platform-app-id }}
+      testing-ref: ${{ needs.validation.outputs.testing-ref }}
       target-mode: url
       base-url: ${{ needs.deploy-dev.outputs.url }}
-      function-app: func-${{ needs.config.outputs.service-name }}-dev
-      function-resource-group: ${{ needs.config.outputs.func-resource-group-dev }}
+      function-app: func-${{ needs.validation.outputs.service-name }}-dev
+      function-resource-group: ${{ needs.validation.outputs.func-resource-group-dev }}
     secrets:
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_DEV }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}

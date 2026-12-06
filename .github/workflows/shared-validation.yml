@@ -1,0 +1,538 @@
+name: shared-validation
+
+# [shared] Job ÚNICO de validación con el que arranca todo pipeline (PR, dev, release, prod, rollback).
+# Reemplaza a los antiguos jobs Configuración, Contexto, Versión, Workflow linters, Secretos y Readiness:
+#   1) contexto ....... etapa vs evento y rama (TBD / GitFlow) → ambiente destino y runner
+#   2) configuración .. variables (vars) con defaults de plataforma + presencia de secretos por familia
+#   3) ejecutor ....... permiso en el repo; manual / prod / rollback: squad dueño o plataforma; bots de confianza
+#   4) environments ... el GitHub Environment del ambiente destino existe en el repo
+#   5) cambios ........ qué cambió (app / CI / docs) en PR y dev
+#   6) versión ........ dev vX.Y.Z-dev.N · release vX.Y.Z-rc.N · prod: readiness del rc → vX.Y.Z
+#   7) PR / nocturno .. gitleaks · linters de workflows si cambió .github/
+# Es el ÚNICO lugar que lee vars.* y comprueba secretos (recibe `secrets: inherit` del orquestador).
+on:
+  workflow_call:
+    inputs:
+      stage:
+        description: "Etapa: pr | dev | release | prod | rollback."
+        type: string
+        required: true
+      family:
+        description: "Familia (define secretos obligatorios y stacks válidos): ms | fn | mobile | pr."
+        type: string
+        required: true
+      stack:
+        description: "Stack del componente (obligatorio en pr, dev y release)."
+        type: string
+        required: false
+        default: ""
+      branching-strategy:
+        description: "tbd | gitflow (obligatorio en pr, dev y release)."
+        type: string
+        required: false
+        default: ""
+      service-name:
+        description: "Nombre del servicio (vacío = nombre del repositorio)."
+        type: string
+        required: false
+        default: ""
+      environment:
+        description: "Solo rollback: ambiente a revertir (dev | qa | prod)."
+        type: string
+        required: false
+        default: ""
+      reason:
+        description: "Solo rollback: motivo (incidente / ticket, mín. 10 caracteres)."
+        type: string
+        required: false
+        default: ""
+      rc-tag:
+        description: "Solo prod: rc a liberar (vacío = el tag desde el que se ejecutó)."
+        type: string
+        required: false
+        default: ""
+      require-merged-to:
+        description: "Solo prod: rama que debe contener el rc (GitFlow: main)."
+        type: string
+        required: false
+        default: ""
+      gates-workflow:
+        description: "Solo prod: workflow cuyos gates deben estar en verde para el rc (GitFlow: release.yml)."
+        type: string
+        required: false
+        default: ""
+    outputs:
+      # ---- contexto
+      environment:
+        description: "Ambiente destino (dev | qa | prod; vacío en pr)."
+        value: ${{ jobs.validation.outputs.environment }}
+      runner:
+        description: "Runner Linux de la plataforma."
+        value: ${{ jobs.validation.outputs.runner }}
+      macos-runner:
+        description: "Runner macOS (iOS)."
+        value: ${{ jobs.validation.outputs.macos-runner }}
+      label:
+        description: "Solo pr: etiqueta del run (pr-N | nightly-N | manual-N)."
+        value: ${{ jobs.validation.outputs.label }}
+      expected-version:
+        description: "GitFlow release/hotfix: versión X.Y.Z del nombre de la rama."
+        value: ${{ jobs.validation.outputs.expected-version }}
+      hotfix:
+        description: "true si la rama es hotfix/*."
+        value: ${{ jobs.validation.outputs.hotfix }}
+      app:
+        description: "Cambió la app (true | false)."
+        value: ${{ jobs.validation.outputs.app }}
+      workflows:
+        description: "Cambió .github/ o configuración de CI (true | false)."
+        value: ${{ jobs.validation.outputs.workflows }}
+      requester:
+        description: "Ejecutor autorizado (auditoría)."
+        value: ${{ jobs.validation.outputs.requester }}
+      # ---- versión
+      version:
+        description: "Versión X.Y.Z."
+        value: ${{ jobs.validation.outputs.version }}
+      tag:
+        description: "dev: vX.Y.Z-dev.N · release: vX.Y.Z-rc.N."
+        value: ${{ jobs.validation.outputs.tag }}
+      build-number:
+        description: "Build number monótono (móvil)."
+        value: ${{ jobs.validation.outputs.build-number }}
+      rc-tag:
+        description: "Solo prod: rc validado."
+        value: ${{ jobs.validation.outputs.rc-tag }}
+      final-tag:
+        description: "Solo prod: tag final vX.Y.Z."
+        value: ${{ jobs.validation.outputs.final-tag }}
+      # ---- configuración
+      service-name:
+        description: "Nombre del servicio."
+        value: ${{ jobs.validation.outputs.service-name }}
+      sonar-host-url:
+        description: "URL de SonarQube."
+        value: ${{ jobs.validation.outputs.sonar-host-url }}
+      sonar-project-key:
+        description: "Clave del proyecto en SonarQube (<org>_<servicio>)."
+        value: ${{ jobs.validation.outputs.sonar-project-key }}
+      nexus-maven-url:
+        description: "Grupo Maven de Nexus."
+        value: ${{ jobs.validation.outputs.nexus-maven-url }}
+      nexus-npm-url:
+        description: "Grupo npm de Nexus."
+        value: ${{ jobs.validation.outputs.nexus-npm-url }}
+      nexus-pypi-url:
+        description: "Índice PyPI de Nexus."
+        value: ${{ jobs.validation.outputs.nexus-pypi-url }}
+      nexus-goproxy-url:
+        description: "Proxy Go de Nexus."
+        value: ${{ jobs.validation.outputs.nexus-goproxy-url }}
+      registry:
+        description: "Login server de ACR."
+        value: ${{ jobs.validation.outputs.registry }}
+      platform-app-id:
+        description: "App ID de la GitHub App de plataforma."
+        value: ${{ jobs.validation.outputs.platform-app-id }}
+      aks-resource-group:
+        description: "RG del AKS del ambiente destino."
+        value: ${{ jobs.validation.outputs.aks-resource-group }}
+      aks-cluster-name:
+        description: "AKS del ambiente destino."
+        value: ${{ jobs.validation.outputs.aks-cluster-name }}
+      aks-resource-group-dev:
+        description: "RG del AKS dev."
+        value: ${{ jobs.validation.outputs.aks-resource-group-dev }}
+      aks-cluster-name-dev:
+        description: "AKS dev."
+        value: ${{ jobs.validation.outputs.aks-cluster-name-dev }}
+      aks-resource-group-qa:
+        description: "RG del AKS qa."
+        value: ${{ jobs.validation.outputs.aks-resource-group-qa }}
+      aks-cluster-name-qa:
+        description: "AKS qa."
+        value: ${{ jobs.validation.outputs.aks-cluster-name-qa }}
+      aks-resource-group-prod:
+        description: "RG del AKS prod."
+        value: ${{ jobs.validation.outputs.aks-resource-group-prod }}
+      aks-cluster-name-prod:
+        description: "AKS prod."
+        value: ${{ jobs.validation.outputs.aks-cluster-name-prod }}
+      func-resource-group:
+        description: "RG de Function Apps del ambiente destino."
+        value: ${{ jobs.validation.outputs.func-resource-group }}
+      func-resource-group-dev:
+        description: "RG de Function Apps dev."
+        value: ${{ jobs.validation.outputs.func-resource-group-dev }}
+      func-resource-group-qa:
+        description: "RG de Function Apps qa."
+        value: ${{ jobs.validation.outputs.func-resource-group-qa }}
+      func-resource-group-prod:
+        description: "RG de Function Apps prod."
+        value: ${{ jobs.validation.outputs.func-resource-group-prod }}
+      apim-resource-group:
+        description: "RG de API Management."
+        value: ${{ jobs.validation.outputs.apim-resource-group }}
+      apim-name-prefix:
+        description: "Prefijo de las instancias APIM."
+        value: ${{ jobs.validation.outputs.apim-name-prefix }}
+      gcp-wif-provider:
+        description: "Proveedor WIF de GCP (Firebase)."
+        value: ${{ jobs.validation.outputs.gcp-wif-provider }}
+      gcp-service-account:
+        description: "Service account de GCP para Firebase."
+        value: ${{ jobs.validation.outputs.gcp-service-account }}
+      port-enabled:
+        description: "Reportar a Port (true/false)."
+        value: ${{ jobs.validation.outputs.port-enabled }}
+      platform-charts-ref:
+        description: "Tag de platform-charts."
+        value: ${{ jobs.validation.outputs.platform-charts-ref }}
+      testing-ref:
+        description: "Tag de platform-testing-automation."
+        value: ${{ jobs.validation.outputs.testing-ref }}
+      chaos-ref:
+        description: "Tag de platform-chaos-engineering."
+        value: ${{ jobs.validation.outputs.chaos-ref }}
+
+permissions:
+  contents: read
+
+jobs:
+  validation:
+    name: Validación (${{ inputs.stage }})
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read # readiness (runs de gates) y lectura de environments
+      pull-requests: read # archivos del PR
+    outputs:
+      environment: ${{ steps.ctx.outputs.environment }}
+      runner: ${{ steps.cfg.outputs.runner }}
+      macos-runner: ${{ steps.cfg.outputs.macos-runner }}
+      label: ${{ steps.ctx.outputs.label }}
+      expected-version: ${{ steps.ctx.outputs.expected-version }}
+      hotfix: ${{ steps.ctx.outputs.hotfix }}
+      app: ${{ steps.changes.outputs.app || 'true' }}
+      workflows: ${{ steps.changes.outputs.workflows || 'false' }}
+      requester: ${{ steps.actor.outputs.requester }}
+      version: ${{ steps.version.outputs.version || steps.readiness.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      build-number: ${{ steps.version.outputs.build-number }}
+      rc-tag: ${{ steps.rc.outputs.tag }}
+      final-tag: ${{ steps.readiness.outputs.final-tag }}
+      service-name: ${{ steps.cfg.outputs.service-name }}
+      sonar-host-url: ${{ steps.cfg.outputs.sonar-host-url }}
+      sonar-project-key: ${{ steps.cfg.outputs.sonar-project-key }}
+      nexus-maven-url: ${{ steps.cfg.outputs.nexus-maven-url }}
+      nexus-npm-url: ${{ steps.cfg.outputs.nexus-npm-url }}
+      nexus-pypi-url: ${{ steps.cfg.outputs.nexus-pypi-url }}
+      nexus-goproxy-url: ${{ steps.cfg.outputs.nexus-goproxy-url }}
+      registry: ${{ steps.cfg.outputs.registry }}
+      platform-app-id: ${{ steps.cfg.outputs.platform-app-id }}
+      aks-resource-group: ${{ steps.cfg.outputs.aks-resource-group }}
+      aks-cluster-name: ${{ steps.cfg.outputs.aks-cluster-name }}
+      aks-resource-group-dev: ${{ steps.cfg.outputs.aks-resource-group-dev }}
+      aks-cluster-name-dev: ${{ steps.cfg.outputs.aks-cluster-name-dev }}
+      aks-resource-group-qa: ${{ steps.cfg.outputs.aks-resource-group-qa }}
+      aks-cluster-name-qa: ${{ steps.cfg.outputs.aks-cluster-name-qa }}
+      aks-resource-group-prod: ${{ steps.cfg.outputs.aks-resource-group-prod }}
+      aks-cluster-name-prod: ${{ steps.cfg.outputs.aks-cluster-name-prod }}
+      func-resource-group: ${{ steps.cfg.outputs.func-resource-group }}
+      func-resource-group-dev: ${{ steps.cfg.outputs.func-resource-group-dev }}
+      func-resource-group-qa: ${{ steps.cfg.outputs.func-resource-group-qa }}
+      func-resource-group-prod: ${{ steps.cfg.outputs.func-resource-group-prod }}
+      apim-resource-group: ${{ steps.cfg.outputs.apim-resource-group }}
+      apim-name-prefix: ${{ steps.cfg.outputs.apim-name-prefix }}
+      gcp-wif-provider: ${{ steps.cfg.outputs.gcp-wif-provider }}
+      gcp-service-account: ${{ steps.cfg.outputs.gcp-service-account }}
+      port-enabled: ${{ steps.cfg.outputs.port-enabled }}
+      platform-charts-ref: ${{ steps.cfg.outputs.platform-charts-ref }}
+      testing-ref: ${{ steps.cfg.outputs.testing-ref }}
+      chaos-ref: ${{ steps.cfg.outputs.chaos-ref }}
+    steps:
+      # ------------------------------------------------------------------ 1) contexto
+      - name: Contexto · etapa, evento, rama y ambiente
+        id: ctx
+        env:
+          STAGE: ${{ inputs.stage }}
+          FAMILY: ${{ inputs.family }}
+          STACK: ${{ inputs.stack }}
+          STRATEGY: ${{ inputs.branching-strategy }}
+          ENV_IN: ${{ inputs.environment }}
+          REASON: ${{ inputs.reason }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref_name }}
+          PR: ${{ github.event.pull_request.number }}
+          RUN: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          [[ "$STAGE" =~ ^(pr|dev|release|prod|rollback)$ ]] || { echo "::error::stage debe ser pr|dev|release|prod|rollback"; exit 1; }
+          case "$FAMILY" in
+            ms)     STACKS='java|nodejs|golang' ;;
+            fn)     STACKS='python' ;;
+            mobile) STACKS='android|ios|react-native' ;;
+            pr)     STACKS='java|nodejs|golang|python|android|ios|react-native' ;;
+            *) echo "::error::family debe ser ms|fn|mobile|pr"; exit 1 ;;
+          esac
+          if [[ "$STAGE" =~ ^(pr|dev|release)$ ]]; then
+            [[ "$STACK" =~ ^($STACKS)$ ]] || { echo "::error::stack '$STACK' no soportado por la familia $FAMILY ($STACKS)"; exit 1; }
+            [[ "$STRATEGY" =~ ^(tbd|gitflow)$ ]] || { echo "::error::branching-strategy debe ser tbd|gitflow"; exit 1; }
+          else
+            [[ -z "$STACK" || "$STACK" =~ ^($STACKS)$ ]] || { echo "::error::stack '$STACK' no soportado por la familia $FAMILY"; exit 1; }
+          fi
+          ENVIRONMENT=""; LABEL=""; EXPECTED=""; HOTFIX=false
+          case "$STAGE" in
+            pr)
+              case "$EVENT" in
+                pull_request)      LABEL="pr-$PR" ;;
+                schedule)          LABEL="nightly-$RUN" ;;
+                workflow_dispatch) LABEL="manual-$RUN" ;;
+                *) echo "::error::pr: evento no soportado $EVENT (pull_request | schedule | workflow_dispatch)"; exit 1 ;;
+              esac
+              [[ "$LABEL" =~ ^(pr|nightly|manual)-[0-9]+$ ]] || { echo "::error::No se pudo resolver la etiqueta del run"; exit 1; } ;;
+            dev)
+              [[ "$EVENT" =~ ^(push|workflow_dispatch)$ ]] || { echo "::error::dev: solo push / workflow_dispatch"; exit 1; }
+              EXPECTED_BRANCH=main; [[ "$STRATEGY" == "tbd" ]] || EXPECTED_BRANCH=develop
+              [[ "$REF" == "$EXPECTED_BRANCH" ]] || { echo "::error::$STRATEGY despliega a dev solo desde $EXPECTED_BRANCH (rama: $REF)"; exit 1; }
+              ENVIRONMENT=dev ;;
+            release)
+              [[ "$EVENT" =~ ^(push|workflow_dispatch)$ ]] || { echo "::error::release: solo push / workflow_dispatch"; exit 1; }
+              RE='^release/[0-9]+\.[0-9]+\.[0-9]+$'; [[ "$STRATEGY" == "tbd" ]] || RE='^(release|hotfix)/[0-9]+\.[0-9]+\.[0-9]+$'
+              [[ "$REF" =~ $RE ]] || { echo "::error::Rama $REF no es de estabilización válida para $STRATEGY"; exit 1; }
+              EXPECTED="${REF#*/}"; [[ "$REF" != hotfix/* ]] || HOTFIX=true
+              ENVIRONMENT=qa ;;
+            prod)
+              [[ "$EVENT" =~ ^(push|workflow_dispatch)$ ]] || { echo "::error::prod: solo workflow_dispatch (GitFlow) o anidado desde release (TBD)"; exit 1; }
+              ENVIRONMENT=prod ;;
+            rollback)
+              [[ "$EVENT" == "workflow_dispatch" ]] || { echo "::error::rollback: solo workflow_dispatch"; exit 1; }
+              [[ "$ENV_IN" =~ ^(dev|qa|prod)$ ]] || { echo "::error::environment debe ser dev|qa|prod"; exit 1; }
+              (( ${#REASON} >= 10 )) || { echo "::error::reason obligatorio (mín. 10 caracteres, incluye ticket/incidente)"; exit 1; }
+              ENVIRONMENT="$ENV_IN" ;;
+          esac
+          # Manual, prod y rollback: el ejecutor debe ser del squad dueño (o plataforma); bots no en prod/rollback
+          SQUAD=false; [[ "$EVENT" == "workflow_dispatch" || "$STAGE" =~ ^(prod|rollback)$ ]] && SQUAD=true
+          [[ "$EVENT" != "schedule" ]] || SQUAD=false
+          BOTS=true; [[ ! "$STAGE" =~ ^(prod|rollback)$ ]] || BOTS=false
+          {
+            echo "environment=$ENVIRONMENT"; echo "label=$LABEL"; echo "expected-version=$EXPECTED"; echo "hotfix=$HOTFIX"
+            echo "require-squad=$SQUAD"; echo "allow-bots=$BOTS"
+          } >> "$GITHUB_OUTPUT"
+
+      # ------------------------------------------------------------------ 2) configuración
+      - name: Configuración · variables y secretos
+        id: cfg
+        env:
+          FAMILY: ${{ inputs.family }}
+          STAGE: ${{ inputs.stage }}
+          ENVIRONMENT: ${{ steps.ctx.outputs.environment }}
+          SERVICE: ${{ inputs.service-name || github.event.repository.name }}
+          OWNER: ${{ github.repository_owner }}
+          # ---- variables (org/repo) con defaults de plataforma
+          RUNNER_LINUX: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
+          MACOS_RUNNER: ${{ vars.MACOS_RUNNER || 'macos-15' }}
+          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL || 'https://sonarqube.mi-dominio.internal' }}
+          NEXUS_MAVEN_URL: ${{ vars.NEXUS_MAVEN_URL || 'https://nexus.mi-dominio.internal/repository/maven-public/' }}
+          NEXUS_NPM_URL: ${{ vars.NEXUS_NPM_URL || 'https://nexus.mi-dominio.internal/repository/npm-group/' }}
+          NEXUS_PYPI_URL: ${{ vars.NEXUS_PYPI_URL || '' }}
+          NEXUS_GOPROXY_URL: ${{ vars.NEXUS_GOPROXY_URL || 'https://nexus.mi-dominio.internal/repository/go-proxy' }}
+          ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER || 'miacr.azurecr.io' }}
+          PLATFORM_APP_ID: ${{ vars.PLATFORM_APP_ID || '' }}
+          AKS_RG_DEV: ${{ vars.AKS_RESOURCE_GROUP_DEV || 'rg-aks-dev' }}
+          AKS_DEV: ${{ vars.AKS_CLUSTER_NAME_DEV || 'aks-platform-dev' }}
+          AKS_RG_QA: ${{ vars.AKS_RESOURCE_GROUP_QA || 'rg-aks-qa' }}
+          AKS_QA: ${{ vars.AKS_CLUSTER_NAME_QA || 'aks-platform-qa' }}
+          AKS_RG_PROD: ${{ vars.AKS_RESOURCE_GROUP_PROD || 'rg-aks-prod' }}
+          AKS_PROD: ${{ vars.AKS_CLUSTER_NAME_PROD || 'aks-platform-prod' }}
+          FUNC_RG_DEV: ${{ vars.FUNC_RESOURCE_GROUP_DEV || 'rg-func-dev' }}
+          FUNC_RG_QA: ${{ vars.FUNC_RESOURCE_GROUP_QA || 'rg-func-qa' }}
+          FUNC_RG_PROD: ${{ vars.FUNC_RESOURCE_GROUP_PROD || 'rg-func-prod' }}
+          APIM_RG: ${{ vars.APIM_RESOURCE_GROUP || 'rg-apim' }}
+          APIM_PREFIX: ${{ vars.APIM_NAME_PREFIX || 'miorg' }}
+          GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER || '' }}
+          GCP_SERVICE_ACCOUNT: ${{ vars.GCP_FIREBASE_SERVICE_ACCOUNT || '' }}
+          PORT_ENABLED: ${{ vars.PORT_ENABLED || 'true' }}
+          PLATFORM_CHARTS_REF: ${{ vars.PLATFORM_CHARTS_REF || 'v2.2.0' }}
+          TESTING_REF: ${{ vars.PLATFORM_TESTING_REF || 'v3.0.0' }}
+          CHAOS_REF: ${{ vars.PLATFORM_CHAOS_REF || 'v2.0.0' }}
+          # ---- presencia de secretos (nunca su valor)
+          HAS_SONAR: ${{ secrets.SONAR_TOKEN != '' }}
+          HAS_APP_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY != '' }}
+          HAS_TENANT: ${{ secrets.AZURE_TENANT_ID != '' }}
+          HAS_SUB: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD != '' }}
+          HAS_CI: ${{ secrets.AZURE_CLIENT_ID_CI != '' }}
+          HAS_DEV: ${{ secrets.AZURE_CLIENT_ID_DEV != '' }}
+          HAS_QA: ${{ secrets.AZURE_CLIENT_ID_QA != '' }}
+          HAS_PORT: ${{ secrets.PORT_CLIENT_ID != '' && secrets.PORT_CLIENT_SECRET != '' }}
+          HAS_NEXUS: ${{ secrets.NEXUS_USERNAME != '' && secrets.NEXUS_PASSWORD != '' }}
+        run: |
+          set -euo pipefail
+          SERVICE="${SERVICE,,}"
+          [[ "$SERVICE" =~ ^[a-z][a-z0-9-]{1,40}[a-z0-9]$ ]] || { echo "::error::service-name inválido: $SERVICE"; exit 1; }
+          [[ -n "$PLATFORM_APP_ID" ]] || { echo "::error::Falta la variable de organización PLATFORM_APP_ID"; exit 1; }
+          [[ "$RUNNER_LINUX" =~ ^[A-Za-z0-9._-]{1,60}$ && "$MACOS_RUNNER" =~ ^[A-Za-z0-9._-]{1,60}$ ]] || { echo "::error::RUNNER_LINUX / MACOS_RUNNER inválidos"; exit 1; }
+          need() { [[ "$2" == "true" ]] || MISSING+=("$1"); }
+          MISSING=()
+          need PLATFORM_APP_PRIVATE_KEY "$HAS_APP_KEY"
+          # Sonar solo se usa en el pipeline de verificación (pr)
+          [[ "$STAGE" != "pr" ]] || need SONAR_TOKEN "$HAS_SONAR"
+          if [[ "$FAMILY" != "pr" ]]; then
+            need AZURE_TENANT_ID "$HAS_TENANT"
+            if [[ "$FAMILY" != "mobile" ]]; then
+              need AZURE_SUBSCRIPTION_ID_NONPROD "$HAS_SUB"; need AZURE_CLIENT_ID_CI "$HAS_CI"
+              need AZURE_CLIENT_ID_DEV "$HAS_DEV"; need AZURE_CLIENT_ID_QA "$HAS_QA"
+            fi
+          fi
+          (( ${#MISSING[@]} == 0 )) || { echo "::error::Secretos de organización no disponibles para este repo: ${MISSING[*]} (habilitar el repo en los secrets de la org)"; exit 1; }
+          PORT="$PORT_ENABLED"; [[ "$HAS_PORT" == "true" ]] || PORT=false
+          if [[ "$HAS_NEXUS" != "true" ]]; then
+            echo "::warning::Sin NEXUS_USERNAME/NEXUS_PASSWORD: dependencias desde registries públicos"
+            NEXUS_MAVEN_URL=""; NEXUS_NPM_URL=""; NEXUS_PYPI_URL=""; NEXUS_GOPROXY_URL=""
+          fi
+          case "$ENVIRONMENT" in
+            dev)  AKS_RG="$AKS_RG_DEV";  AKS="$AKS_DEV";  FUNC_RG="$FUNC_RG_DEV" ;;
+            qa)   AKS_RG="$AKS_RG_QA";   AKS="$AKS_QA";   FUNC_RG="$FUNC_RG_QA" ;;
+            prod) AKS_RG="$AKS_RG_PROD"; AKS="$AKS_PROD"; FUNC_RG="$FUNC_RG_PROD" ;;
+            *)    AKS_RG=""; AKS=""; FUNC_RG="" ;;
+          esac
+          {
+            echo "service-name=$SERVICE"; echo "runner=$RUNNER_LINUX"; echo "macos-runner=$MACOS_RUNNER"
+            echo "sonar-host-url=$SONAR_HOST_URL"; echo "sonar-project-key=${OWNER}_${SERVICE}"
+            echo "nexus-maven-url=$NEXUS_MAVEN_URL"; echo "nexus-npm-url=$NEXUS_NPM_URL"
+            echo "nexus-pypi-url=$NEXUS_PYPI_URL"; echo "nexus-goproxy-url=$NEXUS_GOPROXY_URL"
+            echo "registry=$ACR_LOGIN_SERVER"; echo "platform-app-id=$PLATFORM_APP_ID"
+            echo "aks-resource-group=$AKS_RG"; echo "aks-cluster-name=$AKS"; echo "func-resource-group=$FUNC_RG"
+            echo "aks-resource-group-dev=$AKS_RG_DEV"; echo "aks-cluster-name-dev=$AKS_DEV"
+            echo "aks-resource-group-qa=$AKS_RG_QA"; echo "aks-cluster-name-qa=$AKS_QA"
+            echo "aks-resource-group-prod=$AKS_RG_PROD"; echo "aks-cluster-name-prod=$AKS_PROD"
+            echo "func-resource-group-dev=$FUNC_RG_DEV"; echo "func-resource-group-qa=$FUNC_RG_QA"; echo "func-resource-group-prod=$FUNC_RG_PROD"
+            echo "apim-resource-group=$APIM_RG"; echo "apim-name-prefix=$APIM_PREFIX"
+            echo "gcp-wif-provider=$GCP_WIF_PROVIDER"; echo "gcp-service-account=$GCP_SERVICE_ACCOUNT"
+            echo "port-enabled=$PORT"
+            echo "platform-charts-ref=$PLATFORM_CHARTS_REF"; echo "testing-ref=$TESTING_REF"; echo "chaos-ref=$CHAOS_REF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # ------------------------------------------------------------------ 3) ejecutor
+      - name: Token de plataforma (equipos y propiedad del repo, solo lectura)
+        id: app-token
+        if: steps.ctx.outputs.require-squad == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ steps.cfg.outputs.platform-app-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-members: read
+          permission-repository-custom-properties: read
+
+      - name: Ejecutor
+        id: actor
+        uses: cvch29/platform-actions/shared/actor-validate@main
+        with:
+          github-token: ${{ github.token }}
+          app-token: ${{ steps.app-token.outputs.token }}
+          actor: ${{ github.actor }}
+          event: ${{ github.event_name }}
+          require-squad: ${{ steps.ctx.outputs.require-squad }}
+          allow-bots: ${{ steps.ctx.outputs.allow-bots }}
+          trusted-bots: ${{ vars.PIPELINE_TRUSTED_BOTS || 'renovate[bot],dependabot[bot]' }}
+          admin-team: ${{ vars.PLATFORM_ADMIN_TEAM || 'devsecops' }}
+
+      # ------------------------------------------------------------------ 4) environments
+      - name: GitHub Environments del ambiente destino
+        if: steps.ctx.outputs.environment != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          STAGE: ${{ inputs.stage }}
+          ENVIRONMENT: ${{ steps.ctx.outputs.environment }}
+        run: |
+          set -euo pipefail
+          # release: qa (deploy) + release (sign-off de QA del rc)
+          ENVS="$ENVIRONMENT"; [[ "$STAGE" != "release" ]] || ENVS="qa release"
+          for e in $ENVS; do
+            if OUT=$(gh api "repos/$REPO/environments/$e" 2>&1); then
+              echo "Environment $e: OK"
+            elif grep -q 'Not Found' <<<"$OUT"; then
+              echo "::error::El repo no tiene el GitHub Environment '$e' (crear dev, qa, release y prod con platform-selfservice o en Settings → Environments)"; exit 1
+            else
+              echo "::warning::No se pudo verificar el environment '$e' (permisos del token)"
+            fi
+          done
+
+      # ------------------------------------------------------------------ 5) cambios
+      - name: Cambios (app / CI / docs)
+        id: changes
+        if: contains(fromJSON('["pr","dev"]'), inputs.stage)
+        uses: cvch29/platform-actions/shared/changed-files@main
+        with:
+          github-token: ${{ github.token }}
+          app-pattern: '^(src/|app/|lib/|cmd/|internal/|tests?/|Sources/|Tests/|__tests__/|pom\.xml$|build\.gradle|settings\.gradle|gradle/|package(-lock)?\.json$|go\.(mod|sum)$|requirements.*\.txt$|function_app\.py$|host\.json$|project\.yml$|app\.json$|Dockerfile$|\.dockerignore$|helm/|api/|openapi|\.trivyignore$|CHANGELOG\.md$)'
+
+      # ------------------------------------------------------------------ 6) versión
+      - name: Versión (${{ inputs.stage == 'dev' && 'dev' || 'rc' }})
+        id: version
+        if: contains(fromJSON('["dev","release"]'), inputs.stage)
+        uses: cvch29/platform-actions/shared/version-resolve@main
+        with:
+          mode: ${{ inputs.stage == 'dev' && 'dev' || 'rc' }}
+          expected-version: ${{ steps.ctx.outputs.expected-version }}
+
+      - name: rc a liberar (input o tag de ejecución)
+        id: rc
+        if: inputs.stage == 'prod'
+        env:
+          INPUT_RC: ${{ inputs.rc-tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          RC="$INPUT_RC"
+          [[ -n "$RC" || "$REF_TYPE" != "tag" ]] || RC="$REF"
+          [[ "$RC" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]] || { echo "::error::Indica rc-tag (vX.Y.Z-rc.N) o ejecuta el workflow desde el tag del rc"; exit 1; }
+          echo "tag=$RC" >> "$GITHUB_OUTPUT"
+
+      - name: Release readiness del rc
+        id: readiness
+        if: inputs.stage == 'prod'
+        uses: cvch29/platform-actions/platform-engineering/release-readiness@main
+        with:
+          rc-tag: ${{ steps.rc.outputs.tag }}
+          github-token: ${{ github.token }}
+          require-merged-to: ${{ inputs.require-merged-to }}
+          gates-workflow: ${{ inputs.gates-workflow }}
+
+      # ------------------------------------------------------------------ 7) verificación (pr / nocturno / manual)
+      - name: Secretos (gitleaks)
+        if: inputs.stage == 'pr'
+        uses: cvch29/platform-actions/security/secrets-scan@main
+
+      - name: Linters de workflows
+        if: contains(fromJSON('["pr","dev"]'), inputs.stage) && steps.changes.outputs.workflows == 'true'
+        uses: cvch29/platform-actions/quality/workflow-lint@main
+
+      - name: Resumen
+        env:
+          STAGE: ${{ inputs.stage }}
+          SERVICE: ${{ steps.cfg.outputs.service-name }}
+          ENVIRONMENT: ${{ steps.ctx.outputs.environment }}
+          REQUESTER: ${{ steps.actor.outputs.requester }}
+          VERSION: ${{ steps.version.outputs.tag || steps.readiness.outputs.final-tag || steps.ctx.outputs.label }}
+          RUNNER: ${{ steps.cfg.outputs.runner }}
+          PORT: ${{ steps.cfg.outputs.port-enabled }}
+          REASON: ${{ inputs.reason }}
+        run: |
+          {
+            echo "### Validación · $SERVICE · $STAGE"
+            echo "| Ambiente | Versión | Ejecutor | Runner | Port |"; echo "|---|---|---|---|---|"
+            echo "| ${ENVIRONMENT:-—} | ${VERSION:-—} | $REQUESTER | $RUNNER | $PORT |"
+            [[ -z "$REASON" ]] || { echo; echo "> Motivo: $REASON"; }
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -37,6 +37,11 @@ on:
         type: string
         required: false
         default: ""
+      runner:
+        description: "Runner Linux (output runner de shared-validation)."
+        type: string
+        required: false
+        default: "ubuntu-24.04"
     secrets:
       SONAR_TOKEN:
         description: "Token de SonarQube (obligatorio en mode verify)."
@@ -54,8 +59,8 @@ permissions:
 
 jobs:
   build:
-    name: ${{ inputs.mode == 'package' && 'Paquete' || 'Build · test · Sonar' }} (python)
-    runs-on: ubuntu-24.04
+    name: ${{ inputs.mode == 'package' && 'Build · paquete' || 'Build · test · Sonar' }} (python)
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 20
     permissions:
       contents: read

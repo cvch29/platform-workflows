@@ -14,7 +14,7 @@ flowchart LR
 
 | Momento del pipeline | Workflow | Entidad |
 |---|---|---|
-| Imagen publicada (rc / dev) | `platform-container.yml` | `release` · status `built`, digest, firmada, SBOM |
+| Imagen publicada (rc / dev) | `backend-ms-build.yml` (job build, publish) | `release` · status `built`, digest, firmada, SBOM |
 | Gates de qa terminados | job `gates` de `pipeline-java-release` | `release` · regression, performance, chaos, dast |
 | Release final | `platform-release.yml` | `release` · status `released`, promovida desde rc |
 | Cada despliegue o rollback | `platform-deploy.yml` | `deployment` `<servicio>-<ambiente>` · versión, resultado y `changeType` |

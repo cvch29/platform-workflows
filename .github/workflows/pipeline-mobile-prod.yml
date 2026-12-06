@@ -4,10 +4,11 @@ name: pipeline-mobile-prod
 #   GitFlow : prod.yml manual (workflow_dispatch) desde el tag del rc o indicando rc-tag; exige rc integrado
 #             en main (PR release/* -> main completado) y release.yml en verde para ese commit.
 #   TBD     : lo invoca el orquestador de release en el mismo run tras los gates.
-#   readiness ─ release final (assets del rc) ─ Play: internal -> production (rollout escalonado) · App Store: revisión + phased release ─ back-merge
+#   validation (ejecutor del squad, readiness del rc) ─ release final (assets del rc) ─ Play: internal -> production (rollout escalonado) · App Store: revisión + phased release ─ back-merge
 #
-# Configuración (URLs de Sonar/Nexus/ACR, clústeres, Port) y secretos los resuelve la plataforma
-# (shared-config + `secrets: inherit` desde el repo del servicio). El servicio solo declara qué es.
+# Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
+# configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
+# El servicio solo declara qué es.
 on:
   workflow_call:
     inputs:
@@ -60,66 +61,37 @@ permissions:
   contents: read
 
 jobs:
-  config:
-    name: Configuración
-    uses: cvch29/platform-workflows/.github/workflows/shared-config.yml@main
-    with:
-      service-name: ${{ inputs.service-name }}
-      family: mobile
-    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-config (decisión de plataforma)
-
-  readiness:
-    name: Release readiness
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
+  validation:
+    name: Validación
     permissions:
       contents: read
       actions: read
-    outputs:
-      rc-tag: ${{ steps.rc.outputs.tag }}
-      final-tag: ${{ steps.check.outputs.final-tag }}
-      version: ${{ steps.check.outputs.version }}
-    steps:
-      - name: Resolver rc (input o tag de ejecución)
-        id: rc
-        env:
-          INPUT_RC: ${{ inputs.rc-tag }}
-          REF_TYPE: ${{ github.ref_type }}
-          REF: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          RC="$INPUT_RC"
-          [[ -n "$RC" || "$REF_TYPE" != "tag" ]] || RC="$REF"
-          [[ -n "$RC" ]] || { echo "::error::Indica rc-tag o ejecuta el workflow desde el tag del rc"; exit 1; }
-          echo "tag=$RC" >> "$GITHUB_OUTPUT"
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Validar rc
-        id: check
-        uses: cvch29/platform-actions/platform-engineering/release-readiness@main
-        with:
-          rc-tag: ${{ steps.rc.outputs.tag }}
-          github-token: ${{ github.token }}
-          require-merged-to: ${{ inputs.require-merged-to }}
-          gates-workflow: ${{ inputs.gates-workflow }}
+      pull-requests: read
+    uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
+    with:
+      stage: prod
+      family: mobile
+      stack: ${{ inputs.stack }}
+      service-name: ${{ inputs.service-name }}
+      rc-tag: ${{ inputs.rc-tag }}
+      require-merged-to: ${{ inputs.require-merged-to }}
+      gates-workflow: ${{ inputs.gates-workflow }}
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
   release:
     name: Release final
-    needs: [config, readiness]
+    needs: [validation]
     permissions:
       contents: write
       id-token: write
     uses: cvch29/platform-workflows/.github/workflows/platform-release.yml@main
     with:
       mode: final
-      tag: ${{ needs.readiness.outputs.final-tag }}
-      source-rc-tag: ${{ needs.readiness.outputs.rc-tag }}
-      service-name: ${{ needs.config.outputs.service-name }}
+      tag: ${{ needs.validation.outputs.final-tag }}
+      source-rc-tag: ${{ needs.validation.outputs.rc-tag }}
+      service-name: ${{ needs.validation.outputs.service-name }}
       artifact-kind: assets
-      port-enabled: ${{ needs.config.outputs.port-enabled == 'true' }}
+      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
@@ -127,8 +99,8 @@ jobs:
 
   build-info:
     name: Build numbers del rc
-    needs: readiness
-    runs-on: ubuntu-24.04
+    needs: validation
+    runs-on: ${{ needs.validation.outputs.runner }}
     timeout-minutes: 3
     permissions:
       contents: read
@@ -140,7 +112,7 @@ jobs:
         id: bi
         env:
           GH_TOKEN: ${{ github.token }}
-          RC: ${{ needs.readiness.outputs.rc-tag }}
+          RC: ${{ needs.validation.outputs.rc-tag }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -151,7 +123,7 @@ jobs:
 
   prod-android:
     name: Distribución prod android
-    needs: [config, readiness, release, build-info]
+    needs: [validation, release, build-info]
     if: contains(fromJSON('["android","react-native"]'), inputs.stack)
     permissions:
       contents: read
@@ -161,12 +133,12 @@ jobs:
     with:
       stage: prod
       platform: android
-      service-name: ${{ needs.config.outputs.service-name }}
+      service-name: ${{ needs.validation.outputs.service-name }}
       bundle-id: ${{ inputs.android-package }}
-      version-name: ${{ needs.readiness.outputs.version }}
+      version-name: ${{ needs.validation.outputs.version }}
       build-number: ${{ needs.build-info.outputs.android }}
       play-rollout: ${{ inputs.play-rollout }}
-      port-enabled: ${{ needs.config.outputs.port-enabled == 'true' }}
+      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
       PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
       APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
@@ -177,7 +149,7 @@ jobs:
 
   prod-ios:
     name: Distribución prod ios
-    needs: [config, readiness, release, build-info]
+    needs: [validation, release, build-info]
     if: contains(fromJSON('["ios","react-native"]'), inputs.stack)
     permissions:
       contents: read
@@ -187,11 +159,11 @@ jobs:
     with:
       stage: prod
       platform: ios
-      service-name: ${{ needs.config.outputs.service-name }}
+      service-name: ${{ needs.validation.outputs.service-name }}
       bundle-id: ${{ inputs.ios-bundle-id }}
-      version-name: ${{ needs.readiness.outputs.version }}
+      version-name: ${{ needs.validation.outputs.version }}
       build-number: ${{ needs.build-info.outputs.ios }}
-      port-enabled: ${{ needs.config.outputs.port-enabled == 'true' }}
+      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
       PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
       APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
@@ -202,9 +174,9 @@ jobs:
 
   backmerge:
     name: Back-merge
-    needs: [config, readiness, prod-android, prod-ios]
+    needs: [validation, prod-android, prod-ios]
     if: always() && inputs.backmerge-to != '' && !contains(needs.*.result, 'failure')
-    runs-on: ubuntu-24.04
+    runs-on: ${{ needs.validation.outputs.runner }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -213,7 +185,7 @@ jobs:
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: ${{ needs.config.outputs.platform-app-id }}
+          app-id: ${{ needs.validation.outputs.platform-app-id }}
           private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
@@ -223,5 +195,5 @@ jobs:
         uses: cvch29/platform-actions/shared/gitflow-backmerge@main
         with:
           github-token: ${{ steps.token.outputs.token }}
-          release-tag: ${{ needs.readiness.outputs.final-tag }}
+          release-tag: ${{ needs.validation.outputs.final-tag }}
           target-branch: ${{ inputs.backmerge-to }}

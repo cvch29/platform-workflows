@@ -5,8 +5,9 @@ name: pipeline-mobile-rollback
 #   (Play: halt del rollout escalonado · App Store: pausa del phased release) y se corrige con un hotfix (nuevo build).
 #   Mitigación inmediata recomendada: feature flags / remote config para apagar la funcionalidad afectada.
 #
-# Configuración (URLs de Sonar/Nexus/ACR, clústeres, Port) y secretos los resuelve la plataforma
-# (shared-config + `secrets: inherit` desde el repo del servicio). El servicio solo declara qué es.
+# Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
+# configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
+# El servicio solo declara qué es.
 on:
   workflow_call:
     inputs:
@@ -42,18 +43,25 @@ permissions:
   contents: read
 
 jobs:
-  config:
-    name: Configuración
-    uses: cvch29/platform-workflows/.github/workflows/shared-config.yml@main
+  validation:
+    name: Validación
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
     with:
-      service-name: ${{ inputs.service-name }}
+      stage: rollback
       family: mobile
-    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-config (decisión de plataforma)
+      service-name: ${{ inputs.service-name }}
+      environment: prod
+      reason: ${{ inputs.reason }}
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
   resolve:
     name: Resolver build en producción
-    needs: config
-    runs-on: ubuntu-24.04
+    needs: validation
+    runs-on: ${{ needs.validation.outputs.runner }}
     timeout-minutes: 3
     permissions:
       contents: read
@@ -66,20 +74,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
           PLATFORM: ${{ inputs.platform }}
-          REASON: ${{ inputs.reason }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version debe ser X.Y.Z"; exit 1; }
           [[ "$PLATFORM" =~ ^(android|ios)$ ]] || { echo "::error::platform inválida"; exit 1; }
-          (( ${#REASON} >= 10 )) || { echo "::error::reason obligatorio (mín. 10 caracteres)"; exit 1; }
           gh release download "v$VERSION" --repo "$REPO" --pattern "build-info-$PLATFORM.json" --dir bi
           echo "build=$(jq -r .buildNumber "bi/build-info-$PLATFORM.json")" >> "$GITHUB_OUTPUT"
-          { echo "### Halt $PLATFORM v$VERSION"; echo "> $REASON"; } >> "$GITHUB_STEP_SUMMARY"
+          echo "### Halt $PLATFORM v$VERSION" >> "$GITHUB_STEP_SUMMARY"
 
   halt:
     name: Detener rollout ${{ inputs.platform }}
-    needs: [config, resolve]
+    needs: [validation, resolve]
     permissions:
       contents: read
       id-token: write
@@ -88,11 +94,11 @@ jobs:
     with:
       stage: halt
       platform: ${{ inputs.platform }}
-      service-name: ${{ needs.config.outputs.service-name }}
+      service-name: ${{ needs.validation.outputs.service-name }}
       bundle-id: ${{ inputs.platform == 'android' && inputs.android-package || inputs.ios-bundle-id }}
       version-name: ${{ inputs.version }}
       build-number: ${{ needs.resolve.outputs.build-number }}
-      port-enabled: ${{ needs.config.outputs.port-enabled == 'true' }}
+      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
       PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
       APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}

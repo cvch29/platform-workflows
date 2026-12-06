@@ -1,7 +1,8 @@
-name: quality-governance
+name: quality-pr-lint
 
-# [quality] Gobierno del PR y de los commits: estructura del título (tipo(scope): asunto [TICKET]),
-# flujo de ramas según la estrategia, plantilla, tamaño, CHANGELOG, commitlint y firmas.
+# [quality] Job ÚNICO de gobierno del PR (solo pull_request): título tipo(scope): asunto [TICKET],
+# rama origen → destino según la estrategia (TBD / GitFlow), plantilla, tamaño, CHANGELOG,
+# commitlint y commits firmados.
 on:
   workflow_call:
     inputs:
@@ -9,6 +10,11 @@ on:
         description: "Estrategia de ramas (tbd | gitflow)."
         type: string
         required: true
+      runner:
+        description: "Runner Linux (output runner de shared-validation)."
+        type: string
+        required: false
+        default: "ubuntu-24.04"
       ticket-pattern:
         description: "Regex del ticket exigido en título o rama (vacío = no exigir)."
         type: string
@@ -35,18 +41,21 @@ permissions:
 
 jobs:
   pr-lint:
-    name: PR lint (título, ramas, plantilla)
-    runs-on: ubuntu-24.04
+    name: PR lint (título, ramas, commits)
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     permissions:
       contents: read
-      pull-requests: write
+      pull-requests: write # comentario de gobierno en el PR
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - name: Governance del PR
+
+      - name: Título, rama origen/destino, plantilla, tamaño y CHANGELOG
         uses: cvch29/platform-actions/quality/pr-governance@main
         with:
           github-token: ${{ github.token }}
@@ -55,20 +64,7 @@ jobs:
           max-changed-lines: ${{ inputs.max-changed-lines }}
           require-changelog: ${{ inputs.require-changelog }}
 
-  commit-lint:
-    name: Commit lint
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      pull-requests: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Commits
+      - name: Commits (convencionales y firmados)
         uses: cvch29/platform-actions/quality/commit-lint@main
         with:
           github-token: ${{ github.token }}
