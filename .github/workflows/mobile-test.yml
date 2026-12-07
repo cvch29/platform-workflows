@@ -46,76 +46,17 @@ jobs:
       contents: read
       pull-requests: read
     steps:
-      - name: Validar stack
-        env:
-          STACK: ${{ inputs.stack }}
-        run: '[[ "$STACK" =~ ^(android|ios|react-native)$ ]] || { echo "::error::stack debe ser android|ios|react-native"; exit 1; }'
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-
-      # ---------------- Android
-      - name: Android · setup
-        id: android
-        if: inputs.stack == 'android'
-        uses: cvch29/platform-actions/domains/mobile/android/setup@main
-      - name: Android · lint + unit tests + JaCoCo
-        if: inputs.stack == 'android'
-        uses: cvch29/platform-actions/domains/mobile/android/build-test@main
+      # Un solo paso con los pasos del stack dentro (composite): el job no lista los de otros stacks como skipped
+      - name: ${{ inputs.stack }} · pruebas + cobertura + Sonar
+        uses: cvch29/platform-actions/domains/mobile/test@main
         with:
-          gradle: ${{ steps.android.outputs.gradle }}
-      - name: Android · Sonar
-        if: inputs.stack == 'android'
-        uses: cvch29/platform-actions/quality/sonar-scan@main
-        with:
+          stack: ${{ inputs.stack }}
+          ios-scheme: ${{ inputs.ios-scheme }}
           sonar-host-url: ${{ inputs.sonar-host-url }}
           sonar-token: ${{ secrets.SONAR_TOKEN }}
-          project-key: ${{ inputs.sonar-project-key }}
-          extra-properties: |
-            sonar.sources=app/src/main
-            sonar.tests=app/src/test
-            sonar.java.binaries=app/build/intermediates/**/classes,app/build/tmp/kotlin-classes/debug
-            sonar.coverage.jacoco.xmlReportPaths=app/build/reports/coverage/test/debug/report.xml
-            sonar.androidLint.reportPaths=app/build/reports/lint-results-debug.xml
-
-      # ---------------- iOS
-      - name: iOS · setup
-        if: inputs.stack == 'ios'
-        uses: cvch29/platform-actions/domains/mobile/ios/setup@main
-      - name: iOS · xcodebuild test + cobertura
-        if: inputs.stack == 'ios'
-        uses: cvch29/platform-actions/domains/mobile/ios/build-test@main
-        with:
-          scheme: ${{ inputs.ios-scheme }}
-      - name: iOS · Sonar
-        if: inputs.stack == 'ios'
-        uses: cvch29/platform-actions/quality/sonar-scan@main
-        with:
-          sonar-host-url: ${{ inputs.sonar-host-url }}
-          sonar-token: ${{ secrets.SONAR_TOKEN }}
-          project-key: ${{ inputs.sonar-project-key }}
-          extra-properties: |
-            sonar.sources=Sources
-            sonar.tests=Tests
-            sonar.coverageReportPaths=build/sonar-coverage.xml
-
-      # ---------------- React Native
-      - name: React Native · setup
-        if: inputs.stack == 'react-native'
-        uses: cvch29/platform-actions/domains/mobile/react-native/setup@main
-      - name: React Native · typecheck + lint + jest
-        if: inputs.stack == 'react-native'
-        uses: cvch29/platform-actions/domains/mobile/react-native/build-test@main
-      - name: React Native · Sonar
-        if: inputs.stack == 'react-native'
-        uses: cvch29/platform-actions/quality/sonar-scan@main
-        with:
-          sonar-host-url: ${{ inputs.sonar-host-url }}
-          sonar-token: ${{ secrets.SONAR_TOKEN }}
-          project-key: ${{ inputs.sonar-project-key }}
-          extra-properties: |
-            sonar.sources=src
-            sonar.tests=__tests__
-            sonar.javascript.lcov.reportPaths=coverage/lcov.info
+          sonar-project-key: ${{ inputs.sonar-project-key }}

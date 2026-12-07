@@ -18,7 +18,7 @@ GitHub no admite subcarpetas en `.github/workflows`; el dominio va como prefijo 
 
 | Etapa | backend-ms (Java / Node / Go → AKS) | backend-fun (Python → Functions) | mobile (Android / iOS / RN) |
 |---|---|---|---|
-| PR | `pipeline-pr.yml` (único, `family` + `stack`) | `pipeline-pr.yml` | `pipeline-pr.yml` |
+| PR | `pipeline-ms-pr.yml` | `pipeline-fn-pr.yml` | `pipeline-mobile-pr.yml` |
 | dev | `pipeline-ms-dev.yml` | `pipeline-fn-dev.yml` | `pipeline-mobile-dev.yml` |
 | release / qa | `pipeline-ms-release.yml` | `pipeline-fn-release.yml` | `pipeline-mobile-release.yml` |
 | prod | `pipeline-ms-prod.yml` | `pipeline-fn-prod.yml` | `pipeline-mobile-prod.yml` |
@@ -65,7 +65,7 @@ El job `gate` (`PR / PR gate`) es el único check requerido: exige `validation` 
 
 ### Dónde se verifica el código
 
-Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks corren **solo en `pipeline-pr`**: en cada PR, cada noche sobre la rama por defecto (`schedule` en el `pr.yml` del servicio, escalonado por repo) y a demanda (`workflow_dispatch`, cualquier rama). Los pipelines `dev` y `release` de las tres familias ya no las repiten: solo empaquetan lo verificado — backend-ms con `backend-ms-build.yml` `mode: package` (un solo job: runtime → Helm por ambiente + Kyverno + Hadolint → imagen con Trivy, firma y SBOM), backend-fun con `backend-fun-build.yml` `mode: package` (solo el zip) y mobile directo con `mobile-package.yml` (binarios firmados).
+Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks corren **solo en `pipeline-<familia>-pr`** (uno por familia, para que cada servicio vea solo los jobs de su tecnología): en cada PR, cada noche sobre la rama por defecto (`schedule` en el `pr.yml` del servicio, escalonado por repo) y a demanda (`workflow_dispatch`, cualquier rama). Los pipelines `dev` y `release` de las tres familias ya no las repiten: solo empaquetan lo verificado — backend-ms con `backend-ms-build.yml` `mode: package` (un solo job: runtime → Helm por ambiente + Kyverno + Hadolint → imagen con Trivy, firma y SBOM), backend-fun con `backend-fun-build.yml` `mode: package` (solo el zip) y mobile directo con `mobile-package.yml` (binarios firmados).
 
 Esto se sostiene con dos condiciones:
 

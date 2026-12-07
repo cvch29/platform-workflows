@@ -4,7 +4,7 @@ name: pipeline-ms-dev
 #   TBD: push a main · GitFlow: push a develop.
 #   validation (ejecutor, vX.Y.Z-dev.N, environment dev) ─ build (runtime ─ IaC values-dev ─ imagen + Trivy + SBOM + firma)
 #   ─ deploy dev (+smoke) ─ APIM dev ─ regresión dev
-#   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks corren en pipeline-pr (PR al día con la rama base + nocturno),
+#   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks corren en pipeline-<familia>-pr (PR al día con la rama base + nocturno),
 #   no aquí: este pipeline solo empaqueta lo ya verificado.
 #
 # Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,

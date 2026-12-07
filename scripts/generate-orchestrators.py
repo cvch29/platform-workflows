@@ -349,26 +349,16 @@ MS_IN = (inp('stack', 'Stack del microservicio (java | nodejs | golang).') + COM
          + inp('openapi-path', 'Contrato OpenAPI a publicar en APIM (vacío = no se publica).', req=False, default='')
          + inp('api-path', 'Sufijo público en APIM (ej. orders).', req=False, default=''))
 
-# ============================================================ PR (todos los stacks)
-pr_inputs = (inp('stack', 'java | nodejs | golang | python | android | ios | react-native.')
-             + inp('branching-strategy', 'Estrategia de ramas (tbd | gitflow).')
-             + inp('service-name', 'Nombre del servicio (vacío = nombre del repositorio).', req=False, default='')
-             + inp('openapi-path', 'Contrato OpenAPI (vacío = sin gobierno de API).', req=False, default='')
-             + inp('ios-scheme', 'Scheme de Xcode con pruebas (ios).', req=False, default='App')
-             + inp('ticket-pattern', 'Regex del ticket exigido en título o rama (vacío = no exigir).', req=False, default='[A-Z][A-Z0-9]+-[0-9]+')
-             + inp('max-changed-lines', 'Máximo de líneas cambiadas por PR.', 'number', False, '800')
-             + inp('require-signed-commits', 'Exigir commits firmados.', 'boolean', False, 'true'))
-pr = header('pipeline-pr', """# ORQUESTADOR · Verificación de código para TODOS los stacks (backend-ms, backend-fun, mobile).
-# ÚNICO lugar donde corren pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks (dev/release solo empaquetan).
-#   pull_request ....... sobre el PR · schedule: nocturno sobre la rama por defecto (baseline Sonar/CodeQL,
-#                        CVEs nuevos, historial completo de secretos) · workflow_dispatch: manual, cualquier rama
-#   validation ......... ejecutor, etiqueta pr-N | nightly-N | manual-N, cambios, gitleaks, linters de .github/
-#   pr-lint ............ solo pull_request: título, rama origen -> destino, plantilla, tamaño, commits
-#   build .............. backend-ms: build + test + Sonar + IaC (values dev/qa/prod) + imagen local con Trivy
-#                        backend-fun: lint + test + pip-audit + Sonar · mobile: test + Sonar
-#   security-code ...... CodeQL + SCA (+ mobsfscan) · api-contract: OpenAPI (si aplica)
-#   solo docs .......... validation + pr-lint
-# "PR gate" consolida el resultado: único check requerido en branch protection.""", pr_inputs) + validation_job('pr', 'pr') + f"""
+# ============================================================ PR (uno por familia)
+# Un orquestador por familia (como dev/release/prod/rollback): cada servicio ve solo los jobs de su tecnología,
+# sin jobs "skipped" de otras familias. El check requerido sigue siendo "PR / PR gate".
+PR_COMMON_IN = (inp('branching-strategy', 'Estrategia de ramas (tbd | gitflow).')
+                + inp('service-name', 'Nombre del servicio (vacío = nombre del repositorio).', req=False, default='')
+                + inp('ticket-pattern', 'Regex del ticket exigido en título o rama (vacío = no exigir).', req=False, default='[A-Z][A-Z0-9]+-[0-9]+')
+                + inp('max-changed-lines', 'Máximo de líneas cambiadas por PR.', 'number', False, '800')
+                + inp('require-signed-commits', 'Exigir commits firmados.', 'boolean', False, 'true'))
+OPENAPI_IN = inp('openapi-path', 'Contrato OpenAPI (vacío = sin gobierno de API).', req=False, default='')
+PR_LINT_JOB = f"""
   pr-lint:
     name: PR lint
     needs: validation
@@ -383,40 +373,8 @@ pr = header('pipeline-pr', """# ORQUESTADOR · Verificación de código para TOD
       ticket-pattern: {E('inputs.ticket-pattern')}
       max-changed-lines: {E('inputs.max-changed-lines')}
       require-signed-commits: {E('inputs.require-signed-commits')}
-{ms_build_job(C('label'), cond=f"{APP_CHANGED} && contains(fromJSON('{MS}'), inputs.stack)")}
-  fn-build:
-    name: Build · test · Sonar (python)
-    needs: validation
-    if: {APP_CHANGED} && inputs.stack == 'python'
-    permissions:
-      contents: read
-      pull-requests: read
-    uses: {wf('backend-fun-build')}
-    with:
-      mode: verify
-      runner: {C('runner')}
-      sonar-host-url: {C('sonar-host-url')}
-      sonar-project-key: {C('sonar-project-key')}
-      pip-index-url: {C('nexus-pypi-url')}
-{secrets_block(SONAR)}
-  mobile-build:
-    name: Build · test · Sonar (mobile)
-    needs: validation
-    if: {APP_CHANGED} && contains(fromJSON('{MOBILE}'), inputs.stack)
-    permissions:
-      contents: read
-      pull-requests: read
-    uses: {wf('mobile-test')}
-    with:
-      stack: {E('inputs.stack')}
-      ios-scheme: {E('inputs.ios-scheme')}
-      macos-runner: {C('macos-runner')}
-      sonar-host-url: {C('sonar-host-url')}
-      sonar-project-key: {C('sonar-project-key')}
-{secrets_block(SONAR)}{security_code_job('validation').replace('''    needs: validation
-''', f'''    needs: validation
-    if: {APP_CHANGED}
-''')}
+"""
+API_CONTRACT_JOB = f"""
   api-contract:
     name: Contrato OpenAPI
     needs: validation
@@ -426,11 +384,21 @@ pr = header('pipeline-pr', """# ORQUESTADOR · Verificación de código para TOD
     uses: {wf('backend-api-contract')}
     with:
       spec-path: {E('inputs.openapi-path')}
+"""
 
+
+def pr_security_job(ios_scheme=False):
+    extra = f"\n      ios-scheme: {E('inputs.ios-scheme')}" if ios_scheme else ''
+    job = security_code_job('validation').replace("    needs: validation\n", f"    needs: validation\n    if: {APP_CHANGED}\n")
+    return job.rstrip('\n') + extra + '\n'
+
+
+def pr_gate_job(needs):
+    return f"""
   gate:
     name: PR gate
     if: always()
-    needs: [validation, pr-lint, build, fn-build, mobile-build, security-code, api-contract]
+    needs: [{', '.join(needs)}]
     runs-on: {E("needs.validation.outputs.runner || 'ubuntu-24.04'")}
     timeout-minutes: 2
     steps:
@@ -445,14 +413,101 @@ pr = header('pipeline-pr', """# ORQUESTADOR · Verificación de código para TOD
           echo "$NEEDS" | jq -e '[.[].result] | all(. == "success" or . == "skipped")' >/dev/null \\
             || {{ echo "::error::Uno o más checks del PR fallaron o fueron cancelados"; exit 1; }}
 """
-open(f'{OUT}/pipeline-pr.yml', 'w').write(pr)
+
+
+PR_HEAD = (
+    "#   pull_request ....... sobre el PR · schedule: nocturno sobre la rama por defecto (baseline Sonar/CodeQL,\n"
+    "#                        CVEs nuevos, historial completo de secretos) · workflow_dispatch: manual, cualquier rama\n"
+    "#   validation ......... ejecutor, etiqueta pr-N | nightly-N | manual-N, cambios, gitleaks, linters de .github/\n"
+    "#   pr-lint ............ solo pull_request: título, rama origen -> destino, plantilla, tamaño, commits\n")
+PR_TAIL = (
+    "#   solo docs .......... validation + pr-lint\n"
+    "# ÚNICO lugar donde corren pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks (dev/release solo empaquetan).\n"
+    "# \"PR gate\" consolida el resultado: único check requerido en branch protection.")
+
+# ---- backend-ms
+ms_pr = header('pipeline-ms-pr',
+               "# ORQUESTADOR · Verificación de código de backend-ms (java | nodejs | golang).\n" + PR_HEAD
+               + "#   build .............. build + pruebas + Sonar + IaC (values dev/qa/prod + Kyverno) + imagen local con Trivy\n"
+               + "#   security-code ...... CodeQL + SCA · api-contract: OpenAPI (si aplica)\n" + PR_TAIL,
+               inp('stack', 'Stack del microservicio (java | nodejs | golang).') + PR_COMMON_IN + OPENAPI_IN) \
+    + validation_job('pr', 'ms') + PR_LINT_JOB \
+    + ms_build_job(C('label'), cond=APP_CHANGED) \
+    + pr_security_job() + API_CONTRACT_JOB \
+    + pr_gate_job(['validation', 'pr-lint', 'build', 'security-code', 'api-contract'])
+open(f'{OUT}/pipeline-ms-pr.yml', 'w').write(ms_pr)
+
+# ---- backend-fun
+FN_PR_BUILD = f"""
+  build:
+    name: Build · test · Sonar (python)
+    needs: validation
+    if: {APP_CHANGED}
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: {wf('backend-fun-build')}
+    with:
+      mode: verify
+      runner: {C('runner')}
+      sonar-host-url: {C('sonar-host-url')}
+      sonar-project-key: {C('sonar-project-key')}
+      pip-index-url: {C('nexus-pypi-url')}
+{secrets_block(SONAR)}"""
+fn_pr = header('pipeline-fn-pr',
+               "# ORQUESTADOR · Verificación de código de backend-fun (python).\n" + PR_HEAD
+               + "#   build .............. lint + pruebas + pip-audit + Sonar\n"
+               + "#   security-code ...... CodeQL + SCA · api-contract: OpenAPI (si aplica)\n" + PR_TAIL,
+               inp('stack', 'Stack de la Function (python).') + PR_COMMON_IN + OPENAPI_IN) \
+    + validation_job('pr', 'fn') + PR_LINT_JOB + FN_PR_BUILD \
+    + pr_security_job() + API_CONTRACT_JOB \
+    + pr_gate_job(['validation', 'pr-lint', 'build', 'security-code', 'api-contract'])
+open(f'{OUT}/pipeline-fn-pr.yml', 'w').write(fn_pr)
+
+# ---- mobile
+MOBILE_PR_BUILD = f"""
+  build:
+    name: Build · test · Sonar
+    needs: validation
+    if: {APP_CHANGED}
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: {wf('mobile-test')}
+    with:
+      stack: {E('inputs.stack')}
+      ios-scheme: {E('inputs.ios-scheme')}
+      macos-runner: {C('macos-runner')}
+      sonar-host-url: {C('sonar-host-url')}
+      sonar-project-key: {C('sonar-project-key')}
+{secrets_block(SONAR)}"""
+MOBILE_SAST_JOB = f"""
+  security-mobile:
+    name: SAST móvil
+    needs: validation
+    if: {APP_CHANGED}
+    permissions:
+      contents: read
+      security-events: write
+    uses: {wf('security-mobile')}
+"""
+mobile_pr = header('pipeline-mobile-pr',
+                   "# ORQUESTADOR · Verificación de código de mobile (android | ios | react-native).\n" + PR_HEAD
+                   + "#   build .............. pruebas + cobertura + Sonar\n"
+                   + "#   security-code ...... CodeQL + SCA · security-mobile: mobsfscan (OWASP MASVS)\n" + PR_TAIL,
+                   inp('stack', 'Stack móvil (android | ios | react-native).') + PR_COMMON_IN
+                   + inp('ios-scheme', 'Scheme de Xcode con pruebas (ios).', req=False, default='App')) \
+    + validation_job('pr', 'mobile') + PR_LINT_JOB + MOBILE_PR_BUILD \
+    + pr_security_job(ios_scheme=True) + MOBILE_SAST_JOB \
+    + pr_gate_job(['validation', 'pr-lint', 'build', 'security-code', 'security-mobile'])
+open(f'{OUT}/pipeline-mobile-pr.yml', 'w').write(mobile_pr)
 
 # ============================================================ MS DEV
 ms_dev = header('pipeline-ms-dev', """# ORQUESTADOR · backend-ms (Java | Node.js | Go en AKS) · integración + DESARROLLO.
 #   TBD: push a main · GitFlow: push a develop.
 #   validation (ejecutor, vX.Y.Z-dev.N, environment dev) ─ build (runtime ─ IaC values-dev ─ imagen + Trivy + SBOM + firma)
 #   ─ deploy dev (+smoke) ─ APIM dev ─ regresión dev
-#   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks corren en pipeline-pr (PR al día con la rama base + nocturno),
+#   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks corren en pipeline-<familia>-pr (PR al día con la rama base + nocturno),
 #   no aquí: este pipeline solo empaqueta lo ya verificado.""",
                 MS_IN) + validation_job('dev', 'ms') \
     + ms_build_job(E('needs.validation.outputs.tag'), mode='package', environments='dev', cond=APP_CHANGED) \
@@ -475,7 +530,7 @@ ms_rel = header('pipeline-ms-release', """# ORQUESTADOR · backend-ms · rama de
 #   ─ tag rc ─ deploy qa (+smoke) ─ APIM qa
 #     ─ regresión ─ k6 ─ chaos (Litmus) ─┐
 #     ─ DAST ────────────────────────────┴─ gates (Port) ─ [TBD] pipeline-ms-prod
-#   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks: en pipeline-pr (los fixes llegan a release/* por PR).""", ms_rel_in) \
+#   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks: en pipeline-<familia>-pr (los fixes llegan a release/* por PR).""", ms_rel_in) \
     + validation_job('release', 'ms') \
     + ms_build_job(E('needs.validation.outputs.tag'), mode='package', environments='qa prod') \
     + tag_rc_job('[validation, build]') \
@@ -714,7 +769,7 @@ FN_IN = (inp('stack', 'Stack de la función (python).', req=False, default='pyth
 
 
 def fn_build_job(version_expr, cond=None):
-    """Solo paquete: pruebas, Sonar y pip-audit ya corrieron en pipeline-pr."""
+    """Solo paquete: pruebas, Sonar y pip-audit ya corrieron en pipeline-fn-pr."""
     c = f'\n    if: {cond}' if cond else ''
     return f"""
   build:
@@ -735,7 +790,7 @@ def fn_build_job(version_expr, cond=None):
 
 fn_dev = header('pipeline-fn-dev', """# ORQUESTADOR · backend-fun (Azure Functions · Python) · integración + DESARROLLO.
 #   validation (ejecutor, vX.Y.Z-dev.N, environment dev) ─ build (zip Run-From-Package) ─ deploy func-<servicio>-dev (+smoke) ─ APIM dev ─ regresión dev
-#   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks: en pipeline-pr (PR al día con la rama base + nocturno), no aquí.""", FN_IN) \
+#   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks: en pipeline-<familia>-pr (PR al día con la rama base + nocturno), no aquí.""", FN_IN) \
     + validation_job('dev', 'fn') \
     + fn_build_job(E('needs.validation.outputs.tag'), cond=APP_CHANGED) \
     + fn_deploy_job('deploy-dev', 'dev', '[validation, build]', E('needs.validation.outputs.tag'), 'artifact', 'AZURE_CLIENT_ID_DEV') \
@@ -748,7 +803,7 @@ fn_rel = header('pipeline-fn-release', """# ORQUESTADOR · backend-fun · rama d
 #   validation (ejecutor, vX.Y.Z-rc.N, environments qa/release) ─ build (zip) ─ tag rc (pre-release con el zip) ─ deploy qa (+smoke) ─ APIM qa
 #   ─ regresión ─ k6 (k6-operator en AKS qa contra la Function) ─ DAST ─ gates ─ [TBD] pipeline-fn-prod
 #   (Chaos Litmus no aplica a PaaS; resiliencia de Functions: Azure Chaos Studio, fuera de este pipeline)
-#   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks: en pipeline-pr (PR al día con la rama base + nocturno), no aquí.""", fn_rel_in) \
+#   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks: en pipeline-<familia>-pr (PR al día con la rama base + nocturno), no aquí.""", fn_rel_in) \
     + validation_job('release', 'fn') \
     + fn_build_job(E('needs.validation.outputs.tag')) \
     + tag_rc_job('[validation, build]', 'function-package', 'assets') \
@@ -885,7 +940,7 @@ def mobile_distribute_job(platform, stage, needs, build_expr="needs.validation.o
 
 mob_dev = header('pipeline-mobile-dev', """# ORQUESTADOR · mobile (Android nativo | iOS nativo | React Native) · integración + DESARROLLO.
 #   validation (ejecutor, X.Y.Z + build number, environment dev) ─ build firmado por plataforma ─ Firebase App Distribution (dev-team)
-#   Pruebas, cobertura, SonarQube, CodeQL/SCA, mobsfscan y gitleaks: en pipeline-pr (PR al día con la rama base + nocturno), no aquí.""", MOB_IN) \
+#   Pruebas, cobertura, SonarQube, CodeQL/SCA, mobsfscan y gitleaks: en pipeline-<familia>-pr (PR al día con la rama base + nocturno), no aquí.""", MOB_IN) \
     + validation_job('dev', 'mobile') \
     + mobile_build_job('android', APP_CHANGED) + mobile_build_job('ios', APP_CHANGED) \
     + mobile_distribute_job('android', 'dev', '[validation, build-android]') \
@@ -922,7 +977,7 @@ mob_gate_results = ['qa-android', 'qa-ios', 'e2e-android', 'e2e-ios']
 mob_rel = header('pipeline-mobile-release', """# ORQUESTADOR · mobile · rama de estabilización -> QA (y stores en TBD).
 #   validation (ejecutor, rc + build number, environments qa/release) ─ builds firmados (AAB/APK · IPA app-store/ad hoc) ─ tag rc (pre-release con binarios)
 #   ─ Play internal + TestFlight + Firebase qa-team ─ E2E Kobiton en dispositivos reales ─ gates ─ [TBD] pipeline-mobile-prod
-#   Pruebas, cobertura, SonarQube, CodeQL/SCA, mobsfscan y gitleaks: en pipeline-pr (los fixes llegan a release/* por PR).""", mob_rel_in) \
+#   Pruebas, cobertura, SonarQube, CodeQL/SCA, mobsfscan y gitleaks: en pipeline-<familia>-pr (los fixes llegan a release/* por PR).""", mob_rel_in) \
     + validation_job('release', 'mobile') \
     + mobile_build_job('android') + mobile_build_job('ios') + f"""
   tag-rc:

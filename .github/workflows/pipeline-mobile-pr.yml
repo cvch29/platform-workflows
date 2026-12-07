@@ -1,0 +1,145 @@
+name: pipeline-mobile-pr
+
+# ORQUESTADOR · Verificación de código de mobile (android | ios | react-native).
+#   pull_request ....... sobre el PR · schedule: nocturno sobre la rama por defecto (baseline Sonar/CodeQL,
+#                        CVEs nuevos, historial completo de secretos) · workflow_dispatch: manual, cualquier rama
+#   validation ......... ejecutor, etiqueta pr-N | nightly-N | manual-N, cambios, gitleaks, linters de .github/
+#   pr-lint ............ solo pull_request: título, rama origen -> destino, plantilla, tamaño, commits
+#   build .............. pruebas + cobertura + Sonar
+#   security-code ...... CodeQL + SCA · security-mobile: mobsfscan (OWASP MASVS)
+#   solo docs .......... validation + pr-lint
+# ÚNICO lugar donde corren pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks (dev/release solo empaquetan).
+# "PR gate" consolida el resultado: único check requerido en branch protection.
+#
+# Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
+# configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
+# El servicio solo declara qué es.
+on:
+  workflow_call:
+    inputs:
+      stack:
+        description: "Stack móvil (android | ios | react-native)."
+        type: string
+        required: true
+      branching-strategy:
+        description: "Estrategia de ramas (tbd | gitflow)."
+        type: string
+        required: true
+      service-name:
+        description: "Nombre del servicio (vacío = nombre del repositorio)."
+        type: string
+        required: false
+        default: ""
+      ticket-pattern:
+        description: "Regex del ticket exigido en título o rama (vacío = no exigir)."
+        type: string
+        required: false
+        default: "[A-Z][A-Z0-9]+-[0-9]+"
+      max-changed-lines:
+        description: "Máximo de líneas cambiadas por PR."
+        type: number
+        required: false
+        default: 800
+      require-signed-commits:
+        description: "Exigir commits firmados."
+        type: boolean
+        required: false
+        default: true
+      ios-scheme:
+        description: "Scheme de Xcode con pruebas (ios)."
+        type: string
+        required: false
+        default: "App"
+
+permissions:
+  contents: read
+
+jobs:
+  validation:
+    name: Validación
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
+    with:
+      stage: pr
+      family: mobile
+      stack: ${{ inputs.stack }}
+      branching-strategy: ${{ inputs.branching-strategy }}
+      service-name: ${{ inputs.service-name }}
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
+
+  pr-lint:
+    name: PR lint
+    needs: validation
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: cvch29/platform-workflows/.github/workflows/quality-pr-lint.yml@main
+    with:
+      branching-strategy: ${{ inputs.branching-strategy }}
+      runner: ${{ needs.validation.outputs.runner }}
+      ticket-pattern: ${{ inputs.ticket-pattern }}
+      max-changed-lines: ${{ inputs.max-changed-lines }}
+      require-signed-commits: ${{ inputs.require-signed-commits }}
+
+  build:
+    name: Build · test · Sonar
+    needs: validation
+    if: needs.validation.outputs.app == 'true'
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: cvch29/platform-workflows/.github/workflows/mobile-test.yml@main
+    with:
+      stack: ${{ inputs.stack }}
+      ios-scheme: ${{ inputs.ios-scheme }}
+      macos-runner: ${{ needs.validation.outputs.macos-runner }}
+      sonar-host-url: ${{ needs.validation.outputs.sonar-host-url }}
+      sonar-project-key: ${{ needs.validation.outputs.sonar-project-key }}
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+  security-code:
+    name: Seguridad código
+    needs: validation
+    if: needs.validation.outputs.app == 'true'
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+      pull-requests: write
+    uses: cvch29/platform-workflows/.github/workflows/security-code.yml@main
+    with:
+      stack: ${{ inputs.stack }}
+      macos-runner: ${{ needs.validation.outputs.macos-runner }}
+      ios-scheme: ${{ inputs.ios-scheme }}
+
+  security-mobile:
+    name: SAST móvil
+    needs: validation
+    if: needs.validation.outputs.app == 'true'
+    permissions:
+      contents: read
+      security-events: write
+    uses: cvch29/platform-workflows/.github/workflows/security-mobile.yml@main
+
+  gate:
+    name: PR gate
+    if: always()
+    needs: [validation, pr-lint, build, security-code, security-mobile]
+    runs-on: ${{ needs.validation.outputs.runner || 'ubuntu-24.04' }}
+    timeout-minutes: 2
+    steps:
+      - name: Consolidar resultados
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          echo "$NEEDS" | jq -r 'to_entries[] | "| \(.key) | \(.value.result) |"' >> "$GITHUB_STEP_SUMMARY"
+          echo "$NEEDS" | jq -e '.validation.result == "success"' >/dev/null \
+            || { echo "::error::La validación del pipeline falló"; exit 1; }
+          echo "$NEEDS" | jq -e '[.[].result] | all(. == "success" or . == "skipped")' >/dev/null \
+            || { echo "::error::Uno o más checks del PR fallaron o fueron cancelados"; exit 1; }

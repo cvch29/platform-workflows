@@ -2,7 +2,7 @@ name: pipeline-fn-dev
 
 # ORQUESTADOR · backend-fun (Azure Functions · Python) · integración + DESARROLLO.
 #   validation (ejecutor, vX.Y.Z-dev.N, environment dev) ─ build (zip Run-From-Package) ─ deploy func-<servicio>-dev (+smoke) ─ APIM dev ─ regresión dev
-#   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks: en pipeline-pr (PR al día con la rama base + nocturno), no aquí.
+#   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks: en pipeline-<familia>-pr (PR al día con la rama base + nocturno), no aquí.
 #
 # Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
 # configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).

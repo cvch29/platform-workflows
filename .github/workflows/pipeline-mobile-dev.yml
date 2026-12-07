@@ -2,7 +2,7 @@ name: pipeline-mobile-dev
 
 # ORQUESTADOR · mobile (Android nativo | iOS nativo | React Native) · integración + DESARROLLO.
 #   validation (ejecutor, X.Y.Z + build number, environment dev) ─ build firmado por plataforma ─ Firebase App Distribution (dev-team)
-#   Pruebas, cobertura, SonarQube, CodeQL/SCA, mobsfscan y gitleaks: en pipeline-pr (PR al día con la rama base + nocturno), no aquí.
+#   Pruebas, cobertura, SonarQube, CodeQL/SCA, mobsfscan y gitleaks: en pipeline-<familia>-pr (PR al día con la rama base + nocturno), no aquí.
 #
 # Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
 # configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).

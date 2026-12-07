@@ -1,15 +1,14 @@
-name: pipeline-pr
+name: pipeline-ms-pr
 
-# ORQUESTADOR · Verificación de código para TODOS los stacks (backend-ms, backend-fun, mobile).
-# ÚNICO lugar donde corren pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks (dev/release solo empaquetan).
+# ORQUESTADOR · Verificación de código de backend-ms (java | nodejs | golang).
 #   pull_request ....... sobre el PR · schedule: nocturno sobre la rama por defecto (baseline Sonar/CodeQL,
 #                        CVEs nuevos, historial completo de secretos) · workflow_dispatch: manual, cualquier rama
 #   validation ......... ejecutor, etiqueta pr-N | nightly-N | manual-N, cambios, gitleaks, linters de .github/
 #   pr-lint ............ solo pull_request: título, rama origen -> destino, plantilla, tamaño, commits
-#   build .............. backend-ms: build + test + Sonar + IaC (values dev/qa/prod) + imagen local con Trivy
-#                        backend-fun: lint + test + pip-audit + Sonar · mobile: test + Sonar
-#   security-code ...... CodeQL + SCA (+ mobsfscan) · api-contract: OpenAPI (si aplica)
+#   build .............. build + pruebas + Sonar + IaC (values dev/qa/prod + Kyverno) + imagen local con Trivy
+#   security-code ...... CodeQL + SCA · api-contract: OpenAPI (si aplica)
 #   solo docs .......... validation + pr-lint
+# ÚNICO lugar donde corren pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks (dev/release solo empaquetan).
 # "PR gate" consolida el resultado: único check requerido en branch protection.
 #
 # Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
@@ -19,7 +18,7 @@ on:
   workflow_call:
     inputs:
       stack:
-        description: "java | nodejs | golang | python | android | ios | react-native."
+        description: "Stack del microservicio (java | nodejs | golang)."
         type: string
         required: true
       branching-strategy:
@@ -31,16 +30,6 @@ on:
         type: string
         required: false
         default: ""
-      openapi-path:
-        description: "Contrato OpenAPI (vacío = sin gobierno de API)."
-        type: string
-        required: false
-        default: ""
-      ios-scheme:
-        description: "Scheme de Xcode con pruebas (ios)."
-        type: string
-        required: false
-        default: "App"
       ticket-pattern:
         description: "Regex del ticket exigido en título o rama (vacío = no exigir)."
         type: string
@@ -56,6 +45,11 @@ on:
         type: boolean
         required: false
         default: true
+      openapi-path:
+        description: "Contrato OpenAPI (vacío = sin gobierno de API)."
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -70,7 +64,7 @@ jobs:
     uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
     with:
       stage: pr
-      family: pr
+      family: ms
       stack: ${{ inputs.stack }}
       branching-strategy: ${{ inputs.branching-strategy }}
       service-name: ${{ inputs.service-name }}
@@ -94,7 +88,7 @@ jobs:
   build:
     name: Build · test · Sonar · IaC · imagen
     needs: [validation]
-    if: needs.validation.outputs.app == 'true' && contains(fromJSON('["java","nodejs","golang"]'), inputs.stack)
+    if: needs.validation.outputs.app == 'true'
     permissions:
       contents: read
       pull-requests: read
@@ -119,40 +113,6 @@ jobs:
       NEXUS_USERNAME: ${{ secrets.NEXUS_USERNAME }}
       NEXUS_PASSWORD: ${{ secrets.NEXUS_PASSWORD }}
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-
-  fn-build:
-    name: Build · test · Sonar (python)
-    needs: validation
-    if: needs.validation.outputs.app == 'true' && inputs.stack == 'python'
-    permissions:
-      contents: read
-      pull-requests: read
-    uses: cvch29/platform-workflows/.github/workflows/backend-fun-build.yml@main
-    with:
-      mode: verify
-      runner: ${{ needs.validation.outputs.runner }}
-      sonar-host-url: ${{ needs.validation.outputs.sonar-host-url }}
-      sonar-project-key: ${{ needs.validation.outputs.sonar-project-key }}
-      pip-index-url: ${{ needs.validation.outputs.nexus-pypi-url }}
-    secrets:
-      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-
-  mobile-build:
-    name: Build · test · Sonar (mobile)
-    needs: validation
-    if: needs.validation.outputs.app == 'true' && contains(fromJSON('["android","ios","react-native"]'), inputs.stack)
-    permissions:
-      contents: read
-      pull-requests: read
-    uses: cvch29/platform-workflows/.github/workflows/mobile-test.yml@main
-    with:
-      stack: ${{ inputs.stack }}
-      ios-scheme: ${{ inputs.ios-scheme }}
-      macos-runner: ${{ needs.validation.outputs.macos-runner }}
-      sonar-host-url: ${{ needs.validation.outputs.sonar-host-url }}
-      sonar-project-key: ${{ needs.validation.outputs.sonar-project-key }}
-    secrets:
-      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
   security-code:
     name: Seguridad código
@@ -181,7 +141,7 @@ jobs:
   gate:
     name: PR gate
     if: always()
-    needs: [validation, pr-lint, build, fn-build, mobile-build, security-code, api-contract]
+    needs: [validation, pr-lint, build, security-code, api-contract]
     runs-on: ${{ needs.validation.outputs.runner || 'ubuntu-24.04' }}
     timeout-minutes: 2
     steps:

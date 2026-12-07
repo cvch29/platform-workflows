@@ -380,7 +380,8 @@ jobs:
           need PLATFORM_APP_PRIVATE_KEY "$HAS_APP_KEY"
           # Sonar solo se usa en el pipeline de verificación (pr)
           [[ "$STAGE" != "pr" ]] || need SONAR_TOKEN "$HAS_SONAR"
-          if [[ "$FAMILY" != "pr" ]]; then
+          # El PR no despliega ni publica: sin credenciales de Azure
+          if [[ "$FAMILY" != "pr" && "$STAGE" != "pr" ]]; then
             need AZURE_TENANT_ID "$HAS_TENANT"
             if [[ "$FAMILY" != "mobile" ]]; then
               need AZURE_SUBSCRIPTION_ID_NONPROD "$HAS_SUB"; need AZURE_CLIENT_ID_CI "$HAS_CI"

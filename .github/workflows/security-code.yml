@@ -1,8 +1,8 @@
 name: security-code
 
 # [security] Seguridad del código para cualquier stack:
-#   SAST GHAS CodeQL (lenguaje y modo de build según stack) · SCA (Dependency Review + Trivy fs)
-#   · SAST móvil OWASP MASVS (mobsfscan) para android | ios | react-native.
+#   SAST GHAS CodeQL (lenguaje, toolchain y modo de build según stack, en un solo paso) · SCA (Dependency Review + Trivy fs).
+#   El SAST móvil (mobsfscan) vive en security-mobile.yml y solo lo llama el pipeline de PR de mobile.
 on:
   workflow_call:
     inputs:
@@ -10,6 +10,11 @@ on:
         description: "java | nodejs | golang | python | android | ios | react-native."
         type: string
         required: true
+      ios-scheme:
+        description: "Scheme de Xcode que compila CodeQL Swift (ios)."
+        type: string
+        required: false
+        default: "App"
       macos-runner:
         description: "Label del runner macOS (CodeQL Swift)."
         type: string
@@ -34,44 +39,16 @@ jobs:
       security-events: write
       actions: read
     steps:
-      - name: Lenguaje y modo de build por stack
-        id: lang
-        env:
-          STACK: ${{ inputs.stack }}
-        run: |
-          set -euo pipefail
-          case "$STACK" in
-            java)          echo "language=java-kotlin"          >> "$GITHUB_OUTPUT"; echo "mode=manual" >> "$GITHUB_OUTPUT"; echo "cmd=mvn -B -ntp -DskipTests package" >> "$GITHUB_OUTPUT" ;;
-            android)       echo "language=java-kotlin"          >> "$GITHUB_OUTPUT"; echo "mode=manual" >> "$GITHUB_OUTPUT"; echo "cmd=GRADLE assembleDebug" >> "$GITHUB_OUTPUT" ;;
-            nodejs|react-native) echo "language=javascript-typescript" >> "$GITHUB_OUTPUT"; echo "mode=none" >> "$GITHUB_OUTPUT"; echo "cmd=" >> "$GITHUB_OUTPUT" ;;
-            golang)        echo "language=go"                   >> "$GITHUB_OUTPUT"; echo "mode=autobuild" >> "$GITHUB_OUTPUT"; echo "cmd=" >> "$GITHUB_OUTPUT" ;;
-            python)        echo "language=python"               >> "$GITHUB_OUTPUT"; echo "mode=none" >> "$GITHUB_OUTPUT"; echo "cmd=" >> "$GITHUB_OUTPUT" ;;
-            ios)           echo "language=swift"                >> "$GITHUB_OUTPUT"; echo "mode=manual" >> "$GITHUB_OUTPUT"; echo "cmd=xcodebuild build -scheme App -destination generic/platform=iOS\\ Simulator CODE_SIGNING_ALLOWED=NO" >> "$GITHUB_OUTPUT" ;;
-            *) echo "::error::stack no soportado: $STACK"; exit 1 ;;
-          esac
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Java · setup
-        if: inputs.stack == 'java'
-        uses: cvch29/platform-actions/domains/backend-ms/java/setup@main
-      - name: Go · setup
-        if: inputs.stack == 'golang'
-        uses: cvch29/platform-actions/domains/backend-ms/golang/setup@main
-      - name: Android · setup
-        id: android
-        if: inputs.stack == 'android'
-        uses: cvch29/platform-actions/domains/mobile/android/setup@main
-      - name: iOS · setup
-        if: inputs.stack == 'ios'
-        uses: cvch29/platform-actions/domains/mobile/ios/setup@main
-      - name: CodeQL
-        uses: cvch29/platform-actions/security/codeql-scan@main
+      # Un solo paso: solo la toolchain del stack (el job no lista las de otros stacks como skipped)
+      - name: CodeQL · ${{ inputs.stack }}
+        uses: cvch29/platform-actions/security/codeql-stack@main
         with:
-          language: ${{ steps.lang.outputs.language }}
-          build-mode: ${{ steps.lang.outputs.mode }}
-          build-command: ${{ inputs.stack == 'android' && format('{0} --no-daemon assembleDebug', steps.android.outputs.gradle) || steps.lang.outputs.cmd }}
+          stack: ${{ inputs.stack }}
+          ios-scheme: ${{ inputs.ios-scheme }}
           queries: security-extended
 
   sca:
@@ -98,19 +75,3 @@ jobs:
         uses: cvch29/platform-actions/security/sca-scan@main
         with:
           severity: ${{ inputs.severity }}
-
-  mobile-sast:
-    name: SAST móvil · OWASP MASVS
-    if: contains(fromJSON('["android","ios","react-native"]'), inputs.stack)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      security-events: write
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: mobsfscan
-        uses: cvch29/platform-actions/security/mobile-sast@main

@@ -6,7 +6,7 @@ name: pipeline-ms-release
 #   ─ tag rc ─ deploy qa (+smoke) ─ APIM qa
 #     ─ regresión ─ k6 ─ chaos (Litmus) ─┐
 #     ─ DAST ────────────────────────────┴─ gates (Port) ─ [TBD] pipeline-ms-prod
-#   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks: en pipeline-pr (los fixes llegan a release/* por PR).
+#   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks: en pipeline-<familia>-pr (los fixes llegan a release/* por PR).
 #
 # Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
 # configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
