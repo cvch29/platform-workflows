@@ -164,94 +164,19 @@ jobs:
           persist-credentials: false
 
       # ======================================================== 1) build
-      # ---------------- Java (Maven)
-      - name: Java · setup
-        if: inputs.stack == 'java'
-        uses: cvch29/platform-actions/domains/backend-ms/java/setup@main
+      # Un solo paso con los pasos del stack dentro (composite): el job no lista los de otras tecnologías como skipped
+      - name: Build ${{ inputs.stack }}${{ inputs.mode == 'verify' && ' + pruebas + Sonar' || '' }} + runtime
+        uses: cvch29/platform-actions/domains/backend-ms/build@main
         with:
-          nexus-url: ${{ inputs.registry-url }}
-          nexus-username: ${{ secrets.NEXUS_USERNAME }}
-          nexus-password: ${{ secrets.NEXUS_PASSWORD }}
-      - name: Java · build (+ test + JaCoCo en verify)
-        if: inputs.stack == 'java'
-        uses: cvch29/platform-actions/domains/backend-ms/java/build-test@main
-        with:
-          run-tests: ${{ inputs.mode == 'verify' }}
-      - name: Java · Sonar
-        if: inputs.stack == 'java' && inputs.mode == 'verify'
-        uses: cvch29/platform-actions/quality/sonar-scan@main
-        with:
-          scanner: maven
-          sonar-host-url: ${{ inputs.sonar-host-url }}
-          sonar-token: ${{ secrets.SONAR_TOKEN }}
-          project-key: ${{ inputs.sonar-project-key }}
-      - name: Java · runtime (capas Spring Boot)
-        if: inputs.stack == 'java'
-        uses: cvch29/platform-actions/domains/backend-ms/java/dist@main
-        with:
-          jar-name: app.jar
-          upload: "false"
-
-      # ---------------- Node.js (TypeScript)
-      - name: Node.js · setup
-        if: inputs.stack == 'nodejs'
-        uses: cvch29/platform-actions/domains/backend-ms/nodejs/setup@main
-        with:
-          npm-registry: ${{ inputs.registry-url }}
-          npm-token: ${{ secrets.NEXUS_PASSWORD }}
-      - name: Node.js · build (+ lint + test + lcov en verify)
-        if: inputs.stack == 'nodejs'
-        uses: cvch29/platform-actions/domains/backend-ms/nodejs/build-test@main
-        with:
-          run-tests: ${{ inputs.mode == 'verify' }}
-      - name: Node.js · Sonar
-        if: inputs.stack == 'nodejs' && inputs.mode == 'verify'
-        uses: cvch29/platform-actions/quality/sonar-scan@main
-        with:
-          sonar-host-url: ${{ inputs.sonar-host-url }}
-          sonar-token: ${{ secrets.SONAR_TOKEN }}
-          project-key: ${{ inputs.sonar-project-key }}
-          extra-properties: |
-            sonar.sources=src
-            sonar.tests=test
-            sonar.javascript.lcov.reportPaths=coverage/lcov.info
-      - name: Node.js · runtime
-        if: inputs.stack == 'nodejs'
-        uses: cvch29/platform-actions/domains/backend-ms/nodejs/dist@main
-        with:
-          upload: "false"
-
-      # ---------------- Go
-      - name: Go · setup
-        if: inputs.stack == 'golang'
-        uses: cvch29/platform-actions/domains/backend-ms/golang/setup@main
-        with:
-          goproxy: ${{ inputs.registry-url }}
-      - name: Go · vet (+ test + govulncheck en verify)
-        if: inputs.stack == 'golang'
-        uses: cvch29/platform-actions/domains/backend-ms/golang/build-test@main
-        with:
-          run-tests: ${{ inputs.mode == 'verify' }}
-      - name: Go · Sonar
-        if: inputs.stack == 'golang' && inputs.mode == 'verify'
-        uses: cvch29/platform-actions/quality/sonar-scan@main
-        with:
-          sonar-host-url: ${{ inputs.sonar-host-url }}
-          sonar-token: ${{ secrets.SONAR_TOKEN }}
-          project-key: ${{ inputs.sonar-project-key }}
-          extra-properties: |
-            sonar.sources=.
-            sonar.exclusions=**/*_test.go
-            sonar.tests=.
-            sonar.test.inclusions=**/*_test.go
-            sonar.go.coverage.reportPaths=coverage.out
-            sonar.coverage.exclusions=cmd/**
-      - name: Go · runtime (binario estático)
-        if: inputs.stack == 'golang'
-        uses: cvch29/platform-actions/domains/backend-ms/golang/dist@main
-        with:
+          stack: ${{ inputs.stack }}
+          mode: ${{ inputs.mode }}
           version: ${{ inputs.version }}
-          upload: "false"
+          registry-url: ${{ inputs.registry-url }}
+          registry-username: ${{ secrets.NEXUS_USERNAME }}
+          registry-password: ${{ secrets.NEXUS_PASSWORD }}
+          sonar-host-url: ${{ inputs.sonar-host-url }}
+          sonar-token: ${{ secrets.SONAR_TOKEN }}
+          sonar-project-key: ${{ inputs.sonar-project-key }}
 
       # ======================================================== 2) IaC
       - name: Token de plataforma (platform-charts, solo lectura)
