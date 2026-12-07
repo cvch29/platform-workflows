@@ -372,6 +372,8 @@ jobs:
           SERVICE="${SERVICE,,}"
           [[ "$SERVICE" =~ ^[a-z][a-z0-9-]{1,40}[a-z0-9]$ ]] || { echo "::error::service-name inválido: $SERVICE"; exit 1; }
           [[ -n "$PLATFORM_APP_ID" ]] || { echo "::error::Falta la variable de organización PLATFORM_APP_ID"; exit 1; }
+          # El App ID es el número de "App ID" en la página de la App (no el Client ID, ni el nombre, ni la llave)
+          [[ "$PLATFORM_APP_ID" =~ ^[0-9]{1,12}$ ]] || { echo "::error::PLATFORM_APP_ID debe ser el App ID numérico de la GitHub App (Settings → Developer settings → GitHub Apps → App ID); el valor actual (${#PLATFORM_APP_ID} caracteres) no es solo dígitos: revisa espacios, comillas o saltos de línea"; exit 1; }
           [[ "$RUNNER_LINUX" =~ ^[A-Za-z0-9._-]{1,60}$ && "$MACOS_RUNNER" =~ ^[A-Za-z0-9._-]{1,60}$ ]] || { echo "::error::RUNNER_LINUX / MACOS_RUNNER inválidos"; exit 1; }
           need() { [[ "$2" == "true" ]] || MISSING+=("$1"); }
           MISSING=()
