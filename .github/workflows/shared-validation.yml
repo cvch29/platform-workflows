@@ -423,9 +423,12 @@ jobs:
           persist-credentials: false
 
       # ------------------------------------------------------------------ 3) ejecutor
+      # Cuenta personal (sin equipos ni Members) o instalación sin Members/Custom properties concedidos: sin token,
+      # actor-validate no puede comprobar el squad y exige maintain/admin en el repo (avisa en el log).
       - name: Token de plataforma (equipos y propiedad del repo, solo lectura)
         id: app-token
-        if: steps.ctx.outputs.require-squad == 'true'
+        if: steps.ctx.outputs.require-squad == 'true' && github.event.repository.owner.type == 'Organization'
+        continue-on-error: true
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ steps.cfg.outputs.platform-app-id }}
