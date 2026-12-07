@@ -125,10 +125,20 @@ En TBD los fixes van primero a `main`. Para que un fix también llegue a la rama
 
 **Controles:** `pr-governance` exige que cada commit de un PR `cherry-pick/* → release/*` tenga la marca `(cherry picked from commit <sha>)` y que ese sha ya esté en `main`.
 
-**Requisitos:**
-- Labels `cherry-pick` (y, si se usan, `cherry-pick/X.Y.Z`) creados en el repositorio.
-- *Allow auto-merge* activado; si no lo está, el PR queda esperando el merge manual.
+**Requisitos** (los aplica selfservice al crear o re-proteger el repo, con Terraform o `gh`):
+- Label `cherry-pick` en los repos TBD. Los `cherry-pick/X.Y.Z` se crean a mano si se usan.
+- *Allow auto-merge* activado. Si no lo está, el PR queda esperando el merge manual.
 - La App de plataforma con *Contents* y *Pull requests: write*. Ya los tiene.
+
+**Ramas `release/*` y `hotfix/*`** (ruleset `platform-release-branches`):
+- Todo entra por PR revisado con el check `PR / PR gate`. No hay push directo, así que nadie se salta la revisión ni el control de procedencia del cherry-pick.
+- Se pueden borrar tras liberar.
+- Consecuencia para el corte en TBD: el CHANGELOG con `## [X.Y.Z]` debe estar en `main` **antes** de crear la rama. Se hace con un PR `chore(release): X.Y.Z` a `main` que deja `## [Unreleased]` arriba, vacío. La rama se crea desde ese commit.
+- En GitFlow, el ajuste del CHANGELOG en `release/*` o `hotfix/*` entra por PR desde una rama de trabajo.
+
+**Rollback en prod:** solo hacia versiones con Release **publicado**. Se descartan las que quedaron en pre-release porque su despliegue a prod no se verificó:
+- AKS: `gitops-history` las salta al elegir la versión por defecto y rechaza un `target-version` sin publicar.
+- Functions: se rechaza un `target-version` sin publicar.
 
 ### Herramientas de plataforma con Terraform
 

@@ -98,6 +98,7 @@ jobs:
           environment: ${{ inputs.environment }}
           service-name: ${{ needs.validation.outputs.service-name }}
           target-version: ${{ inputs.target-version }}
+          github-token: ${{ github.token }} # prod: descarta versiones con Release sin publicar
 
   rollback:
     name: Rollback ${{ inputs.environment }}

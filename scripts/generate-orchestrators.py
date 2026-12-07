@@ -741,6 +741,7 @@ ms_rb = header('pipeline-ms-rollback', """# ORQUESTADOR · backend-ms · ROLLBAC
           environment: {E('inputs.environment')}
           service-name: {C('service-name')}
           target-version: {E('inputs.target-version')}
+          github-token: {E('github.token')} # prod: descarta versiones con Release sin publicar
 
   rollback:
     name: Rollback {E('inputs.environment')}
@@ -901,7 +902,10 @@ fn_rb = header('pipeline-fn-rollback', """# ORQUESTADOR · backend-fun · ROLLBA
             [[ "$ENVIRONMENT" == "prod" ]] || {{ echo "::error::En $ENVIRONMENT indica target-version (no hay slots)"; exit 1; }}
             SOURCE=swap
           else
-            gh release view "$TARGET" --repo "$REPO" >/dev/null || {{ echo "::error::$TARGET no tiene GitHub Release con paquete"; exit 1; }}
+            PRE=$(gh release view "$TARGET" --repo "$REPO" --json isPrerelease,isDraft --jq '.isPrerelease or .isDraft') || PRE=missing
+            [[ "$PRE" != "missing" ]] || {{ echo "::error::$TARGET no tiene GitHub Release con paquete"; exit 1; }}
+            # prod: solo versiones liberadas (Release publicado tras verificar prod), nunca un despliegue fallido
+            [[ "$ENVIRONMENT" != "prod" || "$PRE" == "false" ]] || {{ echo "::error::$TARGET no tiene un Release publicado: su despliegue a prod nunca se verificó"; exit 1; }}
             SOURCE=release
           fi
           echo "source=$SOURCE" >> "$GITHUB_OUTPUT"
