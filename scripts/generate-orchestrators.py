@@ -144,8 +144,9 @@ def ms_build_job(version_expr, needs='[validation]', mode='verify', environments
 {secrets_block(sec)}"""
 
 
-def ms_deploy_job(jid, name, env, needs, tag_expr, client, cond=None):
+def ms_deploy_job(jid, name, env, needs, tag_expr, client, cond=None, release_tag=False):
     c = f'\n    if: {cond}' if cond else ''
+    rel = RELEASE_TAG_WITH if release_tag else ''
     sec = (AZ_NONPROD(client) if client else [('AZURE_TENANT_ID', 'AZURE_TENANT_ID')]) + PLAT + PORT
     return f"""
   {jid}:
@@ -165,7 +166,7 @@ def ms_deploy_job(jid, name, env, needs, tag_expr, client, cond=None):
       aks-resource-group: {C('aks-resource-group-' + env)}
       aks-cluster-name: {C('aks-cluster-name-' + env)}
       platform-app-id: {APP_ID}
-      testing-ref: {C('testing-ref')}
+      testing-ref: {C('testing-ref')}{rel}
       port-enabled: {E("needs.validation.outputs.port-enabled == 'true'")}
 {secrets_block(sec)}"""
 
@@ -590,26 +591,61 @@ def rollback_validation(family, env_expr=None):
 """)
 
 
+# Tag final DESPUÉS de la aprobación de prod: lo crea el job de deploy de prod (ya aprobado) con la App de plataforma,
+# como Release pre-release; publish lo publica (Latest + Port released) solo tras deploy + verificación + smoke.
+RELEASE_TAG_WITH = f"""
+      release-tag: {E('needs.validation.outputs.final-tag')}
+      release-source-rc: {E('needs.validation.outputs.rc-tag')}"""
+
+
 def release_final_job(kind):
+    """Sign-off de QA (environment release) + promoción de la imagen rc -> final. Sin tag ni Release (los crea prod)."""
     reg = f"\n      registry: {C('registry')}" if kind == 'image' else ''
-    sec = AZ_NONPROD('AZURE_CLIENT_ID_CI') + PORT if kind == 'image' else [('AZURE_TENANT_ID', 'AZURE_TENANT_ID')] + PORT
+    sec = AZ_NONPROD('AZURE_CLIENT_ID_CI') if kind == 'image' else [('AZURE_TENANT_ID', 'AZURE_TENANT_ID')]
     return f"""
   release:
-    name: Release final
+    name: Sign-off release
     needs: [validation]
     permissions:
-      contents: write
-      actions: read # techo: platform-release valida también el job rc aunque mode=final lo salte
+      contents: write # techo: GitHub valida todos los jobs de platform-release aunque mode los salte
+      actions: read
       id-token: write
     uses: {wf('platform-release')}
     with:
-      mode: final
+      mode: promote
+      tag: {E('needs.validation.outputs.final-tag')}
+      source-rc-tag: {E('needs.validation.outputs.rc-tag')}
+      service-name: {C('service-name')}
+      artifact-kind: {kind}{reg}
+{secrets_block(sec)}"""
+
+
+def publish_job(kind, needs, cond):
+    """Publica el GitHub Release (pre-release -> Latest) y registra en Port SOLO si prod quedó verificado."""
+    reg = f"\n      registry: {C('registry')}" if kind == 'image' else ''
+    return f"""
+  publish:
+    name: Publicar release
+    needs: {needs}
+    if: {cond}
+    permissions:
+      contents: write
+      actions: read # techo: GitHub valida todos los jobs de platform-release aunque mode los salte
+      id-token: write
+    uses: {wf('platform-release')}
+    with:
+      mode: publish
       tag: {E('needs.validation.outputs.final-tag')}
       source-rc-tag: {E('needs.validation.outputs.rc-tag')}
       service-name: {C('service-name')}
       artifact-kind: {kind}{reg}
       port-enabled: {E("needs.validation.outputs.port-enabled == 'true'")}
-{secrets_block(sec)}"""
+{secrets_block(PORT)}"""
+
+
+PUBLISH_IF_BACKEND = "always() && needs.deploy-prod.result == 'success' && needs.api-prod.result != 'failure' && needs.api-prod.result != 'cancelled'"
+PUBLISH_IF_MOBILE = ("always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')"
+                     " && (needs.prod-android.result == 'success' || needs.prod-ios.result == 'success')")
 
 
 def backmerge_job(needs):
@@ -652,10 +688,12 @@ ms_prod_in = inp('stack', 'java | nodejs | golang.') + PROD_COMMON_IN + inp('nam
     + inp('service-port', 'Puerto del Service.', 'number', False, '8080') + inp('test-suite', 'Suite Karate (vacío = service-name).', req=False, default='') \
     + inp('openapi-path', 'Contrato OpenAPI (vacío = sin APIM).', req=False, default='') + inp('api-path', 'Sufijo público en APIM.', req=False, default='')
 ms_prod = header('pipeline-ms-prod', "# ORQUESTADOR · backend-ms · PRODUCCIÓN de un rc validado.\n" + PROD_HEADER
-                 + "\n#   validation (ejecutor del squad, readiness del rc) ─ release final (MISMA imagen, mismo digest) ─ deploy prod (aprobación + canary + smoke) ─ APIM prod ─ back-merge",
+                 + "\n#   validation (ejecutor del squad, readiness del rc) ─ sign-off release (MISMA imagen, mismo digest) ─ deploy prod (aprobación"
+                 + "\n#   -> tag vX.Y.Z + Release pre-release -> canary + smoke) ─ APIM prod ─ publicar Release (Latest) + Port released ─ back-merge",
                  ms_prod_in) + prod_validation('ms') + release_final_job('image') \
-    + ms_deploy_job('deploy-prod', 'Deploy prod', 'prod', '[validation, release]', E('needs.validation.outputs.final-tag'), None) \
+    + ms_deploy_job('deploy-prod', 'Deploy prod', 'prod', '[validation, release]', E('needs.validation.outputs.final-tag'), None, release_tag=True) \
     + api_publish_job('api-prod', 'prod', '[validation, deploy-prod]', f"http://{C('service-name')}.{E('inputs.namespace')}.svc.cluster.local:{E('inputs.service-port')}", E('needs.validation.outputs.final-tag'), None) \
+    + publish_job('image', '[validation, deploy-prod, api-prod]', PUBLISH_IF_BACKEND) \
     + backmerge_job('[validation, deploy-prod]')
 open(f'{OUT}/pipeline-ms-prod.yml', 'w').write(ms_prod)
 
@@ -738,8 +776,9 @@ open(f'{OUT}/pipeline-ms-rollback.yml', 'w').write(ms_rb)
 
 
 # ============================================================ FN (Azure Functions · Python)
-def fn_deploy_job(jid, env, needs, version_expr, source, client, change='deploy', cond=None):
+def fn_deploy_job(jid, env, needs, version_expr, source, client, change='deploy', cond=None, release_tag=False):
     c = f'\n    if: {cond}' if cond else ''
+    rel = RELEASE_TAG_WITH if release_tag else ''
     sec = (AZ_NONPROD(client) if client else [('AZURE_TENANT_ID', 'AZURE_TENANT_ID')]) + PLAT + PORT
     return f"""
   {jid}:
@@ -758,7 +797,7 @@ def fn_deploy_job(jid, env, needs, version_expr, source, client, change='deploy'
       resource-group: {C('func-resource-group-' + env) if env != E('inputs.environment') else C('func-resource-group')}
       test-suite: {E('inputs.test-suite')}
       platform-app-id: {APP_ID}
-      testing-ref: {C('testing-ref')}
+      testing-ref: {C('testing-ref')}{rel}
       port-enabled: {E("needs.validation.outputs.port-enabled == 'true'")}
 {secrets_block(sec)}"""
 
@@ -824,10 +863,12 @@ open(f'{OUT}/pipeline-fn-release.yml', 'w').write(fn_rel)
 fn_prod_in = PROD_COMMON_IN + inp('test-suite', 'Suite Karate (vacío = service-name).', req=False, default='') \
     + inp('openapi-path', 'Contrato OpenAPI (vacío = sin APIM).', req=False, default='') + inp('api-path', 'Sufijo público en APIM.', req=False, default='')
 fn_prod = header('pipeline-fn-prod', "# ORQUESTADOR · backend-fun · PRODUCCIÓN de un rc validado.\n" + PROD_HEADER
-                 + "\n#   validation (ejecutor del squad, readiness del rc) ─ release final (MISMO zip, sha256 verificado) ─ deploy slot staging + smoke ─ swap (aprobación) ─ APIM ─ back-merge",
+                 + "\n#   validation (ejecutor del squad, readiness del rc) ─ sign-off release ─ deploy prod (aprobación -> tag vX.Y.Z + Release pre-release con el MISMO zip"
+                 + "\n#   del rc, sha256 verificado -> slot staging + smoke -> swap) ─ APIM ─ publicar Release (Latest) + Port released ─ back-merge",
                  fn_prod_in) + prod_validation('fn', stack=False) + release_final_job('assets') \
-    + fn_deploy_job('deploy-prod', 'prod', '[validation, release]', E('needs.validation.outputs.final-tag'), 'release', None) \
+    + fn_deploy_job('deploy-prod', 'prod', '[validation, release]', E('needs.validation.outputs.final-tag'), 'release', None, release_tag=True) \
     + api_publish_job('api-prod', 'prod', '[validation, deploy-prod]', E('needs.deploy-prod.outputs.url'), E('needs.validation.outputs.final-tag'), None) \
+    + publish_job('assets', '[validation, deploy-prod, api-prod]', PUBLISH_IF_BACKEND) \
     + backmerge_job('[validation, deploy-prod]')
 open(f'{OUT}/pipeline-fn-prod.yml', 'w').write(fn_prod)
 
@@ -913,7 +954,8 @@ def mobile_build_job(platform, extra_cond=None):
 {secrets_block([(s, s) for s in SIGN_SECRETS])}"""
 
 
-def mobile_distribute_job(platform, stage, needs, build_expr="needs.validation.outputs.build-number", version_expr='needs.validation.outputs.version', binaries=True, firebase=True):
+def mobile_distribute_job(platform, stage, needs, build_expr="needs.validation.outputs.build-number", version_expr='needs.validation.outputs.version', binaries=True, firebase=True, release_tag=False):
+    rel = f"\n      platform-app-id: {APP_ID}{RELEASE_TAG_WITH}" if release_tag else ''
     cond = HAS_ANDROID if platform == 'android' else HAS_IOS
     bid = E('inputs.android-package') if platform == 'android' else E('inputs.ios-bundle-id')
     fb = E('inputs.firebase-app-id-android') if platform == 'android' else E('inputs.firebase-app-id-ios')
@@ -935,9 +977,9 @@ def mobile_distribute_job(platform, stage, needs, build_expr="needs.validation.o
       service-name: {C('service-name')}
       bundle-id: {bid}
       version-name: {E(version_expr)}
-      build-number: {E(build_expr)}{b}{fbl}
+      build-number: {E(build_expr)}{b}{fbl}{rel}
       port-enabled: {E("needs.validation.outputs.port-enabled == 'true'")}
-{secrets_block([(s, s) for s in STORE_SECRETS] + PORT)}"""
+{secrets_block([(s, s) for s in STORE_SECRETS] + (PLAT if release_tag else []) + PORT)}"""
 
 
 mob_dev = header('pipeline-mobile-dev', """# ORQUESTADOR · mobile (Android nativo | iOS nativo | React Native) · integración + DESARROLLO.
@@ -1045,7 +1087,8 @@ mob_prod_in = inp('stack', 'android | ios | react-native.') + PROD_COMMON_IN \
     + inp('android-package', 'applicationId Android.', req=False, default='') + inp('ios-bundle-id', 'Bundle identifier iOS.', req=False, default='') \
     + inp('play-rollout', 'Fracción inicial del rollout en Google Play (0.01-1.0).', req=False, default='0.1')
 mob_prod = header('pipeline-mobile-prod', "# ORQUESTADOR · mobile · PRODUCCIÓN (stores) de un rc validado: se promueve el MISMO build, no se recompila.\n" + PROD_HEADER
-                  + "\n#   validation (ejecutor del squad, readiness del rc) ─ release final (assets del rc) ─ Play: internal -> production (rollout escalonado) · App Store: revisión + phased release ─ back-merge",
+                  + "\n#   validation (ejecutor del squad, readiness del rc) ─ sign-off release ─ Play: internal -> production (rollout escalonado) · App Store: revisión + phased release"
+                  + "\n#   (cada uno, tras la aprobación de prod, crea el tag vX.Y.Z + Release pre-release con los assets del rc) ─ publicar Release (Latest) + Port released ─ back-merge",
                   mob_prod_in) + prod_validation('mobile') + release_final_job('assets') + f"""
   build-info:
     name: Leer build numbers del rc
@@ -1070,9 +1113,10 @@ mob_prod = header('pipeline-mobile-prod', "# ORQUESTADOR · mobile · PRODUCCIÓ
           for p in android ios; do
             [[ -f "bi/build-info-$p.json" ]] && echo "$p=$(jq -r .buildNumber "bi/build-info-$p.json")" >> "$GITHUB_OUTPUT" || echo "$p=" >> "$GITHUB_OUTPUT"
           done
-""" + mobile_distribute_job('android', 'prod', '[validation, release, build-info]', 'needs.build-info.outputs.android', 'needs.validation.outputs.version', False, False).replace(
+""" + mobile_distribute_job('android', 'prod', '[validation, release, build-info]', 'needs.build-info.outputs.android', 'needs.validation.outputs.version', False, False, release_tag=True).replace(
     "      port-enabled", f"      play-rollout: {E('inputs.play-rollout')}\n      port-enabled") \
-    + mobile_distribute_job('ios', 'prod', '[validation, release, build-info]', 'needs.build-info.outputs.ios', 'needs.validation.outputs.version', False, False) \
+    + mobile_distribute_job('ios', 'prod', '[validation, release, build-info]', 'needs.build-info.outputs.ios', 'needs.validation.outputs.version', False, False, release_tag=True) \
+    + publish_job('assets', '[validation, prod-android, prod-ios]', PUBLISH_IF_MOBILE) \
     + backmerge_job('[validation, prod-android, prod-ios]').replace("    if: inputs.backmerge-to != ''", "    if: always() && inputs.backmerge-to != '' && !contains(needs.*.result, 'failure')")
 open(f'{OUT}/pipeline-mobile-prod.yml', 'w').write(mob_prod)
 

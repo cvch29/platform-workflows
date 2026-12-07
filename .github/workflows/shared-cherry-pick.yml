@@ -1,0 +1,96 @@
+name: shared-cherry-pick
+
+# [shared] TBD: cherry-pick automático de fixes de main a la rama de estabilización release/X.Y.Z.
+#   Lo llama cherry-pick.yml del servicio cuando se fusiona en main un PR "fix: ..." con el label
+#   "cherry-pick" (ramas release/* activas: vX.Y.Z sin publicar) o "cherry-pick/X.Y.Z" (rama explícita),
+#   o a mano (workflow_dispatch con el número del PR).
+#   main (fix fusionado) ─ PR cherry-pick/pr-<N>-<X.Y.Z> → release/X.Y.Z (commit firmado por la App, pr.yml,
+#   auto-merge tras revisión) ─ push a release/* ─ release.yml: rc.N+1 → qa → gates → prod.
+#   Con conflictos (fuera del CHANGELOG) comenta en el PR original los pasos manuales y falla.
+on:
+  workflow_call:
+    inputs:
+      pr-number:
+        description: "PR fusionado en la rama principal."
+        type: string
+        required: true
+      target-branch:
+        description: "Rama release/X.Y.Z destino. Vacío = según los labels del PR."
+        type: string
+        required: false
+        default: ""
+      main-branch:
+        description: "Rama principal (trunk)."
+        type: string
+        required: false
+        default: "main"
+      auto-merge:
+        description: "Auto-merge (squash) del PR de cherry-pick al pasar checks y revisión."
+        type: boolean
+        required: false
+        default: true
+      platform-app-id:
+        description: "App ID de la GitHub App de plataforma (commits firmados y PRs que disparan los checks)."
+        type: string
+        required: true
+    secrets:
+      PLATFORM_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de plataforma."
+        required: true
+    outputs:
+      pr-urls:
+        description: "PRs de cherry-pick creados o existentes."
+        value: ${{ jobs.cherry-pick.outputs.pr-urls }}
+
+permissions:
+  contents: read
+
+jobs:
+  cherry-pick:
+    name: Cherry-pick #${{ inputs.pr-number }} → release/*
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    concurrency:
+      group: cherry-pick-${{ github.repository }}-${{ inputs.pr-number }}
+      cancel-in-progress: false
+    outputs:
+      pr-urls: ${{ steps.pick.outputs.pr-urls }}
+    steps:
+      - name: Validar inputs
+        env:
+          PR: ${{ inputs.pr-number }}
+          APP_ID: ${{ inputs.platform-app-id }}
+        run: |
+          [[ "$PR" =~ ^[0-9]+$ ]] || { echo "::error::pr-number inválido"; exit 1; }
+          [[ "$APP_ID" =~ ^[0-9]+$ ]] || { echo "::error::platform-app-id requerido (variable PLATFORM_APP_ID)"; exit 1; }
+
+      # Token de la App: GitHub firma los commits creados por la API y los PRs que abre sí disparan pr.yml
+      - name: Token · repositorio (commit + PR)
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ inputs.platform-app-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Checkout (historial, main y release/*)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.main-branch }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Cherry-pick
+        id: pick
+        uses: cvch29/platform-actions/shared/tbd-cherry-pick@main
+        with:
+          github-token: ${{ steps.token.outputs.token }}
+          pr-number: ${{ inputs.pr-number }}
+          target-branch: ${{ inputs.target-branch }}
+          main-branch: ${{ inputs.main-branch }}
+          auto-merge: ${{ inputs.auto-merge }}

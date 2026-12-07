@@ -4,7 +4,8 @@ name: pipeline-mobile-prod
 #   GitFlow : prod.yml manual (workflow_dispatch) desde el tag del rc o indicando rc-tag; exige rc integrado
 #             en main (PR release/* -> main completado) y release.yml en verde para ese commit.
 #   TBD     : lo invoca el orquestador de release en el mismo run tras los gates.
-#   validation (ejecutor del squad, readiness del rc) ─ release final (assets del rc) ─ Play: internal -> production (rollout escalonado) · App Store: revisión + phased release ─ back-merge
+#   validation (ejecutor del squad, readiness del rc) ─ sign-off release ─ Play: internal -> production (rollout escalonado) · App Store: revisión + phased release
+#   (cada uno, tras la aprobación de prod, crea el tag vX.Y.Z + Release pre-release con los assets del rc) ─ publicar Release (Latest) + Port released ─ back-merge
 #
 # Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
 # configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
@@ -79,24 +80,21 @@ jobs:
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
   release:
-    name: Release final
+    name: Sign-off release
     needs: [validation]
     permissions:
-      contents: write
-      actions: read # techo: platform-release valida también el job rc aunque mode=final lo salte
+      contents: write # techo: GitHub valida todos los jobs de platform-release aunque mode los salte
+      actions: read
       id-token: write
     uses: cvch29/platform-workflows/.github/workflows/platform-release.yml@main
     with:
-      mode: final
+      mode: promote
       tag: ${{ needs.validation.outputs.final-tag }}
       source-rc-tag: ${{ needs.validation.outputs.rc-tag }}
       service-name: ${{ needs.validation.outputs.service-name }}
       artifact-kind: assets
-      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
-      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
 
   build-info:
     name: Leer build numbers del rc
@@ -138,6 +136,9 @@ jobs:
       bundle-id: ${{ inputs.android-package }}
       version-name: ${{ needs.validation.outputs.version }}
       build-number: ${{ needs.build-info.outputs.android }}
+      platform-app-id: ${{ needs.validation.outputs.platform-app-id || vars.PLATFORM_APP_ID }}
+      release-tag: ${{ needs.validation.outputs.final-tag }}
+      release-source-rc: ${{ needs.validation.outputs.rc-tag }}
       play-rollout: ${{ inputs.play-rollout }}
       port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
@@ -145,6 +146,7 @@ jobs:
       APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
       APPSTORE_API_ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
       APPSTORE_API_KEY_P8_BASE64: ${{ secrets.APPSTORE_API_KEY_P8_BASE64 }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
       PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
 
@@ -164,12 +166,36 @@ jobs:
       bundle-id: ${{ inputs.ios-bundle-id }}
       version-name: ${{ needs.validation.outputs.version }}
       build-number: ${{ needs.build-info.outputs.ios }}
+      platform-app-id: ${{ needs.validation.outputs.platform-app-id || vars.PLATFORM_APP_ID }}
+      release-tag: ${{ needs.validation.outputs.final-tag }}
+      release-source-rc: ${{ needs.validation.outputs.rc-tag }}
       port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
       PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
       APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
       APPSTORE_API_ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
       APPSTORE_API_KEY_P8_BASE64: ${{ secrets.APPSTORE_API_KEY_P8_BASE64 }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
+      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
+
+  publish:
+    name: Publicar release
+    needs: [validation, prod-android, prod-ios]
+    if: always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.prod-android.result == 'success' || needs.prod-ios.result == 'success')
+    permissions:
+      contents: write
+      actions: read # techo: GitHub valida todos los jobs de platform-release aunque mode los salte
+      id-token: write
+    uses: cvch29/platform-workflows/.github/workflows/platform-release.yml@main
+    with:
+      mode: publish
+      tag: ${{ needs.validation.outputs.final-tag }}
+      source-rc-tag: ${{ needs.validation.outputs.rc-tag }}
+      service-name: ${{ needs.validation.outputs.service-name }}
+      artifact-kind: assets
+      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
+    secrets:
       PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
       PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
 

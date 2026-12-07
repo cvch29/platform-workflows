@@ -1,14 +1,19 @@
 name: platform-release
 
 # [platform-engineering] Tags de versión creados SOLO por el pipeline.
-#   mode=rc    -> tag vX.Y.Z-rc.N sobre el commit construido.
-#   mode=final -> tras gates aprobados: promueve la MISMA imagen (o los MISMOS assets) del rc, sin recompilar,
-#                 crea vX.Y.Z sobre el mismo commit del rc, publica el GitHub Release y lo registra en Port.
+#   mode=rc      -> tag vX.Y.Z-rc.N sobre el commit construido (+ pre-release con assets).
+#   Producción (orquestadores pipeline-*-prod), en tres pasos:
+#   mode=promote -> sign-off de QA (environment release) + promueve la MISMA imagen del rc a vX.Y.Z (mismo digest).
+#                   NO crea tag ni Release: el tag vX.Y.Z y el Release (pre-release) los crea el deploy de prod
+#                   DESPUÉS de la aprobación del environment prod (release-tag dentro del job aprobado).
+#   mode=publish -> tras deploy + verificación + smoke en prod: publica el Release como "Latest" y lo registra
+#                   en Port como released. Si prod falla, el Release queda en pre-release.
+#   mode=final   -> (compatibilidad) todo junto antes de prod: promoción + tag + Release publicado + Port.
 on:
   workflow_call:
     inputs:
       mode:
-        description: "rc | final."
+        description: "rc | promote | publish | final (compatibilidad)."
         type: string
         required: true
       tag:
@@ -16,7 +21,7 @@ on:
         type: string
         required: true
       source-rc-tag:
-        description: "Solo final: rc que se promueve (vX.Y.Z-rc.N)."
+        description: "promote / publish / final: rc que se promueve (vX.Y.Z-rc.N)."
         type: string
         required: false
         default: ""
@@ -46,7 +51,7 @@ on:
         default: false
     secrets:
       AZURE_CLIENT_ID:
-        description: "Client ID con permisos de import en ACR (solo final)."
+        description: "Client ID con permisos de import en ACR (promote / final)."
         required: false
       AZURE_TENANT_ID:
         description: "Tenant ID."
@@ -91,6 +96,95 @@ jobs:
           github-token: ${{ github.token }}
           tag: ${{ inputs.tag }}
           assets-dir: ${{ inputs.assets-artifact != '' && '.release-assets' || '' }}
+
+  promote:
+    name: Sign-off release · ${{ inputs.tag }}
+    if: inputs.mode == 'promote'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release # sign-off de QA (reviewers opcionales)
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      digest: ${{ steps.promote.outputs.digest }}
+    steps:
+      - name: Validar inputs
+        env:
+          TAG: ${{ inputs.tag }}
+          RC: ${{ inputs.source-rc-tag }}
+          KIND: ${{ inputs.artifact-kind }}
+          REGISTRY: ${{ inputs.registry }}
+        run: |
+          set -euo pipefail
+          [[ "$KIND" =~ ^(image|assets)$ ]] || { echo "::error::artifact-kind debe ser image|assets"; exit 1; }
+          [[ "$KIND" != "image" || -n "$REGISTRY" ]] || { echo "::error::registry requerido para artifact-kind image"; exit 1; }
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$RC" == "$TAG"-rc.* ]] || { echo "::error::tag final o source-rc-tag inválido"; exit 1; }
+
+      - name: Azure · login OIDC
+        if: inputs.artifact-kind == 'image'
+        uses: cvch29/platform-actions/shared/azure-login@main
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Imagen · promover rc → final (mismo digest)
+        id: promote
+        if: inputs.artifact-kind == 'image'
+        uses: cvch29/platform-actions/platform-engineering/image-promote@main
+        with:
+          registry: ${{ inputs.registry }}
+          image-name: ${{ inputs.service-name }}
+          source-tag: ${{ inputs.source-rc-tag }}
+          target-tag: ${{ inputs.tag }}
+
+      - name: Resumen
+        env:
+          TAG: ${{ inputs.tag }}
+          RC: ${{ inputs.source-rc-tag }}
+        run: |
+          {
+            echo "### Sign-off de \`$RC\` ✔"
+            echo "El tag \`$TAG\` y su Release (pre-release) se crean en el deploy de prod, después de la aprobación del environment **prod**."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Publicar release · ${{ inputs.tag }}
+    if: inputs.mode == 'publish'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Validar inputs
+        env:
+          TAG: ${{ inputs.tag }}
+          RC: ${{ inputs.source-rc-tag }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$RC" == "$TAG"-rc.* ]] || { echo "::error::tag final o source-rc-tag inválido"; exit 1; }
+
+      - name: GitHub Release · publicar (Latest)
+        id: publish
+        uses: cvch29/platform-actions/shared/release-publish@main
+        with:
+          github-token: ${{ github.token }}
+          tag: ${{ inputs.tag }}
+
+      - name: Port · registrar release
+        if: inputs.port-enabled
+        uses: cvch29/platform-actions/platform-engineering/port-report@main
+        with:
+          client-id: ${{ secrets.PORT_CLIENT_ID }}
+          client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
+          blueprint: release
+          identifier: ${{ inputs.service-name }}-${{ inputs.tag }}
+          title: ${{ inputs.service-name }} ${{ inputs.tag }}
+          properties: >-
+            {"version": "${{ inputs.tag }}", "status": "released", "promotedFrom": "${{ inputs.source-rc-tag }}", "artifactKind": "${{ inputs.artifact-kind }}",
+             "image": "${{ inputs.artifact-kind == 'image' && format('{0}/{1}:{2}', inputs.registry, inputs.service-name, inputs.tag) || 'github-release-assets' }}",
+             "releaseUrl": "${{ steps.publish.outputs.url }}"}
+          relations: '{"service": "${{ inputs.service-name }}"}'
 
   final:
     name: Release final · ${{ inputs.tag }}

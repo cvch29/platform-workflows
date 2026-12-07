@@ -4,7 +4,8 @@ name: pipeline-ms-prod
 #   GitFlow : prod.yml manual (workflow_dispatch) desde el tag del rc o indicando rc-tag; exige rc integrado
 #             en main (PR release/* -> main completado) y release.yml en verde para ese commit.
 #   TBD     : lo invoca el orquestador de release en el mismo run tras los gates.
-#   validation (ejecutor del squad, readiness del rc) ─ release final (MISMA imagen, mismo digest) ─ deploy prod (aprobación + canary + smoke) ─ APIM prod ─ back-merge
+#   validation (ejecutor del squad, readiness del rc) ─ sign-off release (MISMA imagen, mismo digest) ─ deploy prod (aprobación
+#   -> tag vX.Y.Z + Release pre-release -> canary + smoke) ─ APIM prod ─ publicar Release (Latest) + Port released ─ back-merge
 #
 # Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
 # configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
@@ -88,27 +89,24 @@ jobs:
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
   release:
-    name: Release final
+    name: Sign-off release
     needs: [validation]
     permissions:
-      contents: write
-      actions: read # techo: platform-release valida también el job rc aunque mode=final lo salte
+      contents: write # techo: GitHub valida todos los jobs de platform-release aunque mode los salte
+      actions: read
       id-token: write
     uses: cvch29/platform-workflows/.github/workflows/platform-release.yml@main
     with:
-      mode: final
+      mode: promote
       tag: ${{ needs.validation.outputs.final-tag }}
       source-rc-tag: ${{ needs.validation.outputs.rc-tag }}
       service-name: ${{ needs.validation.outputs.service-name }}
       artifact-kind: image
       registry: ${{ needs.validation.outputs.registry }}
-      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_CI }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
-      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
-      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
 
   deploy-prod:
     name: Deploy prod
@@ -128,6 +126,8 @@ jobs:
       aks-cluster-name: ${{ needs.validation.outputs.aks-cluster-name-prod }}
       platform-app-id: ${{ needs.validation.outputs.platform-app-id || vars.PLATFORM_APP_ID }}
       testing-ref: ${{ needs.validation.outputs.testing-ref }}
+      release-tag: ${{ needs.validation.outputs.final-tag }}
+      release-source-rc: ${{ needs.validation.outputs.rc-tag }}
       port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
@@ -154,6 +154,27 @@ jobs:
       apim-name-prefix: ${{ needs.validation.outputs.apim-name-prefix }}
     secrets:
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+
+  publish:
+    name: Publicar release
+    needs: [validation, deploy-prod, api-prod]
+    if: always() && needs.deploy-prod.result == 'success' && needs.api-prod.result != 'failure' && needs.api-prod.result != 'cancelled'
+    permissions:
+      contents: write
+      actions: read # techo: GitHub valida todos los jobs de platform-release aunque mode los salte
+      id-token: write
+    uses: cvch29/platform-workflows/.github/workflows/platform-release.yml@main
+    with:
+      mode: publish
+      tag: ${{ needs.validation.outputs.final-tag }}
+      source-rc-tag: ${{ needs.validation.outputs.rc-tag }}
+      service-name: ${{ needs.validation.outputs.service-name }}
+      artifact-kind: image
+      registry: ${{ needs.validation.outputs.registry }}
+      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
+    secrets:
+      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
+      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
 
   backmerge:
     name: Back-merge

@@ -33,7 +33,7 @@ TBD: `release.yml` llama al orquestador de release con `promote-to-prod: true`, 
 | PR / nocturno / manual | `validation` → `pr-lint` (solo `pull_request`) · `build` / `fn-build` / `mobile-build` · `security-code` · `api-contract` → `gate` |
 | dev | `validation` → `build` (ms: runtime + IaC `dev` + imagen publicada · fn: zip · mobile: `build-android` / `build-ios`) → deploy dev → … |
 | release | `validation` → `build` (ms: IaC `qa prod`) → tag rc → deploy qa → pruebas → gates → [TBD] prod |
-| prod | `validation` (incluye release readiness) → release final → deploy prod → back-merge (sin build: se promueve el rc) |
+| prod | `validation` (incluye release readiness) → sign-off release → deploy prod (aprobación → tag `vX.Y.Z` + Release pre-release → despliegue + smoke) → publicar Release → back-merge (sin build: se promueve el rc) |
 | rollback | `validation` → resolve (versión destino) → rollback (sin build) |
 
 ### `validation` (`shared-validation.yml`)
@@ -79,6 +79,7 @@ Los fixes a `release/*` o `hotfix/*` entran por PR, así que también pasan por 
 | Dominio | Workflow | Responsabilidad |
 |---|---|---|
 | shared | `shared-validation.yml` | Job `validation`: contexto, configuración, ejecutor, environments, cambios, versión dev/rc/final + build number, readiness, gitleaks y lint de `.github/` |
+| | `shared-cherry-pick.yml` | TBD: cherry-pick automático de un fix de `main` a `release/X.Y.Z` (lo llama `cherry-pick.yml` del servicio) |
 | quality | `quality-pr-lint.yml` | Job `pr-lint`: título, rama origen → destino, plantilla, tamaño, CHANGELOG, commits firmados |
 | security | `security-code.yml` | CodeQL por stack (build-mode según lenguaje), Dependency Review, Trivy SCA, mobsfscan |
 | | `security-dast.yml` | ZAP |
@@ -88,8 +89,46 @@ Los fixes a `release/*` o `hotfix/*` entran por PR, así que también pasan por 
 | mobile | `mobile-test.yml` · `mobile-package.yml` · `mobile-distribute.yml` | Tests + Sonar (solo en PR) · binarios firmados + `build-info.json` · Firebase / Play / App Store (`dev | qa | prod | halt`) |
 | testing | `testing-regression.yml` · `testing-performance.yml` · `testing-mobile.yml` | Karate · k6-operator · Kobiton |
 | chaos | `chaos-litmus.yml` | Experimentos Litmus en serie (solo AKS) |
-| platform | `platform-release.yml` · `platform-deploy.yml` | Tag rc/final (imagen o assets) · GitOps + Argo + smoke |
+| platform | `platform-release.yml` · `platform-deploy.yml` | Tag rc · sign-off + promoción de imagen · publicación del Release final (`mode: rc \| promote \| publish`, `final` por compatibilidad) · GitOps + Argo + smoke (y, en prod, tag final tras la aprobación) |
 | | `platform-tools-install.yml` · `platform-tools-terraform.yml` | Manual: instala / actualiza / desinstala herramientas (SonarQube, Nexus, k6-operator, Litmus…) en el AKS de un ambiente con Terraform · reutilizable por herramienta (chart `platform-charts/tools/<tool>`, state `platform-tools/<env>/<tool>.tfstate`) |
+
+### Tag final y GitHub Release en producción
+
+El tag `vX.Y.Z` se crea **después de la aprobación de prod** y el Release se marca **Latest** solo **después de verificar prod**:
+
+1. `validation`: release readiness del rc (último rc, gates en verde y, en GitFlow, integrado en `main`).
+2. `release` (`platform-release` `mode: promote`, environment `release`): sign-off de QA y, en backend-ms, copia la imagen del rc a `vX.Y.Z` con el mismo digest. No crea tag.
+3. Deploy de prod (`platform-deploy` · `backend-fun-deploy` · `mobile-distribute` con `release-tag` / `release-source-rc`). Dentro del job ya aprobado por el environment **prod**, `shared/release-tag` crea el tag sobre el commit del rc y el Release como **pre-release**, con el token de la App de plataforma. Functions y mobile copian los assets del rc verificando el sha256. Después vienen el despliegue, la verificación y el smoke.
+4. `publish` (`platform-release` `mode: publish`): solo si el deploy pasó, `shared/release-publish` marca el Release como **Latest** y registra en Port `released`.
+
+Si prod falla, el Release queda en pre-release. Para reintentar, se vuelve a ejecutar el pipeline de prod con el mismo rc. `release-readiness` acepta el tag ya existente si está sobre el mismo commit y su Release no está publicado. La imagen y el tag se reutilizan, porque `image-promote` y `release-tag` son idempotentes. Si hace falta un cambio de código, sale como `vX.Y.(Z+1)`.
+
+Requisito: la App de plataforma necesita **Contents: write** en los repos de servicio. El ruleset `platform-tags` ya permite crear `v*` (solo bloquea borrar y mover).
+
+### Cherry-pick automático (TBD)
+
+En TBD los fixes van primero a `main`. Para que un fix también llegue a la rama de estabilización:
+
+1. El PR a `main` se titula `fix(...): ... [TICKET]` y lleva uno de estos labels (antes o después del merge):
+   - `cherry-pick`: va a todas las ramas `release/X.Y.Z` activas, es decir, cuyo `vX.Y.Z` aún no está publicado.
+   - `cherry-pick/X.Y.Z`: va a esa rama concreta.
+2. Al fusionarse, `cherry-pick.yml` del servicio llama a `shared-cherry-pick.yml` y abre el PR `cherry-pick/pr-<N>-<X.Y.Z> → release/X.Y.Z`:
+   - Lleva el mismo título y la misma descripción que el PR original.
+   - El commit lo crea la App por la API, así que queda firmado y sus checks corren.
+   - La entrada del CHANGELOG se copia bajo `## [X.Y.Z]` / `### Fixed` de la rama.
+   - Queda con auto-merge (squash): se fusiona al pasar `pr.yml` y la revisión.
+3. Ese merge es un push a `release/*`, así que `release.yml` genera el `rc.N+1` y el flujo sigue: qa → gates → prod.
+
+**Cuando no puede hacerlo solo:**
+- Si hay conflictos fuera del CHANGELOG, o el commit toca ejecutables, symlinks o submódulos, comenta en el PR original los comandos para hacerlo a mano (`git cherry-pick -x`) y falla.
+- A mano también se puede: **Actions → cherry-pick → Run workflow** con el número del PR.
+
+**Controles:** `pr-governance` exige que cada commit de un PR `cherry-pick/* → release/*` tenga la marca `(cherry picked from commit <sha>)` y que ese sha ya esté en `main`.
+
+**Requisitos:**
+- Labels `cherry-pick` (y, si se usan, `cherry-pick/X.Y.Z`) creados en el repositorio.
+- *Allow auto-merge* activado; si no lo está, el PR queda esperando el merge manual.
+- La App de plataforma con *Contents* y *Pull requests: write*. Ya los tiene.
 
 ### Herramientas de plataforma con Terraform
 
