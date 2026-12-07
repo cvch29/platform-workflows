@@ -39,7 +39,7 @@ permissions:
 
 jobs:
   test:
-    name: Test · Sonar (${{ inputs.stack }})
+    name: Build · ${{ inputs.stack }} (pruebas y Sonar)
     runs-on: ${{ inputs.stack == 'ios' && inputs.macos-runner || 'ubuntu-24.04' }}
     timeout-minutes: 45
     permissions:
@@ -52,7 +52,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       # Un solo paso con los pasos del stack dentro (composite): el job no lista los de otros stacks como skipped
-      - name: ${{ inputs.stack }} · pruebas + cobertura + Sonar
+      - name: ${{ inputs.stack }} · pruebas, cobertura y Sonar
         uses: cvch29/platform-actions/domains/mobile/test@main
         with:
           stack: ${{ inputs.stack }}

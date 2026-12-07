@@ -53,7 +53,7 @@ permissions:
 
 jobs:
   publish:
-    name: APIM ${{ inputs.environment }} · ${{ inputs.api-id }}
+    name: APIM · ${{ inputs.api-id }} → ${{ inputs.environment }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment:
@@ -62,21 +62,21 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - name: Validar ambiente
+      - name: Validar inputs
         env:
           ENVIRONMENT: ${{ inputs.environment }}
         run: '[[ "$ENVIRONMENT" =~ ^(dev|qa|prod)$ ]] || { echo "::error::environment inválido"; exit 1; }'
-      - name: Checkout (contrato)
+      - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Azure login (OIDC)
+      - name: Azure · login OIDC
         uses: cvch29/platform-actions/shared/azure-login@main
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-      - name: Publicar en APIM
+      - name: APIM · publicar contrato
         uses: cvch29/platform-actions/domains/backend-api/apim-publish@main
         with:
           resource-group: ${{ inputs.apim-resource-group }}

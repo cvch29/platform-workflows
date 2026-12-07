@@ -99,7 +99,7 @@ jobs:
       PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
 
   build-info:
-    name: Build numbers del rc
+    name: Leer build numbers del rc
     needs: validation
     runs-on: ${{ needs.validation.outputs.runner }}
     timeout-minutes: 3
@@ -109,7 +109,7 @@ jobs:
       android: ${{ steps.bi.outputs.android }}
       ios: ${{ steps.bi.outputs.ios }}
     steps:
-      - name: Leer build-info del pre-release
+      - name: Release · leer build-info del rc
         id: bi
         env:
           GH_TOKEN: ${{ github.token }}
@@ -182,7 +182,8 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Token del repo (el PR debe disparar los checks; GITHUB_TOKEN no lo hace)
+      # Token de la App: un PR creado con GITHUB_TOKEN no dispara los checks
+      - name: Token · repositorio (crear PR)
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -192,7 +193,7 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-contents: read
           permission-pull-requests: write
-      - name: PR main -> ${{ inputs.backmerge-to }}
+      - name: Back-merge · PR main → ${{ inputs.backmerge-to }}
         uses: cvch29/platform-actions/shared/gitflow-backmerge@main
         with:
           github-token: ${{ steps.token.outputs.token }}

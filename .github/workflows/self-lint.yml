@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   lint:
-    name: Workflow linters
+    name: Lint · platform-workflows
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -23,7 +23,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Convención de nombres <dominio>-<nombre>.yml
+      - name: Workflows · convención <dominio>-<nombre>.yml
         run: |
           set -euo pipefail
           fail=0
@@ -33,8 +33,8 @@ jobs:
               || { echo "::error::Workflow fuera de convención: $n"; fail=1; }
           done
           exit $fail
-      - name: Linters
+      - name: Workflows · linters
         uses: cvch29/platform-actions/quality/workflow-lint@main
-      - name: JSON de Port válidos
+      - name: Port · JSON válidos
         run: |
           for f in port/blueprints/*.json port/scorecards/*.json; do jq -e . "$f" >/dev/null || { echo "::error file=$f::JSON inválido"; exit 1; }; done

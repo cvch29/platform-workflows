@@ -65,7 +65,7 @@ jobs:
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
   build:
-    name: Build · paquete (python)
+    name: Build
     needs: validation
     if: needs.validation.outputs.app == 'true'
     permissions:

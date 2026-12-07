@@ -63,7 +63,7 @@ jobs:
     outputs:
       source: ${{ steps.v.outputs.source }}
     steps:
-      - name: Modo de rollback
+      - name: Rollback · resolver modo
         id: v
         env:
           ENVIRONMENT: ${{ inputs.environment }}

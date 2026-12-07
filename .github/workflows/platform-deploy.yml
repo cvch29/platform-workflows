@@ -100,7 +100,7 @@ permissions:
 
 jobs:
   deploy:
-    name: ${{ inputs.change-type == 'rollback' && 'Rollback' || 'Deploy' }} ${{ inputs.service-name }} ${{ inputs.image-tag }} -> ${{ inputs.environment }}
+    name: ${{ inputs.change-type == 'rollback' && 'Rollback' || 'Deploy' }} · ${{ inputs.service-name }} ${{ inputs.image-tag }} → ${{ inputs.environment }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment:
@@ -125,7 +125,7 @@ jobs:
           [[ "$NS" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || { echo "::error::namespace inválido"; exit 1; }
           (( PORT >= 1 && PORT <= 65535 )) || { echo "::error::service-port fuera de rango"; exit 1; }
 
-      - name: Token GitOps (write solo en platform-charts)
+      - name: Token · platform-charts (escritura)
         id: gitops-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -135,20 +135,20 @@ jobs:
           repositories: platform-charts
           permission-contents: write
 
-      - name: Azure login (OIDC)
+      - name: Azure · login OIDC
         uses: cvch29/platform-actions/shared/azure-login@main
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Conectar AKS
+      - name: AKS · credenciales
         uses: cvch29/platform-actions/shared/aks-connect@main
         with:
           resource-group: ${{ inputs.aks-resource-group }}
           cluster-name: ${{ inputs.aks-cluster-name }}
 
-      - name: Promover en GitOps
+      - name: GitOps · actualizar image.tag
         id: gitops
         uses: cvch29/platform-actions/platform-engineering/gitops-promote@main
         with:
@@ -160,7 +160,7 @@ jobs:
           change-type: ${{ inputs.change-type }}
           source-revision: ${{ inputs.source-revision }}
 
-      - name: Verificar Argo CD + Rollout canary
+      - name: Argo CD · sync y Rollout canary
         uses: cvch29/platform-actions/platform-engineering/deploy-verify@main
         with:
           application: ${{ inputs.service-name }}-${{ inputs.environment }}
@@ -170,7 +170,7 @@ jobs:
           image-tag: ${{ inputs.image-tag }}
           trigger-sync: ${{ inputs.environment == 'prod' }}
 
-      - name: Token pruebas (lectura)
+      - name: Token · platform-testing-automation (lectura)
         id: testing-token
         if: inputs.run-smoke
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -181,7 +181,7 @@ jobs:
           repositories: platform-testing-automation
           permission-contents: read
 
-      - name: Smoke test
+      - name: Smoke · ${{ inputs.environment }}
         if: inputs.run-smoke
         uses: cvch29/platform-actions/testing-automation/karate-tests@main
         with:
@@ -195,7 +195,7 @@ jobs:
           testing-ref: ${{ inputs.testing-ref }}
           repo-token: ${{ steps.testing-token.outputs.token }}
 
-      - name: Port · despliegue
+      - name: Port · registrar despliegue
         if: always() && inputs.port-enabled && steps.gitops.outcome != 'skipped'
         uses: cvch29/platform-actions/platform-engineering/port-report@main
         with:

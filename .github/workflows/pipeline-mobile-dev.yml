@@ -74,7 +74,7 @@ jobs:
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
   build-android:
-    name: Build firmado android
+    name: Build android
     needs: validation
     if: needs.validation.outputs.app == 'true' && contains(fromJSON('["android","react-native"]'), inputs.stack)
     permissions:
@@ -100,7 +100,7 @@ jobs:
       IOS_ADHOC_PROFILE_BASE64: ${{ secrets.IOS_ADHOC_PROFILE_BASE64 }}
 
   build-ios:
-    name: Build firmado ios
+    name: Build ios
     needs: validation
     if: needs.validation.outputs.app == 'true' && contains(fromJSON('["ios","react-native"]'), inputs.stack)
     permissions:

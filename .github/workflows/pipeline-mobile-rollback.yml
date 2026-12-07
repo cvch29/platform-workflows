@@ -68,7 +68,7 @@ jobs:
     outputs:
       build-number: ${{ steps.r.outputs.build }}
     steps:
-      - name: build-info del release
+      - name: Release · leer build-info en producción
         id: r
         env:
           GH_TOKEN: ${{ github.token }}

@@ -89,7 +89,7 @@ APP_ID = E("needs.validation.outputs.platform-app-id || vars.PLATFORM_APP_ID")
 def security_code_job(needs='[validation]'):
     return f"""
   security-code:
-    name: Seguridad código
+    name: Seguridad del código
     needs: {needs}
     permissions:
       contents: read
@@ -112,7 +112,7 @@ def ms_build_job(version_expr, needs='[validation]', mode='verify', environments
     package (dev / release) además publica la imagen en ACR con SBOM + firma y la registra en Port."""
     publish = mode == 'package'
     c = f'\n    if: {cond}' if cond else ''
-    name = 'Build · IaC · imagen' if publish else 'Build · test · Sonar · IaC · imagen'
+    name = 'Build'
     sonar = f"""
       sonar-host-url: {C('sonar-host-url')}
       sonar-project-key: {C('sonar-project-key')}""" if not publish else ''
@@ -223,7 +223,7 @@ def perf_job(needs, target_url=''):
     t = f'\n      target-url: {target_url}' if target_url else ''
     return f"""
   performance-qa:
-    name: Rendimiento k6 qa
+    name: Rendimiento qa
     needs: {needs}
     if: needs.validation.outputs.hotfix != 'true' || inputs.run-performance-on-hotfix
     permissions:
@@ -273,7 +273,8 @@ def gates_job(needs, results, tag='needs.validation.outputs.tag', anchor='deploy
     outputs:
       passed: {E('steps.eval.outputs.passed')}
     steps:
-      - name: Evaluar gates (skipped solo permitido en pruebas opcionales de hotfix)
+      # skipped solo se permite en pruebas opcionales de hotfix
+      - name: Gates · evaluar resultados
         id: eval
         env:
 {env_lines}        run: |
@@ -402,7 +403,7 @@ def pr_gate_job(needs):
     runs-on: {E("needs.validation.outputs.runner || 'ubuntu-24.04'")}
     timeout-minutes: 2
     steps:
-      - name: Consolidar resultados
+      - name: PR · consolidar resultados
         env:
           NEEDS: {E('toJSON(needs)')}
         run: |
@@ -440,7 +441,7 @@ open(f'{OUT}/pipeline-ms-pr.yml', 'w').write(ms_pr)
 # ---- backend-fun
 FN_PR_BUILD = f"""
   build:
-    name: Build · test · Sonar (python)
+    name: Build
     needs: validation
     if: {APP_CHANGED}
     permissions:
@@ -467,7 +468,7 @@ open(f'{OUT}/pipeline-fn-pr.yml', 'w').write(fn_pr)
 # ---- mobile
 MOBILE_PR_BUILD = f"""
   build:
-    name: Build · test · Sonar
+    name: Build
     needs: validation
     if: {APP_CHANGED}
     permissions:
@@ -483,7 +484,7 @@ MOBILE_PR_BUILD = f"""
 {secrets_block(SONAR)}"""
 MOBILE_SAST_JOB = f"""
   security-mobile:
-    name: SAST móvil
+    name: Seguridad móvil
     needs: validation
     if: {APP_CHANGED}
     permissions:
@@ -622,7 +623,8 @@ def backmerge_job(needs):
     permissions:
       contents: read
     steps:
-      - name: Token del repo (el PR debe disparar los checks; GITHUB_TOKEN no lo hace)
+      # Token de la App: un PR creado con GITHUB_TOKEN no dispara los checks
+      - name: Token · repositorio (crear PR)
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -632,7 +634,7 @@ def backmerge_job(needs):
           repositories: {E('github.event.repository.name')}
           permission-contents: read
           permission-pull-requests: write
-      - name: PR main -> {E('inputs.backmerge-to')}
+      - name: Back-merge · PR main → {E('inputs.backmerge-to')}
         uses: {act('shared/gitflow-backmerge')}
         with:
           github-token: {E('steps.token.outputs.token')}
@@ -676,7 +678,7 @@ ms_rb = header('pipeline-ms-rollback', """# ORQUESTADOR · backend-ms · ROLLBAC
       target-tag: {E('steps.history.outputs.target-tag')}
       source-revision: {E('steps.history.outputs.source-revision')}
     steps:
-      - name: Token de plataforma (lectura)
+      - name: Token · platform-charts (lectura)
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -685,7 +687,7 @@ ms_rb = header('pipeline-ms-rollback', """# ORQUESTADOR · backend-ms · ROLLBAC
           owner: {E('github.repository_owner')}
           repositories: platform-charts
           permission-contents: read
-      - name: Checkout platform-charts (historial)
+      - name: Checkout · platform-charts (historial)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: {E('github.repository_owner')}/platform-charts
@@ -693,7 +695,7 @@ ms_rb = header('pipeline-ms-rollback', """# ORQUESTADOR · backend-ms · ROLLBAC
           path: platform-charts
           fetch-depth: 0
           persist-credentials: false
-      - name: Historial GitOps
+      - name: GitOps · resolver versión destino
         id: history
         uses: {act('platform-engineering/gitops-history')}
         with:
@@ -773,7 +775,7 @@ def fn_build_job(version_expr, cond=None):
     c = f'\n    if: {cond}' if cond else ''
     return f"""
   build:
-    name: Build · paquete (python)
+    name: Build
     needs: validation{c}
     permissions:
       contents: read
@@ -845,7 +847,7 @@ fn_rb = header('pipeline-fn-rollback', """# ORQUESTADOR · backend-fun · ROLLBA
     outputs:
       source: {E('steps.v.outputs.source')}
     steps:
-      - name: Modo de rollback
+      - name: Rollback · resolver modo
         id: v
         env:
           ENVIRONMENT: {E('inputs.environment')}
@@ -893,7 +895,7 @@ def mobile_build_job(platform, extra_cond=None):
     bid = E('inputs.android-package') if platform == 'android' else E('inputs.ios-bundle-id')
     return f"""
   build-{platform}:
-    name: Build firmado {platform}
+    name: Build {platform}
     needs: validation
     if: {cond}
     permissions:
@@ -957,7 +959,7 @@ def kobiton_job(platform):
     cond = HAS_ANDROID if platform == 'android' else HAS_IOS
     return f"""
   e2e-{platform}:
-    name: E2E Kobiton {platform}
+    name: E2E {platform}
     needs: [validation, build-{platform}]
     if: {cond}
     permissions:
@@ -1009,7 +1011,8 @@ mob_rel = header('pipeline-mobile-release', """# ORQUESTADOR · mobile · rama d
     outputs:
       passed: {E('steps.eval.outputs.passed')}
     steps:
-      - name: Evaluar gates (skipped = plataforma que el stack no tiene)
+      # skipped = plataforma que el stack no tiene
+      - name: Gates · evaluar resultados
         id: eval
         env:
           NEEDS: {E('toJSON(needs)')}
@@ -1045,7 +1048,7 @@ mob_prod = header('pipeline-mobile-prod', "# ORQUESTADOR · mobile · PRODUCCIÓ
                   + "\n#   validation (ejecutor del squad, readiness del rc) ─ release final (assets del rc) ─ Play: internal -> production (rollout escalonado) · App Store: revisión + phased release ─ back-merge",
                   mob_prod_in) + prod_validation('mobile') + release_final_job('assets') + f"""
   build-info:
-    name: Build numbers del rc
+    name: Leer build numbers del rc
     needs: validation
     runs-on: {C('runner')}
     timeout-minutes: 3
@@ -1055,7 +1058,7 @@ mob_prod = header('pipeline-mobile-prod', "# ORQUESTADOR · mobile · PRODUCCIÓ
       android: {E('steps.bi.outputs.android')}
       ios: {E('steps.bi.outputs.ios')}
     steps:
-      - name: Leer build-info del pre-release
+      - name: Release · leer build-info del rc
         id: bi
         env:
           GH_TOKEN: {E('github.token')}
@@ -1090,7 +1093,7 @@ mob_rb = header('pipeline-mobile-rollback', """# ORQUESTADOR · mobile · "ROLLB
     outputs:
       build-number: {E('steps.r.outputs.build')}
     steps:
-      - name: build-info del release
+      - name: Release · leer build-info en producción
         id: r
         env:
           GH_TOKEN: {E('github.token')}

@@ -94,7 +94,7 @@ jobs:
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
   build-android:
-    name: Build firmado android
+    name: Build android
     needs: validation
     if: contains(fromJSON('["android","react-native"]'), inputs.stack)
     permissions:
@@ -120,7 +120,7 @@ jobs:
       IOS_ADHOC_PROFILE_BASE64: ${{ secrets.IOS_ADHOC_PROFILE_BASE64 }}
 
   build-ios:
-    name: Build firmado ios
+    name: Build ios
     needs: validation
     if: contains(fromJSON('["ios","react-native"]'), inputs.stack)
     permissions:
@@ -220,7 +220,7 @@ jobs:
       PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
 
   e2e-android:
-    name: E2E Kobiton android
+    name: E2E android
     needs: [validation, build-android]
     if: contains(fromJSON('["android","react-native"]'), inputs.stack)
     permissions:
@@ -239,7 +239,7 @@ jobs:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
 
   e2e-ios:
-    name: E2E Kobiton ios
+    name: E2E ios
     needs: [validation, build-ios]
     if: contains(fromJSON('["ios","react-native"]'), inputs.stack)
     permissions:
@@ -268,7 +268,8 @@ jobs:
     outputs:
       passed: ${{ steps.eval.outputs.passed }}
     steps:
-      - name: Evaluar gates (skipped = plataforma que el stack no tiene)
+      # skipped = plataforma que el stack no tiene
+      - name: Gates · evaluar resultados
         id: eval
         env:
           NEEDS: ${{ toJSON(needs) }}

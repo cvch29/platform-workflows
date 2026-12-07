@@ -25,11 +25,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Checkout (reglas ZAP del servicio)
+      - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: DAST
+      - name: ZAP · escaneo
         uses: cvch29/platform-actions/security/dast-scan@main
         with:
           target-url: ${{ inputs.target-url }}

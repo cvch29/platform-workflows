@@ -91,7 +91,7 @@ permissions:
 
 jobs:
   deploy:
-    name: ${{ inputs.change-type == 'rollback' && 'Rollback' || 'Deploy' }} ${{ inputs.service-name }} ${{ inputs.version }} -> ${{ inputs.environment }}
+    name: ${{ inputs.change-type == 'rollback' && 'Rollback' || 'Deploy' }} · ${{ inputs.service-name }} ${{ inputs.version }} → ${{ inputs.environment }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment:
@@ -124,14 +124,14 @@ jobs:
           esac
           [[ "$SOURCE" == "swap" || "$VERSION" =~ $RE ]] || { echo "::error::Versión $VERSION no permitida en $ENVIRONMENT"; exit 1; }
 
-      - name: Paquete (artifact de este run)
+      - name: Paquete · artifact de este run
         if: inputs.package-source == 'artifact'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ inputs.package-artifact }}
           path: .pkg
 
-      - name: Paquete (asset del GitHub Release)
+      - name: Paquete · asset del GitHub Release
         if: inputs.package-source == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -141,7 +141,7 @@ jobs:
           set -euo pipefail
           gh release download "$VERSION" --repo "$REPO" --dir .pkg --pattern "function-*.zip*"
 
-      - name: Verificar integridad
+      - name: Paquete · verificar sha256
         if: inputs.package-source != 'swap'
         id: pkg
         run: |
@@ -150,14 +150,14 @@ jobs:
           shasum -a 256 -c ./*.sha256
           echo "zip=$PWD/$(ls function-*.zip | head -1)" >> "$GITHUB_OUTPUT"
 
-      - name: Azure login (OIDC)
+      - name: Azure · login OIDC
         uses: cvch29/platform-actions/shared/azure-login@main
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Desplegar (dev/qa directo · prod a staging)
+      - name: Function App · desplegar (${{ inputs.environment == 'prod' && 'slot staging' || inputs.environment }})
         id: deploy
         if: inputs.package-source != 'swap'
         uses: cvch29/platform-actions/domains/backend-fun/azure-functions/deploy@main
@@ -169,7 +169,7 @@ jobs:
           version: ${{ inputs.version }}
           health-path: ${{ inputs.health-path }}
 
-      - name: Token pruebas (lectura)
+      - name: Token · platform-testing-automation (lectura)
         id: testing-token
         if: inputs.package-source != 'swap'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -180,7 +180,7 @@ jobs:
           repositories: platform-testing-automation
           permission-contents: read
 
-      - name: Llave de función (smoke)
+      - name: Function App · llave para smoke
         id: fnkey
         if: inputs.package-source != 'swap'
         uses: cvch29/platform-actions/domains/backend-fun/azure-functions/function-key@main
@@ -189,7 +189,7 @@ jobs:
           app-name: func-${{ inputs.service-name }}-${{ inputs.environment }}
           slot: ${{ inputs.environment == 'prod' && 'staging' || '' }}
 
-      - name: Smoke (${{ inputs.environment == 'prod' && 'slot staging' || inputs.environment }})
+      - name: Smoke · ${{ inputs.environment == 'prod' && 'slot staging' || inputs.environment }}
         if: inputs.package-source != 'swap'
         uses: cvch29/platform-actions/testing-automation/karate-tests@main
         with:
@@ -204,7 +204,7 @@ jobs:
           repo-token: ${{ steps.testing-token.outputs.token }}
           function-key: ${{ steps.fnkey.outputs.key }}
 
-      - name: Swap staging -> producción (blue/green)
+      - name: Function App · swap staging → producción
         if: inputs.environment == 'prod'
         uses: cvch29/platform-actions/domains/backend-fun/azure-functions/slot-swap@main
         with:
@@ -212,7 +212,7 @@ jobs:
           app-name: func-${{ inputs.service-name }}-prod
           expected-version: ${{ inputs.package-source != 'swap' && inputs.version || '' }}
 
-      - name: URL final
+      - name: Resumen · URL final
         id: url
         env:
           RG: ${{ inputs.resource-group }}

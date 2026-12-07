@@ -86,7 +86,7 @@ jobs:
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
   build:
-    name: Build · paquete (python)
+    name: Build
     needs: validation
     permissions:
       contents: read
@@ -188,7 +188,7 @@ jobs:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
 
   performance-qa:
-    name: Rendimiento k6 qa
+    name: Rendimiento qa
     needs: [validation, deploy-qa, regression-qa]
     if: needs.validation.outputs.hotfix != 'true' || inputs.run-performance-on-hotfix
     permissions:
@@ -233,7 +233,8 @@ jobs:
     outputs:
       passed: ${{ steps.eval.outputs.passed }}
     steps:
-      - name: Evaluar gates (skipped solo permitido en pruebas opcionales de hotfix)
+      # skipped solo se permite en pruebas opcionales de hotfix
+      - name: Gates · evaluar resultados
         id: eval
         env:
           REGRESSION_QA: ${{ needs.regression-qa.result }}

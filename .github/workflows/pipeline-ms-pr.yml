@@ -86,7 +86,7 @@ jobs:
       require-signed-commits: ${{ inputs.require-signed-commits }}
 
   build:
-    name: Build · test · Sonar · IaC · imagen
+    name: Build
     needs: [validation]
     if: needs.validation.outputs.app == 'true'
     permissions:
@@ -115,7 +115,7 @@ jobs:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
 
   security-code:
-    name: Seguridad código
+    name: Seguridad del código
     needs: validation
     if: needs.validation.outputs.app == 'true'
     permissions:
@@ -145,7 +145,7 @@ jobs:
     runs-on: ${{ needs.validation.outputs.runner || 'ubuntu-24.04' }}
     timeout-minutes: 2
     steps:
-      - name: Consolidar resultados
+      - name: PR · consolidar resultados
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: |

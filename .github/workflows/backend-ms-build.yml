@@ -121,7 +121,7 @@ permissions:
 
 jobs:
   build:
-    name: Build ${{ inputs.mode == 'verify' && '· test · Sonar ' || '' }}· IaC · imagen (${{ inputs.stack }})
+    name: Build · ${{ inputs.stack }} (${{ inputs.mode == 'verify' && 'pruebas, Sonar, ' || '' }}IaC e imagen)
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 45
     permissions:
@@ -165,7 +165,7 @@ jobs:
 
       # ======================================================== 1) build
       # Un solo paso con los pasos del stack dentro (composite): el job no lista los de otras tecnologías como skipped
-      - name: Build ${{ inputs.stack }}${{ inputs.mode == 'verify' && ' + pruebas + Sonar' || '' }} + runtime
+      - name: ${{ inputs.stack }} · compilar${{ inputs.mode == 'verify' && ', pruebas, Sonar' || '' }} y runtime
         uses: cvch29/platform-actions/domains/backend-ms/build@main
         with:
           stack: ${{ inputs.stack }}
@@ -179,7 +179,7 @@ jobs:
           sonar-project-key: ${{ inputs.sonar-project-key }}
 
       # ======================================================== 2) IaC
-      - name: Token de plataforma (platform-charts, solo lectura)
+      - name: Token · platform-charts (lectura)
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -189,7 +189,7 @@ jobs:
           repositories: platform-charts
           permission-contents: read
 
-      - name: Checkout platform-charts
+      - name: Checkout · platform-charts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.repository_owner }}/platform-charts
@@ -198,7 +198,7 @@ jobs:
           path: .platform-charts
           persist-credentials: false
 
-      - name: Helm · contrato + values por ambiente (${{ inputs.environments }}) + Kyverno
+      - name: Helm · contrato, values (${{ inputs.environments }}) y Kyverno
         uses: cvch29/platform-actions/platform-engineering/helm-validate@main
         with:
           service-name: ${{ inputs.service-name }}
@@ -207,18 +207,18 @@ jobs:
           platform-charts-path: .platform-charts
           output-dir: .rendered
 
-      - name: Hadolint + Trivy config
+      - name: IaC · Hadolint y Trivy config
         uses: cvch29/platform-actions/security/iac-scan@main
         with:
           dockerfile: Dockerfile
           manifests-dir: .rendered
           severity: ${{ inputs.severity }}
 
-      - name: Limpiar contexto de build (charts y manifiestos fuera de la imagen)
+      - name: Imagen · limpiar contexto (sin charts ni manifiestos)
         run: rm -rf .platform-charts .rendered
 
       # ======================================================== 3) imagen
-      - name: Azure login (OIDC)
+      - name: Azure · login OIDC
         if: inputs.publish
         uses: cvch29/platform-actions/shared/azure-login@main
         with:
@@ -226,7 +226,7 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Imagen runtime${{ inputs.publish && ' + push' || ' (local)' }}
+      - name: Imagen · ${{ inputs.publish && 'build y push a ACR' || 'build local' }}
         id: image
         uses: cvch29/platform-actions/platform-engineering/container-build@main
         with:
@@ -236,19 +236,19 @@ jobs:
           push: ${{ inputs.publish }}
           dist-path: ${{ env.DIST_PATH }}
 
-      - name: Trivy imagen
+      - name: Imagen · Trivy
         uses: cvch29/platform-actions/security/container-scan@main
         with:
           image-ref: ${{ steps.image.outputs.image-ref }}
           severity: ${{ inputs.severity }}
 
-      - name: SBOM + firma
+      - name: Imagen · SBOM y firma Cosign
         if: inputs.publish
         uses: cvch29/platform-actions/security/sbom-sign@main
         with:
           image-ref: ${{ steps.image.outputs.image-ref }}
 
-      - name: Port · release construido
+      - name: Port · registrar build
         if: inputs.publish && inputs.port-enabled
         uses: cvch29/platform-actions/platform-engineering/port-report@main
         with:

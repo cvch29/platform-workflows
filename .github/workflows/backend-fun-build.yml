@@ -59,7 +59,7 @@ permissions:
 
 jobs:
   build:
-    name: ${{ inputs.mode == 'package' && 'Build · paquete' || 'Build · test · Sonar' }} (python)
+    name: Build · python (${{ inputs.mode == 'package' && 'paquete' || 'pruebas y Sonar' }})
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 20
     permissions:
@@ -89,17 +89,17 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Python
+      - name: Python · setup
         uses: cvch29/platform-actions/domains/backend-fun/python/setup@main
         with:
           python-version: ${{ inputs.python-version }}
           pip-index-url: ${{ inputs.pip-index-url }}
-      - name: Lint + pytest + cobertura + pip-audit
+      - name: Python · lint, pytest, cobertura y pip-audit
         if: inputs.mode == 'verify'
         uses: cvch29/platform-actions/domains/backend-fun/python/build-test@main
         with:
           source-package: src
-      - name: Sonar
+      - name: Python · Sonar
         if: inputs.mode == 'verify'
         uses: cvch29/platform-actions/quality/sonar-scan@main
         with:
@@ -111,7 +111,7 @@ jobs:
             sonar.tests=tests
             sonar.python.version=${{ inputs.python-version }}
             sonar.python.coverage.reportPaths=coverage.xml
-      - name: Paquete Run-From-Package
+      - name: Paquete · Run-From-Package
         id: pkg
         if: inputs.version != ''
         uses: cvch29/platform-actions/domains/backend-fun/python/package@main
