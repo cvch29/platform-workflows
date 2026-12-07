@@ -1,0 +1,191 @@
+name: platform-tools-terraform
+
+# [platform-engineering] Instala / actualiza / desinstala UNA herramienta de plataforma (SonarQube, Nexus, k6-operator,
+# Litmus, ...) en el AKS de un ambiente con Terraform (helm_release del umbrella chart platform-charts/tools/<tool>).
+#   - Módulo: platform-charts/terraform/platform-tools · state en Azure Storage: platform-tools/<env>/<tool>.tfstate
+#   - values.yaml + values-<env>.yaml del chart; namespace e injection de Istio desde argocd/values.yaml (tools.<tool>)
+#   - Una herramienta la gestiona Argo CD (app-of-apps) O Terraform, nunca ambos: si tools.<tool>.enabled es true en
+#     argocd/values.yaml + values-<env>.yaml, el workflow se niega (desactívala en Argo antes de pasarla a Terraform).
+#   - environment platform-tools-<env>: aprobación + federated credential de Azure (state y AKS).
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: "Clúster destino (dev | qa | prod | tools)."
+        type: string
+        required: true
+      tool:
+        description: "Herramienta: carpeta de platform-charts/tools (ej. sonarqube, nexus)."
+        type: string
+        required: true
+      command:
+        description: "plan | apply | destroy."
+        type: string
+        required: false
+        default: "plan"
+      aks-resource-group:
+        description: "Resource group del AKS del ambiente."
+        type: string
+        required: true
+      aks-cluster-name:
+        description: "Nombre del AKS del ambiente."
+        type: string
+        required: true
+      platform-app-id:
+        description: "App ID de la GitHub App de plataforma (lectura de platform-charts)."
+        type: string
+        required: true
+      charts-repository:
+        description: "Repositorio de charts owner/nombre (vacío = <owner>/platform-charts)."
+        type: string
+        required: false
+        default: ""
+      charts-ref:
+        description: "Rama o tag de platform-charts."
+        type: string
+        required: false
+        default: "main"
+      tfstate-resource-group:
+        description: "Resource group de la Storage Account del state."
+        type: string
+        required: true
+      tfstate-storage-account:
+        description: "Storage Account del state."
+        type: string
+        required: true
+      tfstate-container:
+        description: "Contenedor del state."
+        type: string
+        required: false
+        default: "tfstate"
+    secrets:
+      # Normalmente son secrets del environment platform-tools-<env>: GitHub los resuelve en el job que declara el
+      # environment (prevalecen sobre lo que pase el caller), por eso no son obligatorios aquí.
+      AZURE_CLIENT_ID:
+        description: "Client ID OIDC con Storage Blob Data Contributor en el state y admin de clúster (o RBAC equivalente) en el AKS."
+        required: false
+      AZURE_TENANT_ID:
+        description: "Tenant ID."
+        required: false
+      AZURE_SUBSCRIPTION_ID:
+        description: "Subscription ID."
+        required: false
+      PLATFORM_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de plataforma."
+        required: true
+    outputs:
+      has-changes:
+        description: "true si el plan tenía cambios."
+        value: ${{ jobs.terraform.outputs.has-changes }}
+
+permissions:
+  contents: read
+
+jobs:
+  terraform:
+    name: Terraform · ${{ inputs.tool }} (${{ inputs.environment }}) · ${{ inputs.command }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment:
+      name: platform-tools-${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: platform-tools-${{ inputs.environment }}-${{ inputs.tool }}
+      cancel-in-progress: false
+    outputs:
+      has-changes: ${{ steps.tf.outputs.has-changes }}
+    steps:
+      - name: Validar inputs
+        id: cfg
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          TOOL: ${{ inputs.tool }}
+          CMD: ${{ inputs.command }}
+          CHARTS_REPO: ${{ inputs.charts-repository || format('{0}/platform-charts', github.repository_owner) }}
+          CHARTS_REF: ${{ inputs.charts-ref }}
+        run: |
+          set -euo pipefail
+          [[ "$ENVIRONMENT" =~ ^(dev|qa|prod|tools)$ ]] || { echo "::error::environment debe ser dev|qa|prod|tools"; exit 1; }
+          [[ "$TOOL" =~ ^[a-z][a-z0-9-]{1,40}$ ]] || { echo "::error::tool inválido"; exit 1; }
+          [[ "$TOOL" != "argo-cd" ]] || { echo "::error::argo-cd se instala con el bootstrap de platform-charts, no con este workflow"; exit 1; }
+          [[ "$CMD" =~ ^(plan|apply|destroy)$ ]] || { echo "::error::command debe ser plan|apply|destroy"; exit 1; }
+          [[ "$CHARTS_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "::error::charts-repository inválido"; exit 1; }
+          [[ "$CHARTS_REF" =~ ^[A-Za-z0-9._/-]{1,100}$ ]] || { echo "::error::charts-ref inválido"; exit 1; }
+          {
+            echo "charts-owner=${CHARTS_REPO%%/*}"; echo "charts-name=${CHARTS_REPO#*/}"; echo "charts-repository=$CHARTS_REPO"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Token · platform-charts (lectura)
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ inputs.platform-app-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ steps.cfg.outputs.charts-owner }}
+          repositories: ${{ steps.cfg.outputs.charts-name }}
+          permission-contents: read
+
+      - name: Checkout · platform-charts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ steps.cfg.outputs.charts-repository }}
+          ref: ${{ inputs.charts-ref }}
+          token: ${{ steps.token.outputs.token }}
+          path: platform-charts
+          persist-credentials: false
+
+      - name: Herramienta · namespace, mesh y dueño (Argo CD o Terraform)
+        id: tool
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          TOOL: ${{ inputs.tool }}
+          CMD: ${{ inputs.command }}
+        run: |
+          set -euo pipefail
+          C=platform-charts
+          [[ -f "$C/tools/$TOOL/Chart.yaml" ]] || { echo "::error::No existe el chart $C/tools/$TOOL"; exit 1; }
+          FILES=("$C/argocd/values.yaml"); [[ ! -f "$C/argocd/values-$ENVIRONMENT.yaml" ]] || FILES+=("$C/argocd/values-$ENVIRONMENT.yaml")
+          # shellcheck disable=SC2016 # $i es variable de yq, no de bash
+          CFG=$(yq eval-all -o=json '. as $i ireduce ({}; . * $i) | .tools["'"$TOOL"'"] // {}' "${FILES[@]}")
+          NS=$(jq -r '.namespace // ""' <<<"$CFG")
+          INJ=$(jq -r '.injection // false' <<<"$CFG")
+          ENABLED=$(jq -r '.enabled // false' <<<"$CFG")
+          [[ -n "$NS" ]] || { echo "::error::tools.$TOOL no tiene namespace en $C/argocd/values.yaml"; exit 1; }
+          [[ "$NS" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || { echo "::error::namespace inválido: $NS"; exit 1; }
+          if [[ "$ENABLED" == "true" && "$CMD" != "destroy" ]]; then
+            echo "::error::$TOOL está habilitado en Argo CD para $ENVIRONMENT (tools.$TOOL.enabled): lo gestiona GitOps. Desactívalo en argocd/values-$ENVIRONMENT.yaml antes de gestionarlo con Terraform."
+            exit 1
+          fi
+          jq -n --arg env "$ENVIRONMENT" --arg tool "$TOOL" --arg ns "$NS" --argjson inj "$INJ" \
+            --arg charts "$GITHUB_WORKSPACE/$C" --arg kube "$HOME/.kube/config" \
+            '{environment: $env, tool: $tool, namespace: $ns, injection: $inj, charts_path: $charts, kubeconfig_path: $kube}' \
+            > "$RUNNER_TEMP/platform-tools.tfvars.json"
+          echo "file=$RUNNER_TEMP/platform-tools.tfvars.json" >> "$GITHUB_OUTPUT"
+          echo "### $TOOL → $ENVIRONMENT · namespace \`$NS\` · mesh $INJ · Argo CD: $ENABLED" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Azure · login (OIDC)
+        uses: cvch29/platform-actions/shared/azure-login@main
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: AKS · credenciales
+        uses: cvch29/platform-actions/shared/aks-connect@main
+        with:
+          resource-group: ${{ inputs.aks-resource-group }}
+          cluster-name: ${{ inputs.aks-cluster-name }}
+
+      - name: Terraform · ${{ inputs.command }}
+        id: tf
+        uses: cvch29/platform-actions/platform-engineering/terraform@main
+        with:
+          working-directory: platform-charts/terraform/platform-tools
+          backend-key: platform-tools/${{ inputs.environment }}/${{ inputs.tool }}.tfstate
+          state-resource-group: ${{ inputs.tfstate-resource-group }}
+          state-storage-account: ${{ inputs.tfstate-storage-account }}
+          state-container: ${{ inputs.tfstate-container }}
+          var-file: ${{ steps.tool.outputs.file }}
+          command: ${{ inputs.command }}

@@ -1,0 +1,115 @@
+name: platform-tools-install
+
+# [platform-engineering] Manual (Actions -> platform-tools-install -> Run workflow): instala, actualiza o desinstala
+# herramientas de plataforma (SonarQube, Nexus, k6-operator, Litmus, ...) en el AKS de un ambiente con Terraform.
+#   resolve ..... valida la lista de herramientas y resuelve el AKS del ambiente (vars AKS_*_<ENV>) y el state
+#   tool ........ una ejecución de platform-tools-terraform por herramienta (en serie: comparten el clúster)
+# Cada herramienta tiene su state (platform-tools/<env>/<tool>.tfstate) y su aprobación (environment platform-tools-<env>).
+run-name: "Herramientas ${{ inputs.tools }} → ${{ inputs.environment }} · ${{ inputs.command }} · ${{ github.actor }}"
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Clúster destino (tools = AKS de herramientas compartidas: SonarQube, Nexus)."
+        type: choice
+        options: [tools, dev, qa, prod]
+        default: tools
+      tools:
+        description: "Herramientas separadas por coma (carpetas de platform-charts/tools, ej. sonarqube,nexus)."
+        type: string
+        required: true
+        default: "sonarqube,nexus"
+      command:
+        description: "plan = solo mostrar cambios · apply = instalar / actualizar · destroy = desinstalar."
+        type: choice
+        options: [plan, apply, destroy]
+        default: plan
+      charts-ref:
+        description: "Rama o tag de platform-charts."
+        type: string
+        required: false
+        default: "main"
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    name: Resolver
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      tools: ${{ steps.cfg.outputs.tools }}
+      aks-resource-group: ${{ steps.cfg.outputs.aks-resource-group }}
+      aks-cluster-name: ${{ steps.cfg.outputs.aks-cluster-name }}
+      platform-app-id: ${{ steps.cfg.outputs.platform-app-id }}
+      tfstate-resource-group: ${{ steps.cfg.outputs.tfstate-resource-group }}
+      tfstate-storage-account: ${{ steps.cfg.outputs.tfstate-storage-account }}
+      tfstate-container: ${{ steps.cfg.outputs.tfstate-container }}
+    steps:
+      - name: Herramientas, AKS y state
+        id: cfg
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          TOOLS: ${{ inputs.tools }}
+          PLATFORM_APP_ID: ${{ vars.PLATFORM_APP_ID || '' }}
+          TFSTATE_RG: ${{ vars.TFSTATE_RESOURCE_GROUP || '' }}
+          TFSTATE_SA: ${{ vars.TFSTATE_STORAGE_ACCOUNT || '' }}
+          TFSTATE_CT: ${{ vars.TFSTATE_CONTAINER || 'tfstate' }}
+          AKS_RG_DEV: ${{ vars.AKS_RESOURCE_GROUP_DEV || 'rg-aks-dev' }}
+          AKS_DEV: ${{ vars.AKS_CLUSTER_NAME_DEV || 'aks-platform-dev' }}
+          AKS_RG_QA: ${{ vars.AKS_RESOURCE_GROUP_QA || 'rg-aks-qa' }}
+          AKS_QA: ${{ vars.AKS_CLUSTER_NAME_QA || 'aks-platform-qa' }}
+          AKS_RG_PROD: ${{ vars.AKS_RESOURCE_GROUP_PROD || 'rg-aks-prod' }}
+          AKS_PROD: ${{ vars.AKS_CLUSTER_NAME_PROD || 'aks-platform-prod' }}
+          AKS_RG_TOOLS: ${{ vars.AKS_RESOURCE_GROUP_TOOLS || 'rg-aks-tools' }}
+          AKS_TOOLS: ${{ vars.AKS_CLUSTER_NAME_TOOLS || 'aks-platform-tools' }}
+        run: |
+          set -euo pipefail
+          [[ "$PLATFORM_APP_ID" =~ ^[0-9]+$ ]] || { echo "::error::Falta la variable PLATFORM_APP_ID (numérica)"; exit 1; }
+          [[ -n "$TFSTATE_RG" && -n "$TFSTATE_SA" ]] || { echo "::error::Faltan las variables TFSTATE_RESOURCE_GROUP y TFSTATE_STORAGE_ACCOUNT"; exit 1; }
+          LIST=$(tr -s ', ' '\n' <<<"$TOOLS" | sed '/^$/d' | awk '!seen[$0]++')
+          N=$(grep -c . <<<"$LIST" || true)
+          (( N >= 1 && N <= 10 )) || { echo "::error::tools: entre 1 y 10 herramientas"; exit 1; }
+          while read -r t; do [[ "$t" =~ ^[a-z][a-z0-9-]{1,40}$ ]] || { echo "::error::herramienta inválida: $t"; exit 1; }; done <<<"$LIST"
+          case "$ENVIRONMENT" in
+            dev)   RG="$AKS_RG_DEV";   AKS="$AKS_DEV" ;;
+            qa)    RG="$AKS_RG_QA";    AKS="$AKS_QA" ;;
+            prod)  RG="$AKS_RG_PROD";  AKS="$AKS_PROD" ;;
+            tools) RG="$AKS_RG_TOOLS"; AKS="$AKS_TOOLS" ;;
+            *) echo "::error::environment inválido"; exit 1 ;;
+          esac
+          {
+            echo "tools=$(jq -R -s -c 'split("\n") | map(select(. != ""))' <<<"$LIST")"
+            echo "aks-resource-group=$RG"; echo "aks-cluster-name=$AKS"; echo "platform-app-id=$PLATFORM_APP_ID"
+            echo "tfstate-resource-group=$TFSTATE_RG"; echo "tfstate-storage-account=$TFSTATE_SA"; echo "tfstate-container=$TFSTATE_CT"
+          } >> "$GITHUB_OUTPUT"
+
+  tool:
+    name: ${{ matrix.tool }}
+    needs: resolve
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        tool: ${{ fromJSON(needs.resolve.outputs.tools) }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/platform-tools-terraform.yml
+    with:
+      environment: ${{ inputs.environment }}
+      tool: ${{ matrix.tool }}
+      command: ${{ inputs.command }}
+      aks-resource-group: ${{ needs.resolve.outputs.aks-resource-group }}
+      aks-cluster-name: ${{ needs.resolve.outputs.aks-cluster-name }}
+      platform-app-id: ${{ needs.resolve.outputs.platform-app-id }}
+      charts-ref: ${{ inputs.charts-ref }}
+      tfstate-resource-group: ${{ needs.resolve.outputs.tfstate-resource-group }}
+      tfstate-storage-account: ${{ needs.resolve.outputs.tfstate-storage-account }}
+      tfstate-container: ${{ needs.resolve.outputs.tfstate-container }}
+    secrets:
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
