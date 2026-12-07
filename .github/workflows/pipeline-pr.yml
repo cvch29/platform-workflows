@@ -112,7 +112,7 @@ jobs:
       sonar-host-url: ${{ needs.validation.outputs.sonar-host-url }}
       sonar-project-key: ${{ needs.validation.outputs.sonar-project-key }}
       registry-url: ${{ inputs.stack == 'java' && needs.validation.outputs.nexus-maven-url || (inputs.stack == 'nodejs' && needs.validation.outputs.nexus-npm-url || needs.validation.outputs.nexus-goproxy-url) }}
-      platform-app-id: ${{ needs.validation.outputs.platform-app-id }}
+      platform-app-id: ${{ needs.validation.outputs.platform-app-id || vars.PLATFORM_APP_ID }}
       platform-charts-ref: ${{ needs.validation.outputs.platform-charts-ref }}
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}

@@ -81,6 +81,9 @@ PORT = [('PORT_CLIENT_ID', 'PORT_CLIENT_ID'), ('PORT_CLIENT_SECRET', 'PORT_CLIEN
 NEXUS = [('NEXUS_USERNAME', 'NEXUS_USERNAME'), ('NEXUS_PASSWORD', 'NEXUS_PASSWORD')]
 SONAR = [('SONAR_TOKEN', 'SONAR_TOKEN')]
 APP_CHANGED = "needs.validation.outputs.app == 'true'"
+# El App ID no es secreto, pero GitHub descarta un output de job si su valor coincide con algún secret disponible
+# (validation recibe secrets: inherit). Si se descarta, se toma la variable de org directamente.
+APP_ID = E("needs.validation.outputs.platform-app-id || vars.PLATFORM_APP_ID")
 
 
 def security_code_job(needs='[validation]'):
@@ -136,7 +139,7 @@ def ms_build_job(version_expr, needs='[validation]', mode='verify', environments
       environments: {environments}
       runner: {C('runner')}{sonar}
       registry-url: {REGISTRY_EXPR}
-      platform-app-id: {C('platform-app-id')}
+      platform-app-id: {APP_ID}
       platform-charts-ref: {C('platform-charts-ref')}{pub}
 {secrets_block(sec)}"""
 
@@ -161,7 +164,7 @@ def ms_deploy_job(jid, name, env, needs, tag_expr, client, cond=None):
       test-suite: {E('inputs.test-suite')}
       aks-resource-group: {C('aks-resource-group-' + env)}
       aks-cluster-name: {C('aks-cluster-name-' + env)}
-      platform-app-id: {C('platform-app-id')}
+      platform-app-id: {APP_ID}
       testing-ref: {C('testing-ref')}
       port-enabled: {E("needs.validation.outputs.port-enabled == 'true'")}
 {secrets_block(sec)}"""
@@ -211,7 +214,7 @@ def regression_job(jid, name, env, needs, client, mode='port-forward', base_url=
       namespace: {'functions' if mode == 'url' else E('inputs.namespace')}
       service-port: {8080 if mode == 'url' else E('inputs.service-port')}
       test-suite: {E('inputs.test-suite')}
-      platform-app-id: {C('platform-app-id')}
+      platform-app-id: {APP_ID}
       testing-ref: {C('testing-ref')}{extra}
 {secrets_block(sec)}"""
 
@@ -235,7 +238,7 @@ def perf_job(needs, target_url=''):
       profile: {E('inputs.k6-profile')}{t}
       aks-resource-group: {C('aks-resource-group-qa')}
       aks-cluster-name: {C('aks-cluster-name-qa')}
-      platform-app-id: {C('platform-app-id')}
+      platform-app-id: {APP_ID}
       testing-ref: {C('testing-ref')}
 {secrets_block(AZ_NONPROD('AZURE_CLIENT_ID_QA') + PLAT)}"""
 
@@ -495,7 +498,7 @@ ms_rel = header('pipeline-ms-release', """# ORQUESTADOR · backend-ms · rama de
       target-namespace: {E('inputs.namespace')}
       aks-resource-group: {C('aks-resource-group-qa')}
       aks-cluster-name: {C('aks-cluster-name-qa')}
-      platform-app-id: {C('platform-app-id')}
+      platform-app-id: {APP_ID}
       chaos-ref: {C('chaos-ref')}
 {secrets_block(AZ_NONPROD('AZURE_CLIENT_ID_QA') + PLAT)}""" \
     + dast_job('deploy-qa', E('inputs.qa-base-url')) \
@@ -568,7 +571,7 @@ def backmerge_job(needs):
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: {C('platform-app-id')}
+          app-id: {APP_ID}
           private-key: {E('secrets.PLATFORM_APP_PRIVATE_KEY')}
           owner: {E('github.repository_owner')}
           repositories: {E('github.event.repository.name')}
@@ -622,7 +625,7 @@ ms_rb = header('pipeline-ms-rollback', """# ORQUESTADOR · backend-ms · ROLLBAC
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: {C('platform-app-id')}
+          app-id: {APP_ID}
           private-key: {E('secrets.PLATFORM_APP_PRIVATE_KEY')}
           owner: {E('github.repository_owner')}
           repositories: platform-charts
@@ -662,7 +665,7 @@ ms_rb = header('pipeline-ms-rollback', """# ORQUESTADOR · backend-ms · ROLLBAC
       test-suite: {E('inputs.test-suite')}
       aks-resource-group: {C('aks-resource-group')}
       aks-cluster-name: {C('aks-cluster-name')}
-      platform-app-id: {C('platform-app-id')}
+      platform-app-id: {APP_ID}
       testing-ref: {C('testing-ref')}
       port-enabled: {E("needs.validation.outputs.port-enabled == 'true'")}
     secrets:
@@ -697,7 +700,7 @@ def fn_deploy_job(jid, env, needs, version_expr, source, client, change='deploy'
       change-type: {change}
       resource-group: {C('func-resource-group-' + env) if env != E('inputs.environment') else C('func-resource-group')}
       test-suite: {E('inputs.test-suite')}
-      platform-app-id: {C('platform-app-id')}
+      platform-app-id: {APP_ID}
       testing-ref: {C('testing-ref')}
       port-enabled: {E("needs.validation.outputs.port-enabled == 'true'")}
 {secrets_block(sec)}"""
@@ -910,7 +913,7 @@ def kobiton_job(platform):
       platform: {platform}
       binaries-artifact: mobile-{platform}
       suite: {E('inputs.kobiton-suite')}
-      platform-app-id: {C('platform-app-id')}
+      platform-app-id: {APP_ID}
       testing-ref: {C('testing-ref')}
 {secrets_block([('KOBITON_USERNAME', 'KOBITON_USERNAME'), ('KOBITON_API_KEY', 'KOBITON_API_KEY')] + PLAT)}"""
 

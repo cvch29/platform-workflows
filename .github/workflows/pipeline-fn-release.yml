@@ -129,7 +129,7 @@ jobs:
       change-type: deploy
       resource-group: ${{ needs.validation.outputs.func-resource-group-qa }}
       test-suite: ${{ inputs.test-suite }}
-      platform-app-id: ${{ needs.validation.outputs.platform-app-id }}
+      platform-app-id: ${{ needs.validation.outputs.platform-app-id || vars.PLATFORM_APP_ID }}
       testing-ref: ${{ needs.validation.outputs.testing-ref }}
       port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
@@ -175,7 +175,7 @@ jobs:
       namespace: functions
       service-port: 8080
       test-suite: ${{ inputs.test-suite }}
-      platform-app-id: ${{ needs.validation.outputs.platform-app-id }}
+      platform-app-id: ${{ needs.validation.outputs.platform-app-id || vars.PLATFORM_APP_ID }}
       testing-ref: ${{ needs.validation.outputs.testing-ref }}
       target-mode: url
       base-url: ${{ needs.deploy-qa.outputs.url }}
@@ -204,7 +204,7 @@ jobs:
       target-url: ${{ needs.deploy-qa.outputs.url }}
       aks-resource-group: ${{ needs.validation.outputs.aks-resource-group-qa }}
       aks-cluster-name: ${{ needs.validation.outputs.aks-cluster-name-qa }}
-      platform-app-id: ${{ needs.validation.outputs.platform-app-id }}
+      platform-app-id: ${{ needs.validation.outputs.platform-app-id || vars.PLATFORM_APP_ID }}
       testing-ref: ${{ needs.validation.outputs.testing-ref }}
     secrets:
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_QA }}

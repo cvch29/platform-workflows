@@ -231,7 +231,7 @@ jobs:
       platform: android
       binaries-artifact: mobile-android
       suite: ${{ inputs.kobiton-suite }}
-      platform-app-id: ${{ needs.validation.outputs.platform-app-id }}
+      platform-app-id: ${{ needs.validation.outputs.platform-app-id || vars.PLATFORM_APP_ID }}
       testing-ref: ${{ needs.validation.outputs.testing-ref }}
     secrets:
       KOBITON_USERNAME: ${{ secrets.KOBITON_USERNAME }}
@@ -250,7 +250,7 @@ jobs:
       platform: ios
       binaries-artifact: mobile-ios
       suite: ${{ inputs.kobiton-suite }}
-      platform-app-id: ${{ needs.validation.outputs.platform-app-id }}
+      platform-app-id: ${{ needs.validation.outputs.platform-app-id || vars.PLATFORM_APP_ID }}
       testing-ref: ${{ needs.validation.outputs.testing-ref }}
     secrets:
       KOBITON_USERNAME: ${{ secrets.KOBITON_USERNAME }}

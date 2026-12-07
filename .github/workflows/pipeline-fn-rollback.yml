@@ -97,7 +97,7 @@ jobs:
       change-type: rollback
       resource-group: ${{ needs.validation.outputs.func-resource-group }}
       test-suite: ${{ inputs.test-suite }}
-      platform-app-id: ${{ needs.validation.outputs.platform-app-id }}
+      platform-app-id: ${{ needs.validation.outputs.platform-app-id || vars.PLATFORM_APP_ID }}
       testing-ref: ${{ needs.validation.outputs.testing-ref }}
       port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:

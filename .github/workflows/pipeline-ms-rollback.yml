@@ -77,7 +77,7 @@ jobs:
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: ${{ needs.validation.outputs.platform-app-id }}
+          app-id: ${{ needs.validation.outputs.platform-app-id || vars.PLATFORM_APP_ID }}
           private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: platform-charts
@@ -117,7 +117,7 @@ jobs:
       test-suite: ${{ inputs.test-suite }}
       aks-resource-group: ${{ needs.validation.outputs.aks-resource-group }}
       aks-cluster-name: ${{ needs.validation.outputs.aks-cluster-name }}
-      platform-app-id: ${{ needs.validation.outputs.platform-app-id }}
+      platform-app-id: ${{ needs.validation.outputs.platform-app-id || vars.PLATFORM_APP_ID }}
       testing-ref: ${{ needs.validation.outputs.testing-ref }}
       port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
