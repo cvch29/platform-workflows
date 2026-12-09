@@ -56,7 +56,7 @@ permissions:
 
 jobs:
   validation:
-    name: Validación
+    name: Validate
     permissions:
       contents: read
       actions: read
@@ -103,7 +103,7 @@ jobs:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
   security-code:
-    name: Seguridad del código
+    name: Code security
     needs: validation
     if: needs.validation.outputs.app == 'true'
     permissions:
@@ -117,7 +117,7 @@ jobs:
       macos-runner: ${{ needs.validation.outputs.macos-runner }}
 
   api-contract:
-    name: Contrato OpenAPI
+    name: API contract
     needs: validation
     if: needs.validation.outputs.app == 'true' && inputs.openapi-path != ''
     permissions:
@@ -133,7 +133,7 @@ jobs:
     runs-on: ${{ needs.validation.outputs.runner || 'ubuntu-24.04' }}
     timeout-minutes: 2
     steps:
-      - name: PR · consolidar resultados
+      - name: Check results
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: |

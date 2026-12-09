@@ -44,7 +44,7 @@ permissions:
 
 jobs:
   validation:
-    name: Validación
+    name: Validate
     permissions:
       contents: read
       actions: read
@@ -59,7 +59,7 @@ jobs:
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
   resolve:
-    name: Resolver build en producción
+    name: Resolve prod build
     needs: validation
     runs-on: ${{ needs.validation.outputs.runner }}
     timeout-minutes: 3
@@ -68,7 +68,7 @@ jobs:
     outputs:
       build-number: ${{ steps.r.outputs.build }}
     steps:
-      - name: Release · leer build-info en producción
+      - name: Read prod build info
         id: r
         env:
           GH_TOKEN: ${{ github.token }}
@@ -84,7 +84,7 @@ jobs:
           echo "### Halt $PLATFORM v$VERSION" >> "$GITHUB_STEP_SUMMARY"
 
   halt:
-    name: Detener rollout ${{ inputs.platform }}
+    name: Halt rollout ${{ inputs.platform }}
     needs: [validation, resolve]
     permissions:
       contents: read

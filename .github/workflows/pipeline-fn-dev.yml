@@ -50,7 +50,7 @@ permissions:
 
 jobs:
   validation:
-    name: Validación
+    name: Validate
     permissions:
       contents: read
       actions: read
@@ -129,7 +129,7 @@ jobs:
   #     AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
 
   regression-dev:
-    name: Regresión dev
+    name: Regression dev
     needs: [validation, deploy-dev]
     permissions:
       contents: read

@@ -83,7 +83,7 @@ permissions:
 
 jobs:
   terraform:
-    name: Terraform · ${{ inputs.tool }} (${{ inputs.environment }}) · ${{ inputs.command }}
+    name: Terraform · ${{ inputs.tool }} · ${{ inputs.command }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment:
@@ -97,7 +97,7 @@ jobs:
     outputs:
       has-changes: ${{ steps.tf.outputs.has-changes }}
     steps:
-      - name: Validar inputs
+      - name: Validate inputs
         id: cfg
         env:
           ENVIRONMENT: ${{ inputs.environment }}
@@ -117,7 +117,7 @@ jobs:
             echo "charts-owner=${CHARTS_REPO%%/*}"; echo "charts-name=${CHARTS_REPO#*/}"; echo "charts-repository=$CHARTS_REPO"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Token · platform-charts (lectura)
+      - name: Token · charts
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -127,7 +127,7 @@ jobs:
           repositories: ${{ steps.cfg.outputs.charts-name }}
           permission-contents: read
 
-      - name: Checkout · platform-charts
+      - name: Checkout charts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ steps.cfg.outputs.charts-repository }}
@@ -136,7 +136,7 @@ jobs:
           path: platform-charts
           persist-credentials: false
 
-      - name: Herramienta · namespace, mesh y dueño (Argo CD o Terraform)
+      - name: Detect owner
         id: tool
         env:
           ENVIRONMENT: ${{ inputs.environment }}
@@ -165,20 +165,20 @@ jobs:
           echo "file=$RUNNER_TEMP/platform-tools.tfvars.json" >> "$GITHUB_OUTPUT"
           echo "### $TOOL → $ENVIRONMENT · namespace \`$NS\` · mesh $INJ · Argo CD: $ENABLED" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Azure · login (OIDC)
+      - name: Azure login
         uses: cvch29/platform-actions/shared/azure-login@main
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: AKS · credenciales
+      - name: AKS credentials
         uses: cvch29/platform-actions/shared/aks-connect@main
         with:
           resource-group: ${{ inputs.aks-resource-group }}
           cluster-name: ${{ inputs.aks-cluster-name }}
 
-      - name: Terraform · ${{ inputs.command }}
+      - name: Terraform ${{ inputs.command }}
         id: tf
         uses: cvch29/platform-actions/platform-engineering/terraform@main
         with:

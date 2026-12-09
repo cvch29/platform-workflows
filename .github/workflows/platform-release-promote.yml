@@ -49,7 +49,7 @@ permissions:
 
 jobs:
   promote:
-    name: Sign-off release · ${{ inputs.tag }}
+    name: Release sign-off · ${{ inputs.tag }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: release # sign-off de QA (reviewers opcionales)
@@ -59,7 +59,7 @@ jobs:
     outputs:
       digest: ${{ steps.promote.outputs.digest }}
     steps:
-      - name: Validar inputs
+      - name: Validate inputs
         env:
           TAG: ${{ inputs.tag }}
           RC: ${{ inputs.source-rc-tag }}
@@ -71,7 +71,7 @@ jobs:
           [[ "$KIND" != "image" || -n "$REGISTRY" ]] || { echo "::error::registry requerido para artifact-kind image"; exit 1; }
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$RC" == "$TAG"-rc.* ]] || { echo "::error::tag final o source-rc-tag inválido"; exit 1; }
 
-      - name: Azure · login OIDC
+      - name: Azure login
         if: inputs.artifact-kind == 'image'
         uses: cvch29/platform-actions/shared/azure-login@main
         with:
@@ -79,7 +79,7 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Imagen · promover rc → final (mismo digest)
+      - name: Promote image
         id: promote
         if: inputs.artifact-kind == 'image'
         uses: cvch29/platform-actions/platform-engineering/image-promote@main
@@ -89,7 +89,7 @@ jobs:
           source-tag: ${{ inputs.source-rc-tag }}
           target-tag: ${{ inputs.tag }}
 
-      - name: Resumen
+      - name: Summary
         env:
           TAG: ${{ inputs.tag }}
           RC: ${{ inputs.source-rc-tag }}

@@ -41,7 +41,7 @@ permissions:
 
 jobs:
   pr-lint:
-    name: PR lint · título, ramas y commits
+    name: PR lint
     if: github.event_name == 'pull_request'
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
@@ -55,7 +55,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: PR · título, ramas, plantilla, tamaño y CHANGELOG
+      - name: PR checks
         uses: cvch29/platform-actions/quality/pr-governance@main
         with:
           github-token: ${{ github.token }}
@@ -64,7 +64,7 @@ jobs:
           max-changed-lines: ${{ inputs.max-changed-lines }}
           require-changelog: ${{ inputs.require-changelog }}
 
-      - name: Commits · convencionales y firmados
+      - name: Check commits
         uses: cvch29/platform-actions/quality/commit-lint@main
         with:
           github-token: ${{ github.token }}

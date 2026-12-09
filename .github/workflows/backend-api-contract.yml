@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   contract:
-    name: Contrato OpenAPI · Spectral y breaking changes
+    name: API contract
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -29,11 +29,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: OpenAPI · Spectral
+      - name: Spectral lint
         uses: cvch29/platform-actions/domains/backend-api/openapi-lint@main
         with:
           spec-path: ${{ inputs.spec-path }}
-      - name: OpenAPI · breaking changes
+      - name: Breaking changes
         if: github.event_name == 'pull_request'
         uses: cvch29/platform-actions/domains/backend-api/breaking-changes@main
         with:

@@ -63,7 +63,7 @@ permissions:
 
 jobs:
   validation:
-    name: Validación
+    name: Validate
     permissions:
       contents: read
       actions: read
@@ -80,7 +80,7 @@ jobs:
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
   release:
-    name: Sign-off release
+    name: Release sign-off
     needs: [validation]
     permissions:
       contents: read
@@ -95,7 +95,7 @@ jobs:
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
 
   build-info:
-    name: Leer build numbers del rc
+    name: Read RC builds
     needs: validation
     runs-on: ${{ needs.validation.outputs.runner }}
     timeout-minutes: 3
@@ -105,7 +105,7 @@ jobs:
       android: ${{ steps.bi.outputs.android }}
       ios: ${{ steps.bi.outputs.ios }}
     steps:
-      - name: Release · leer build-info del rc
+      - name: Read RC build info
         id: bi
         env:
           GH_TOKEN: ${{ github.token }}
@@ -119,7 +119,7 @@ jobs:
           done
 
   prod-android:
-    name: Distribución prod android
+    name: Distribute prod android
     needs: [validation, release, build-info]
     if: contains(fromJSON('["android","react-native"]'), inputs.stack)
     permissions:
@@ -149,7 +149,7 @@ jobs:
       PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
 
   prod-ios:
-    name: Distribución prod ios
+    name: Distribute prod ios
     needs: [validation, release, build-info]
     if: contains(fromJSON('["ios","react-native"]'), inputs.stack)
     permissions:
@@ -178,7 +178,7 @@ jobs:
       PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
 
   publish:
-    name: Publicar release
+    name: Publish release
     needs: [validation, prod-android, prod-ios]
     if: always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.prod-android.result == 'success' || needs.prod-ios.result == 'success')
     permissions:
@@ -204,7 +204,7 @@ jobs:
       contents: read
     steps:
       # Token de la App: un PR creado con GITHUB_TOKEN no dispara los checks
-      - name: Token · repositorio (crear PR)
+      - name: Token · repo
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -214,7 +214,7 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-contents: read
           permission-pull-requests: write
-      - name: Back-merge · PR main → ${{ inputs.backmerge-to }}
+      - name: Open back-merge PR
         uses: cvch29/platform-actions/shared/gitflow-backmerge@main
         with:
           github-token: ${{ steps.token.outputs.token }}

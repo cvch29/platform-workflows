@@ -56,7 +56,7 @@ def validation_job(stage, family, stack=True, strategy=True, extra=''):
     s = f"\n      stack: {E('inputs.stack')}" if stack else ''
     b = f"\n      branching-strategy: {E('inputs.branching-strategy')}" if strategy else ''
     return f"""  validation:
-    name: Validación
+    name: Validate
     permissions:
       contents: read
       actions: read
@@ -89,7 +89,7 @@ APP_ID = E("needs.validation.outputs.platform-app-id || vars.PLATFORM_APP_ID")
 def security_code_job(needs='[validation]'):
     return f"""
   security-code:
-    name: Seguridad del código
+    name: Code security
     needs: {needs}
     permissions:
       contents: read
@@ -241,7 +241,7 @@ def perf_job(needs, target_url=''):
     t = f'\n      target-url: {target_url}' if target_url else ''
     return f"""
   performance-qa:
-    name: Rendimiento qa
+    name: Performance qa
     needs: {needs}
     if: needs.validation.outputs.hotfix != 'true' || inputs.run-performance-on-hotfix
     permissions:
@@ -281,7 +281,7 @@ def gates_job(needs, results, tag='needs.validation.outputs.tag', anchor='deploy
     props = ', '.join(f'"{k.replace("-qa", "")}": "{E(f"needs.{k}.result")}"' for k in results)
     return f"""
   gates:
-    name: Gates qa
+    name: QA gates
     if: always() && needs.{anchor}.result == 'success'
     needs: {needs}
     runs-on: {C('runner')}
@@ -292,7 +292,7 @@ def gates_job(needs, results, tag='needs.validation.outputs.tag', anchor='deploy
       passed: {E('steps.eval.outputs.passed')}
     steps:
       # skipped solo se permite en pruebas opcionales de hotfix
-      - name: Gates · evaluar resultados
+      - name: Evaluate gates
         id: eval
         env:
 {env_lines}        run: |
@@ -305,17 +305,18 @@ def gates_job(needs, results, tag='needs.validation.outputs.tag', anchor='deploy
           done
           echo "passed=$PASSED" >> "$GITHUB_OUTPUT"
           [[ "$PASSED" == "true" ]] || {{ echo "::error::Gates de qa no aprobados: el rc no puede liberarse"; exit 1; }}
-      - name: Port · gates del rc
-        if: always() && needs.validation.outputs.port-enabled == 'true'
-        uses: {act('platform-engineering/port-report')}
-        with:
-          client-id: {E('secrets.PORT_CLIENT_ID')}
-          client-secret: {E('secrets.PORT_CLIENT_SECRET')}
-          blueprint: release
-          identifier: {C('service-name')}-{E(tag)}
-          title: {C('service-name')} {E(tag)}
-          properties: '{{{props}}}'
-          relations: '{{"service": "{C('service-name')}"}}'
+      # TEMPORAL: Port deshabilitado
+      # - name: Port · gates
+      #   if: always() && needs.validation.outputs.port-enabled == 'true'
+      #   uses: {act('platform-engineering/port-report')}
+      #   with:
+      #     client-id: {E('secrets.PORT_CLIENT_ID')}
+      #     client-secret: {E('secrets.PORT_CLIENT_SECRET')}
+      #     blueprint: release
+      #     identifier: {C('service-name')}-{E(tag)}
+      #     title: {C('service-name')} {E(tag)}
+      #     properties: '{{{props}}}'
+      #     relations: '{{"service": "{C('service-name')}"}}'
 """
 
 
@@ -323,7 +324,7 @@ def tag_rc_job(needs, assets_artifact='', kind='image'):
     a = f"\n      assets-artifact: {assets_artifact}" if kind == 'assets' else ''
     return f"""
   tag-rc:
-    name: Tag rc
+    name: Tag RC
     needs: {needs}
     permissions:
       contents: write
@@ -337,7 +338,7 @@ def tag_rc_job(needs, assets_artifact='', kind='image'):
 def prod_nested_job(family, extra_with):
     return f"""
   prod:
-    name: Producción
+    name: Production
     needs: [validation, gates]
     if: inputs.promote-to-prod && needs.gates.outputs.passed == 'true'
     permissions:
@@ -392,7 +393,7 @@ PR_LINT_JOB = f"""
 """
 API_CONTRACT_JOB = f"""
   api-contract:
-    name: Contrato OpenAPI
+    name: API contract
     needs: validation
     if: {APP_CHANGED} && inputs.openapi-path != ''
     permissions:
@@ -418,7 +419,7 @@ def pr_gate_job(needs):
     runs-on: {E("needs.validation.outputs.runner || 'ubuntu-24.04'")}
     timeout-minutes: 2
     steps:
-      - name: PR · consolidar resultados
+      - name: Check results
         env:
           NEEDS: {E('toJSON(needs)')}
         run: |
@@ -499,7 +500,7 @@ MOBILE_PR_BUILD = f"""
 {secrets_block(SONAR)}"""
 MOBILE_SAST_JOB = f"""
   security-mobile:
-    name: Seguridad móvil
+    name: Mobile security
     needs: validation
     if: {APP_CHANGED}
     permissions:
@@ -529,7 +530,7 @@ ms_dev = header('pipeline-ms-dev', """# ORQUESTADOR · backend-ms (Java | Node.j
     + ms_build_job(E('needs.validation.outputs.tag'), mode='package', environments='dev', cond=APP_CHANGED) \
     + ms_deploy_job('deploy-dev', 'Deploy dev', 'dev', '[validation, build]', E('needs.validation.outputs.tag'), 'AZURE_CLIENT_ID_DEV') \
     + api_publish_job('api-dev', 'dev', '[validation, deploy-dev]', f"http://{C('service-name')}.{E('inputs.namespace')}.svc.cluster.local:{E('inputs.service-port')}", E('needs.validation.outputs.tag'), 'AZURE_CLIENT_ID_DEV') \
-    + regression_job('regression-dev', 'Regresión dev', 'dev', '[validation, deploy-dev]', 'AZURE_CLIENT_ID_DEV')
+    + regression_job('regression-dev', 'Regression dev', 'dev', '[validation, deploy-dev]', 'AZURE_CLIENT_ID_DEV')
 open(f'{OUT}/pipeline-ms-dev.yml', 'w').write(ms_dev)
 
 # ============================================================ MS RELEASE
@@ -552,7 +553,7 @@ ms_rel = header('pipeline-ms-release', """# ORQUESTADOR · backend-ms · rama de
     + tag_rc_job('[validation, build]') \
     + ms_deploy_job('deploy-qa', 'Deploy qa', 'qa', '[validation, tag-rc]', E('needs.validation.outputs.tag'), 'AZURE_CLIENT_ID_QA') \
     + api_publish_job('api-qa', 'qa', '[validation, deploy-qa]', f"http://{C('service-name')}.{E('inputs.namespace')}.svc.cluster.local:{E('inputs.service-port')}", E('needs.validation.outputs.tag'), 'AZURE_CLIENT_ID_QA') \
-    + regression_job('regression-qa', 'Regresión qa', 'qa', '[validation, deploy-qa]', 'AZURE_CLIENT_ID_QA') \
+    + regression_job('regression-qa', 'Regression qa', 'qa', '[validation, deploy-qa]', 'AZURE_CLIENT_ID_QA') \
     + perf_job('[validation, regression-qa]') + f"""
   chaos-qa:
     name: Chaos qa
@@ -618,7 +619,7 @@ def release_final_job(kind):
     sec = AZ_NONPROD('AZURE_CLIENT_ID_CI') if kind == 'image' else [('AZURE_TENANT_ID', 'AZURE_TENANT_ID')]
     return f"""
   release:
-    name: Sign-off release
+    name: Release sign-off
     needs: [validation]
     permissions:
       contents: read
@@ -637,7 +638,7 @@ def publish_job(kind, needs, cond):
     reg = f"\n      registry: {C('registry')}" if kind == 'image' else ''
     return f"""
   publish:
-    name: Publicar release
+    name: Publish release
     needs: {needs}
     if: {cond}
     permissions:
@@ -671,7 +672,7 @@ def backmerge_job(needs):
       contents: read
     steps:
       # Token de la App: un PR creado con GITHUB_TOKEN no dispara los checks
-      - name: Token · repositorio (crear PR)
+      - name: Token · repo
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -681,7 +682,7 @@ def backmerge_job(needs):
           repositories: {E('github.event.repository.name')}
           permission-contents: read
           permission-pull-requests: write
-      - name: Back-merge · PR main → {E('inputs.backmerge-to')}
+      - name: Open back-merge PR
         uses: {act('shared/gitflow-backmerge')}
         with:
           github-token: {E('steps.token.outputs.token')}
@@ -717,7 +718,7 @@ ms_rb = header('pipeline-ms-rollback', """# ORQUESTADOR · backend-ms · ROLLBAC
 #   Solo a versiones ya desplegadas en el ambiente (historial de platform-charts); por defecto la anterior MENOR.
 #   Argo Rollouts aplica rollbackWindow (sin repetir canary). prod exige la aprobación del environment.""", ms_rb_in) + rollback_validation('ms') + f"""
   resolve:
-    name: Resolver versión destino
+    name: Resolve version
     needs: validation
     runs-on: {C('runner')}
     timeout-minutes: 5
@@ -727,7 +728,7 @@ ms_rb = header('pipeline-ms-rollback', """# ORQUESTADOR · backend-ms · ROLLBAC
       target-tag: {E('steps.history.outputs.target-tag')}
       source-revision: {E('steps.history.outputs.source-revision')}
     steps:
-      - name: Token · platform-charts (lectura)
+      - name: Token · charts
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -736,7 +737,7 @@ ms_rb = header('pipeline-ms-rollback', """# ORQUESTADOR · backend-ms · ROLLBAC
           owner: {E('github.repository_owner')}
           repositories: platform-charts
           permission-contents: read
-      - name: Checkout · platform-charts (historial)
+      - name: Checkout charts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: {E('github.repository_owner')}/platform-charts
@@ -744,7 +745,7 @@ ms_rb = header('pipeline-ms-rollback', """# ORQUESTADOR · backend-ms · ROLLBAC
           path: platform-charts
           fetch-depth: 0
           persist-credentials: false
-      - name: GitOps · resolver versión destino
+      - name: Resolve version
         id: history
         uses: {act('platform-engineering/gitops-history')}
         with:
@@ -848,7 +849,7 @@ fn_dev = header('pipeline-fn-dev', """# ORQUESTADOR · backend-fun (Azure Functi
     + fn_build_job(E('needs.validation.outputs.tag'), cond=APP_CHANGED) \
     + fn_deploy_job('deploy-dev', 'dev', '[validation, build]', E('needs.validation.outputs.tag'), 'artifact', 'AZURE_CLIENT_ID_DEV') \
     + api_publish_job('api-dev', 'dev', '[validation, deploy-dev]', E('needs.deploy-dev.outputs.url'), E('needs.validation.outputs.tag'), 'AZURE_CLIENT_ID_DEV') \
-    + regression_job('regression-dev', 'Regresión dev', 'dev', '[validation, deploy-dev]', 'AZURE_CLIENT_ID_DEV', 'url', E('needs.deploy-dev.outputs.url'), function_app=True)
+    + regression_job('regression-dev', 'Regression dev', 'dev', '[validation, deploy-dev]', 'AZURE_CLIENT_ID_DEV', 'url', E('needs.deploy-dev.outputs.url'), function_app=True)
 open(f'{OUT}/pipeline-fn-dev.yml', 'w').write(fn_dev)
 
 fn_rel_in = FN_IN + REL_EXTRA
@@ -862,7 +863,7 @@ fn_rel = header('pipeline-fn-release', """# ORQUESTADOR · backend-fun · rama d
     + tag_rc_job('[validation, build]', 'function-package', 'assets') \
     + fn_deploy_job('deploy-qa', 'qa', '[validation, tag-rc]', E('needs.validation.outputs.tag'), 'artifact', 'AZURE_CLIENT_ID_QA') \
     + api_publish_job('api-qa', 'qa', '[validation, deploy-qa]', E('needs.deploy-qa.outputs.url'), E('needs.validation.outputs.tag'), 'AZURE_CLIENT_ID_QA') \
-    + regression_job('regression-qa', 'Regresión qa', 'qa', '[validation, deploy-qa]', 'AZURE_CLIENT_ID_QA', 'url', E('needs.deploy-qa.outputs.url'), function_app=True) \
+    + regression_job('regression-qa', 'Regression qa', 'qa', '[validation, deploy-qa]', 'AZURE_CLIENT_ID_QA', 'url', E('needs.deploy-qa.outputs.url'), function_app=True) \
     + perf_job('[validation, deploy-qa, regression-qa]', E('needs.deploy-qa.outputs.url')) \
     + dast_job('deploy-qa', E('needs.deploy-qa.outputs.url')) \
     + gates_job('[validation, deploy-qa, regression-qa, performance-qa, dast-qa]', ['regression-qa', 'performance-qa', 'dast-qa']) \
@@ -891,7 +892,7 @@ fn_rb = header('pipeline-fn-rollback', """# ORQUESTADOR · backend-fun · ROLLBA
 #   prod sin versión -> swap inverso de slots (inmediato: la versión anterior quedó en staging).
 #   con versión      -> redeploy del zip del GitHub Release de ese tag (rc en dev/qa, final en prod).""", fn_rb_in) + rollback_validation('fn') + f"""
   resolve:
-    name: Resolver modo de rollback
+    name: Resolve mode
     needs: validation
     runs-on: {C('runner')}
     timeout-minutes: 3
@@ -900,7 +901,7 @@ fn_rb = header('pipeline-fn-rollback', """# ORQUESTADOR · backend-fun · ROLLBA
     outputs:
       source: {E('steps.v.outputs.source')}
     steps:
-      - name: Rollback · resolver modo
+      - name: Resolve mode
         id: v
         env:
           ENVIRONMENT: {E('inputs.environment')}
@@ -978,7 +979,7 @@ def mobile_distribute_job(platform, stage, needs, build_expr="needs.validation.o
     fbl = f"\n      firebase-app-id: {fb}\n      gcp-wif-provider: {C('gcp-wif-provider')}\n      gcp-service-account: {C('gcp-service-account')}" if firebase else ''
     return f"""
   {stage}-{platform}:
-    name: Distribución {stage} {platform}
+    name: Distribute {stage} {platform}
     needs: {needs}
     if: {cond}
     permissions:
@@ -1040,7 +1041,7 @@ mob_rel = header('pipeline-mobile-release', """# ORQUESTADOR · mobile · rama d
     + validation_job('release', 'mobile') \
     + mobile_build_job('android') + mobile_build_job('ios') + f"""
   tag-rc:
-    name: Tag rc
+    name: Tag RC
     needs: [validation, build-android, build-ios]
     if: always() && needs.validation.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     permissions:
@@ -1054,7 +1055,7 @@ mob_rel = header('pipeline-mobile-release', """# ORQUESTADOR · mobile · rama d
     + mobile_distribute_job('ios', 'qa', '[validation, tag-rc]') \
     + kobiton_job('android') + kobiton_job('ios') + f"""
   gates:
-    name: Gates qa
+    name: QA gates
     if: always() && needs.tag-rc.result == 'success'
     needs: [validation, tag-rc, qa-android, qa-ios, e2e-android, e2e-ios]
     runs-on: {C('runner')}
@@ -1065,7 +1066,7 @@ mob_rel = header('pipeline-mobile-release', """# ORQUESTADOR · mobile · rama d
       passed: {E('steps.eval.outputs.passed')}
     steps:
       # skipped = plataforma que el stack no tiene
-      - name: Gates · evaluar resultados
+      - name: Evaluate gates
         id: eval
         env:
           NEEDS: {E('toJSON(needs)')}
@@ -1075,18 +1076,19 @@ mob_rel = header('pipeline-mobile-release', """# ORQUESTADOR · mobile · rama d
           if echo "$NEEDS" | jq -e '[.[].result] | all(. == "success" or . == "skipped")' >/dev/null; then P=true; else P=false; fi
           echo "passed=$P" >> "$GITHUB_OUTPUT"
           [[ "$P" == "true" ]] || {{ echo "::error::Gates de qa no aprobados"; exit 1; }}
-      - name: Port · gates del rc
-        if: always() && needs.validation.outputs.port-enabled == 'true'
-        uses: {act('platform-engineering/port-report')}
-        with:
-          client-id: {E('secrets.PORT_CLIENT_ID')}
-          client-secret: {E('secrets.PORT_CLIENT_SECRET')}
-          blueprint: release
-          identifier: {C('service-name')}-{E('needs.validation.outputs.tag')}
-          title: {C('service-name')} {E('needs.validation.outputs.tag')}
-          properties: >-
-            {{"regression": "{E("(needs.e2e-android.result == 'failure' || needs.e2e-ios.result == 'failure') && 'failure' || 'success'")}", "status": "built"}}
-          relations: '{{"service": "{C('service-name')}"}}'
+      # TEMPORAL: Port deshabilitado
+      # - name: Port · gates
+      #   if: always() && needs.validation.outputs.port-enabled == 'true'
+      #   uses: {act('platform-engineering/port-report')}
+      #   with:
+      #     client-id: {E('secrets.PORT_CLIENT_ID')}
+      #     client-secret: {E('secrets.PORT_CLIENT_SECRET')}
+      #     blueprint: release
+      #     identifier: {C('service-name')}-{E('needs.validation.outputs.tag')}
+      #     title: {C('service-name')} {E('needs.validation.outputs.tag')}
+      #     properties: >-
+      #       {{"regression": "{E("(needs.e2e-android.result == 'failure' || needs.e2e-ios.result == 'failure') && 'failure' || 'success'")}", "status": "built"}}
+      #     relations: '{{"service": "{C('service-name')}"}}'
 """ + prod_nested_job('mobile', f"""      stack: {E('inputs.stack')}
       android-package: {E('inputs.android-package')}
       ios-bundle-id: {E('inputs.ios-bundle-id')}
@@ -1102,7 +1104,7 @@ mob_prod = header('pipeline-mobile-prod', "# ORQUESTADOR · mobile · PRODUCCIÓ
                   + "\n#   (cada uno, tras la aprobación de prod, crea el tag vX.Y.Z + Release pre-release con los assets del rc) ─ publicar Release (Latest) + Port released ─ back-merge",
                   mob_prod_in) + prod_validation('mobile') + release_final_job('assets') + f"""
   build-info:
-    name: Leer build numbers del rc
+    name: Read RC builds
     needs: validation
     runs-on: {C('runner')}
     timeout-minutes: 3
@@ -1112,7 +1114,7 @@ mob_prod = header('pipeline-mobile-prod', "# ORQUESTADOR · mobile · PRODUCCIÓ
       android: {E('steps.bi.outputs.android')}
       ios: {E('steps.bi.outputs.ios')}
     steps:
-      - name: Release · leer build-info del rc
+      - name: Read RC build info
         id: bi
         env:
           GH_TOKEN: {E('github.token')}
@@ -1139,7 +1141,7 @@ mob_rb = header('pipeline-mobile-rollback', """# ORQUESTADOR · mobile · "ROLLB
 #   (Play: halt del rollout escalonado · App Store: pausa del phased release) y se corrige con un hotfix (nuevo build).
 #   Mitigación inmediata recomendada: feature flags / remote config para apagar la funcionalidad afectada.""", mob_rb_in) + rollback_validation('mobile', 'prod') + f"""
   resolve:
-    name: Resolver build en producción
+    name: Resolve prod build
     needs: validation
     runs-on: {C('runner')}
     timeout-minutes: 3
@@ -1148,7 +1150,7 @@ mob_rb = header('pipeline-mobile-rollback', """# ORQUESTADOR · mobile · "ROLLB
     outputs:
       build-number: {E('steps.r.outputs.build')}
     steps:
-      - name: Release · leer build-info en producción
+      - name: Read prod build info
         id: r
         env:
           GH_TOKEN: {E('github.token')}
@@ -1164,7 +1166,7 @@ mob_rb = header('pipeline-mobile-rollback', """# ORQUESTADOR · mobile · "ROLLB
           echo "### Halt $PLATFORM v$VERSION" >> "$GITHUB_STEP_SUMMARY"
 
   halt:
-    name: Detener rollout {E('inputs.platform')}
+    name: Halt rollout {E('inputs.platform')}
     needs: [validation, resolve]
     permissions:
       contents: read

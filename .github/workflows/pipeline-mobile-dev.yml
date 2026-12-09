@@ -59,7 +59,7 @@ permissions:
 
 jobs:
   validation:
-    name: Validación
+    name: Validate
     permissions:
       contents: read
       actions: read
@@ -126,7 +126,7 @@ jobs:
       IOS_ADHOC_PROFILE_BASE64: ${{ secrets.IOS_ADHOC_PROFILE_BASE64 }}
 
   dev-android:
-    name: Distribución dev android
+    name: Distribute dev android
     needs: [validation, build-android]
     if: contains(fromJSON('["android","react-native"]'), inputs.stack)
     permissions:
@@ -155,7 +155,7 @@ jobs:
       PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
 
   dev-ios:
-    name: Distribución dev ios
+    name: Distribute dev ios
     needs: [validation, build-ios]
     if: contains(fromJSON('["ios","react-native"]'), inputs.stack)
     permissions:

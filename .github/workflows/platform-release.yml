@@ -73,7 +73,7 @@ permissions:
 
 jobs:
   rc:
-    name: Tag rc · ${{ inputs.tag }}
+    name: Tag RC · ${{ inputs.tag }}
     if: inputs.mode == 'rc'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -81,18 +81,18 @@ jobs:
       contents: write
       actions: read
     steps:
-      - name: Validar inputs
+      - name: Validate inputs
         env:
           TAG: ${{ inputs.tag }}
         run: '[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]] || { echo "::error::tag rc inválido"; exit 1; }'
-      - name: Assets · descargar del run
+      - name: Download assets
         if: inputs.assets-artifact != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: ${{ inputs.assets-artifact }}
           merge-multiple: true
           path: .release-assets
-      - name: Git · tag rc y pre-release
+      - name: Tag RC
         uses: cvch29/platform-actions/shared/release-tag@main
         with:
           github-token: ${{ github.token }}
@@ -100,7 +100,7 @@ jobs:
           assets-dir: ${{ inputs.assets-artifact != '' && '.release-assets' || '' }}
 
   promote:
-    name: Sign-off release · ${{ inputs.tag }}
+    name: Release sign-off · ${{ inputs.tag }}
     if: inputs.mode == 'promote'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -111,7 +111,7 @@ jobs:
     outputs:
       digest: ${{ steps.promote.outputs.digest }}
     steps:
-      - name: Validar inputs
+      - name: Validate inputs
         env:
           TAG: ${{ inputs.tag }}
           RC: ${{ inputs.source-rc-tag }}
@@ -123,7 +123,7 @@ jobs:
           [[ "$KIND" != "image" || -n "$REGISTRY" ]] || { echo "::error::registry requerido para artifact-kind image"; exit 1; }
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$RC" == "$TAG"-rc.* ]] || { echo "::error::tag final o source-rc-tag inválido"; exit 1; }
 
-      - name: Azure · login OIDC
+      - name: Azure login
         if: inputs.artifact-kind == 'image'
         uses: cvch29/platform-actions/shared/azure-login@main
         with:
@@ -131,7 +131,7 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Imagen · promover rc → final (mismo digest)
+      - name: Promote image
         id: promote
         if: inputs.artifact-kind == 'image'
         uses: cvch29/platform-actions/platform-engineering/image-promote@main
@@ -141,7 +141,7 @@ jobs:
           source-tag: ${{ inputs.source-rc-tag }}
           target-tag: ${{ inputs.tag }}
 
-      - name: Resumen
+      - name: Summary
         env:
           TAG: ${{ inputs.tag }}
           RC: ${{ inputs.source-rc-tag }}
@@ -152,44 +152,45 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   publish:
-    name: Publicar release · ${{ inputs.tag }}
+    name: Publish release · ${{ inputs.tag }}
     if: inputs.mode == 'publish'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: write
     steps:
-      - name: Validar inputs
+      - name: Validate inputs
         env:
           TAG: ${{ inputs.tag }}
           RC: ${{ inputs.source-rc-tag }}
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$RC" == "$TAG"-rc.* ]] || { echo "::error::tag final o source-rc-tag inválido"; exit 1; }
 
-      - name: GitHub Release · publicar (Latest)
+      - name: Publish GitHub release
         id: publish
         uses: cvch29/platform-actions/shared/release-publish@main
         with:
           github-token: ${{ github.token }}
           tag: ${{ inputs.tag }}
 
-      - name: Port · registrar release
-        if: inputs.port-enabled
-        uses: cvch29/platform-actions/platform-engineering/port-report@main
-        with:
-          client-id: ${{ secrets.PORT_CLIENT_ID }}
-          client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
-          blueprint: release
-          identifier: ${{ inputs.service-name }}-${{ inputs.tag }}
-          title: ${{ inputs.service-name }} ${{ inputs.tag }}
-          properties: >-
-            {"version": "${{ inputs.tag }}", "status": "released", "promotedFrom": "${{ inputs.source-rc-tag }}", "artifactKind": "${{ inputs.artifact-kind }}",
-             "image": "${{ inputs.artifact-kind == 'image' && format('{0}/{1}:{2}', inputs.registry, inputs.service-name, inputs.tag) || 'github-release-assets' }}",
-             "releaseUrl": "${{ steps.publish.outputs.url }}"}
-          relations: '{"service": "${{ inputs.service-name }}"}'
+      # TEMPORAL: Port deshabilitado
+      # - name: Port · release
+      #   if: inputs.port-enabled
+      #   uses: cvch29/platform-actions/platform-engineering/port-report@main
+      #   with:
+      #     client-id: ${{ secrets.PORT_CLIENT_ID }}
+      #     client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
+      #     blueprint: release
+      #     identifier: ${{ inputs.service-name }}-${{ inputs.tag }}
+      #     title: ${{ inputs.service-name }} ${{ inputs.tag }}
+      #     properties: >-
+      #       {"version": "${{ inputs.tag }}", "status": "released", "promotedFrom": "${{ inputs.source-rc-tag }}", "artifactKind": "${{ inputs.artifact-kind }}",
+      #        "image": "${{ inputs.artifact-kind == 'image' && format('{0}/{1}:{2}', inputs.registry, inputs.service-name, inputs.tag) || 'github-release-assets' }}",
+      #        "releaseUrl": "${{ steps.publish.outputs.url }}"}
+      #     relations: '{"service": "${{ inputs.service-name }}"}'
 
   final:
-    name: Release final · ${{ inputs.tag }}
+    name: Promote · ${{ inputs.tag }}
     if: inputs.mode == 'final'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -198,7 +199,7 @@ jobs:
       contents: write
       id-token: write
     steps:
-      - name: Validar inputs
+      - name: Validate inputs
         env:
           TAG: ${{ inputs.tag }}
           RC: ${{ inputs.source-rc-tag }}
@@ -215,7 +216,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Azure · login OIDC
+      - name: Azure login
         if: inputs.artifact-kind == 'image'
         uses: cvch29/platform-actions/shared/azure-login@main
         with:
@@ -223,7 +224,7 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Imagen · promover rc → final (mismo digest)
+      - name: Promote image
         id: promote
         if: inputs.artifact-kind == 'image'
         uses: cvch29/platform-actions/platform-engineering/image-promote@main
@@ -233,7 +234,7 @@ jobs:
           source-tag: ${{ inputs.source-rc-tag }}
           target-tag: ${{ inputs.tag }}
 
-      - name: Assets · copiar del rc (sha256 verificado)
+      - name: Copy RC assets
         if: inputs.artifact-kind == 'assets'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -245,7 +246,7 @@ jobs:
           gh release download "$RC" --repo "$REPO" --dir .release-assets
           cd .release-assets
           for f in SHA256SUMS* *.sha256; do [[ -f "$f" ]] && shasum -a 256 -c "$f"; done
-      - name: Git · tag final y GitHub Release
+      - name: Tag release
         uses: cvch29/platform-actions/shared/release-tag@main
         with:
           github-token: ${{ github.token }}
@@ -253,7 +254,7 @@ jobs:
           source-rc-tag: ${{ inputs.source-rc-tag }}
           assets-dir: ${{ inputs.artifact-kind == 'assets' && '.release-assets' || '' }}
 
-      # - name: Port · registrar release
+      # - name: Port · release
       #   if: inputs.port-enabled
       #   uses: cvch29/platform-actions/platform-engineering/port-report@main
       #   with:

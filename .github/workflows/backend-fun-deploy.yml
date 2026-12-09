@@ -101,7 +101,7 @@ permissions:
 
 jobs:
   deploy:
-    name: ${{ inputs.change-type == 'rollback' && 'Rollback' || 'Deploy' }} · ${{ inputs.service-name }} ${{ inputs.version }} → ${{ inputs.environment }}
+    name: ${{ inputs.change-type == 'rollback' && 'Rollback' || 'Deploy' }} · ${{ inputs.environment }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment:
@@ -115,7 +115,7 @@ jobs:
     outputs:
       url: ${{ steps.url.outputs.url }}
     steps:
-      - name: Validar inputs
+      - name: Validate inputs
         env:
           ENVIRONMENT: ${{ inputs.environment }}
           SOURCE: ${{ inputs.package-source }}
@@ -134,7 +134,7 @@ jobs:
           esac
           [[ "$SOURCE" == "swap" || "$VERSION" =~ $RE ]] || { echo "::error::Versión $VERSION no permitida en $ENVIRONMENT"; exit 1; }
 
-      - name: Release · validar tag final
+      - name: Validate final tag
         if: inputs.release-tag != ''
         env:
           ENVIRONMENT: ${{ inputs.environment }}
@@ -147,7 +147,7 @@ jobs:
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$RC" =~ ^${TAG}-rc\.[0-9]+$ ]] || { echo "::error::release-tag / release-source-rc inválidos"; exit 1; }
           [[ "$APP_ID" =~ ^[0-9]+$ ]] || { echo "::error::platform-app-id requerido para crear el tag"; exit 1; }
 
-      - name: Token · tag y Release (App de plataforma)
+      - name: Token · release
         id: release-token
         if: inputs.release-tag != ''
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -158,7 +158,7 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
 
-      - name: Git · tag ${{ inputs.release-tag }} + Release (pre-release)
+      - name: Tag ${{ inputs.release-tag }}
         if: inputs.release-tag != ''
         uses: cvch29/platform-actions/shared/release-tag@main
         with:
@@ -168,14 +168,14 @@ jobs:
           prerelease: "true"
           copy-rc-assets: "true"
 
-      - name: Paquete · artifact de este run
+      - name: Download package
         if: inputs.package-source == 'artifact'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ inputs.package-artifact }}
           path: .pkg
 
-      - name: Paquete · asset del GitHub Release
+      - name: Download release package
         if: inputs.package-source == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -185,7 +185,7 @@ jobs:
           set -euo pipefail
           gh release download "$VERSION" --repo "$REPO" --dir .pkg --pattern "function-*.zip*"
 
-      - name: Paquete · verificar sha256
+      - name: Verify checksum
         if: inputs.package-source != 'swap'
         id: pkg
         run: |
@@ -194,14 +194,14 @@ jobs:
           shasum -a 256 -c ./*.sha256
           echo "zip=$PWD/$(ls function-*.zip | head -1)" >> "$GITHUB_OUTPUT"
 
-      - name: Azure · login OIDC
+      - name: Azure login
         uses: cvch29/platform-actions/shared/azure-login@main
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Function App · desplegar (${{ inputs.environment == 'prod' && 'slot staging' || inputs.environment }})
+      - name: Deploy function
         id: deploy
         if: inputs.package-source != 'swap'
         uses: cvch29/platform-actions/domains/backend-fun/azure-functions/deploy@main
@@ -213,7 +213,7 @@ jobs:
           version: ${{ inputs.version }}
           health-path: ${{ inputs.health-path }}
 
-      - name: Token · platform-testing-automation (lectura)
+      - name: Token · testing repo
         id: testing-token
         if: inputs.package-source != 'swap'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -224,7 +224,7 @@ jobs:
           repositories: platform-testing-automation
           permission-contents: read
 
-      - name: Function App · llave para smoke
+      - name: Get function key
         id: fnkey
         if: inputs.package-source != 'swap'
         uses: cvch29/platform-actions/domains/backend-fun/azure-functions/function-key@main
@@ -233,7 +233,7 @@ jobs:
           app-name: func-${{ inputs.service-name }}-${{ inputs.environment }}
           slot: ${{ inputs.environment == 'prod' && 'staging' || '' }}
 
-      - name: Smoke · ${{ inputs.environment == 'prod' && 'slot staging' || inputs.environment }}
+      - name: Smoke test
         if: inputs.package-source != 'swap'
         uses: cvch29/platform-actions/testing-automation/karate-tests@main
         with:
@@ -248,7 +248,7 @@ jobs:
           repo-token: ${{ steps.testing-token.outputs.token }}
           function-key: ${{ steps.fnkey.outputs.key }}
 
-      - name: Function App · swap staging → producción
+      - name: Swap slots
         if: inputs.environment == 'prod'
         uses: cvch29/platform-actions/domains/backend-fun/azure-functions/slot-swap@main
         with:
@@ -256,24 +256,25 @@ jobs:
           app-name: func-${{ inputs.service-name }}-prod
           expected-version: ${{ inputs.package-source != 'swap' && inputs.version || '' }}
 
-      - name: Resumen · URL final
+      - name: Summary
         id: url
         env:
           RG: ${{ inputs.resource-group }}
           APP: func-${{ inputs.service-name }}-${{ inputs.environment }}
         run: echo "url=https://$(az functionapp show -g "$RG" -n "$APP" --query defaultHostName -o tsv)" >> "$GITHUB_OUTPUT"
 
-      - name: Port · despliegue
-        if: always() && inputs.port-enabled
-        uses: cvch29/platform-actions/platform-engineering/port-report@main
-        with:
-          client-id: ${{ secrets.PORT_CLIENT_ID }}
-          client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
-          blueprint: deployment
-          identifier: ${{ inputs.service-name }}-${{ inputs.environment }}
-          title: ${{ inputs.service-name }} @ ${{ inputs.environment }}
-          properties: >-
-            {"environment": "${{ inputs.environment }}", "version": "${{ inputs.version }}", "changeType": "${{ inputs.change-type }}",
-             "status": "${{ job.status }}", "runtime": "azure-functions",
-             "pipelineUrl": "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"}
-          relations: '{"service": "${{ inputs.service-name }}"}'
+      # TEMPORAL: Port deshabilitado
+      # - name: Port · deploy
+      #   if: always() && inputs.port-enabled
+      #   uses: cvch29/platform-actions/platform-engineering/port-report@main
+      #   with:
+      #     client-id: ${{ secrets.PORT_CLIENT_ID }}
+      #     client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
+      #     blueprint: deployment
+      #     identifier: ${{ inputs.service-name }}-${{ inputs.environment }}
+      #     title: ${{ inputs.service-name }} @ ${{ inputs.environment }}
+      #     properties: >-
+      #       {"environment": "${{ inputs.environment }}", "version": "${{ inputs.version }}", "changeType": "${{ inputs.change-type }}",
+      #        "status": "${{ job.status }}", "runtime": "azure-functions",
+      #        "pipelineUrl": "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"}
+      #     relations: '{"service": "${{ inputs.service-name }}"}'

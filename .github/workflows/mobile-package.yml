@@ -78,7 +78,7 @@ permissions:
 
 jobs:
   package:
-    name: Build firmado · ${{ inputs.platform }} ${{ inputs.version-name }} (${{ inputs.build-number }})
+    name: Signed build · ${{ inputs.platform }}
     runs-on: ${{ inputs.platform == 'ios' && inputs.macos-runner || 'ubuntu-24.04' }}
     timeout-minutes: 60
     permissions:
@@ -88,7 +88,7 @@ jobs:
     outputs:
       artifact: mobile-${{ inputs.platform }}
     steps:
-      - name: Validar inputs
+      - name: Validate inputs
         env:
           PLATFORM: ${{ inputs.platform }}
           FRAMEWORK: ${{ inputs.framework }}
@@ -105,20 +105,20 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: React Native · prebuild nativo
+      - name: RN prebuild
         if: inputs.framework == 'react-native'
         uses: cvch29/platform-actions/domains/mobile/react-native/setup@main
         with:
           prebuild-platform: ${{ inputs.platform }}
 
       # ---------------- Android
-      - name: Android · setup
+      - name: Setup Android
         id: android
         if: inputs.platform == 'android'
         uses: cvch29/platform-actions/domains/mobile/android/setup@main
         with:
           working-directory: ${{ inputs.framework == 'react-native' && 'android' || '.' }}
-      - name: Android · AAB + APK firmados
+      - name: Build AAB and APK
         id: aab
         if: inputs.platform == 'android'
         uses: cvch29/platform-actions/domains/mobile/android/build-release@main
@@ -134,12 +134,12 @@ jobs:
           artifact-name: android-binaries
 
       # ---------------- iOS
-      - name: iOS · setup
+      - name: Setup iOS
         if: inputs.platform == 'ios'
         uses: cvch29/platform-actions/domains/mobile/ios/setup@main
         with:
           working-directory: ${{ inputs.framework == 'react-native' && 'ios' || '.' }}
-      - name: iOS · IPA App Store
+      - name: Build IPA (App Store)
         id: ipa
         if: inputs.platform == 'ios'
         uses: cvch29/platform-actions/domains/mobile/ios/build-release@main
@@ -155,7 +155,7 @@ jobs:
           certificate-password: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
           provisioning-profile-base64: ${{ secrets.IOS_APPSTORE_PROFILE_BASE64 }}
           artifact-name: ios-appstore
-      - name: iOS · IPA Ad Hoc (Firebase / Kobiton)
+      - name: Build IPA (Ad Hoc)
         id: adhoc
         if: inputs.platform == 'ios' && env.HAS_ADHOC == 'true'
         uses: cvch29/platform-actions/domains/mobile/ios/build-release@main
@@ -172,7 +172,7 @@ jobs:
           provisioning-profile-base64: ${{ secrets.IOS_ADHOC_PROFILE_BASE64 }}
           artifact-name: ios-adhoc
 
-      - name: Binarios · consolidar y build-info.json
+      - name: Package binaries
         env:
           PLATFORM: ${{ inputs.platform }}
           VN: ${{ inputs.version-name }}
@@ -194,7 +194,7 @@ jobs:
           jq -n --arg p "$PLATFORM" --arg v "$VN" --arg b "$BN" --arg id "$BID" --arg sha "$GITHUB_SHA" \
             '{platform:$p, versionName:$v, buildNumber:$b, bundleId:$id, commit:$sha}' > .mobile-dist/build-info-"$PLATFORM".json
           (cd .mobile-dist && shasum -a 256 * > SHA256SUMS-"$PLATFORM")
-      - name: Binarios · publicar artifact
+      - name: Upload binaries
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mobile-${{ inputs.platform }}

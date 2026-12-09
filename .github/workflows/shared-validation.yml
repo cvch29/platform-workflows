@@ -200,7 +200,7 @@ permissions:
 
 jobs:
   validation:
-    name: Validación · ${{ inputs.stage }}
+    name: Validate · ${{ inputs.stage }}
     runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
     timeout-minutes: 15
     permissions:
@@ -253,7 +253,7 @@ jobs:
       chaos-ref: ${{ steps.cfg.outputs.chaos-ref }}
     steps:
       # ------------------------------------------------------------------ 1) contexto
-      - name: Contexto · etapa, evento, rama y ambiente
+      - name: Check context
         id: ctx
         env:
           STAGE: ${{ inputs.stage }}
@@ -323,7 +323,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       # ------------------------------------------------------------------ 2) configuración
-      - name: Configuración · variables y secretos
+      - name: Check config
         id: cfg
         env:
           FAMILY: ${{ inputs.family }}
@@ -427,7 +427,7 @@ jobs:
       # ------------------------------------------------------------------ 3) ejecutor
       # Cuenta personal (sin equipos ni Members) o instalación sin Members/Custom properties concedidos: sin token,
       # actor-validate no puede comprobar el squad y exige maintain/admin en el repo (avisa en el log).
-      - name: Token · equipos y propiedades del repo (lectura)
+      - name: Token · org
         id: app-token
         if: steps.ctx.outputs.require-squad == 'true' && github.event.repository.owner.type == 'Organization'
         continue-on-error: true
@@ -440,7 +440,7 @@ jobs:
           permission-members: read
           permission-repository-custom-properties: read
 
-      - name: Ejecutor · permisos y squad
+      - name: Check actor
         id: actor
         uses: cvch29/platform-actions/shared/actor-validate@main
         with:
@@ -454,7 +454,7 @@ jobs:
           admin-team: ${{ vars.PLATFORM_ADMIN_TEAM || 'devsecops' }}
 
       # ------------------------------------------------------------------ 4) environments
-      - name: Environments · existen en el repo
+      - name: Check environments
         if: steps.ctx.outputs.environment != ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -476,7 +476,7 @@ jobs:
           done
 
       # ------------------------------------------------------------------ 5) cambios
-      - name: Cambios · app, CI o docs
+      - name: Detect changes
         id: changes
         if: contains(fromJSON('["pr","dev"]'), inputs.stage)
         uses: cvch29/platform-actions/shared/changed-files@main
@@ -485,7 +485,7 @@ jobs:
           app-pattern: '^(src/|app/|lib/|cmd/|internal/|tests?/|Sources/|Tests/|__tests__/|pom\.xml$|build\.gradle|settings\.gradle|gradle/|package(-lock)?\.json$|go\.(mod|sum)$|requirements.*\.txt$|function_app\.py$|host\.json$|project\.yml$|app\.json$|Dockerfile$|\.dockerignore$|helm/|api/|openapi|\.trivyignore$|CHANGELOG\.md$)'
 
       # ------------------------------------------------------------------ 6) versión
-      - name: Versión · ${{ inputs.stage == 'dev' && 'dev' || 'rc' }}
+      - name: Version · ${{ inputs.stage == 'dev' && 'dev' || 'rc' }}
         id: version
         if: contains(fromJSON('["dev","release"]'), inputs.stage)
         uses: cvch29/platform-actions/shared/version-resolve@main
@@ -493,7 +493,7 @@ jobs:
           mode: ${{ inputs.stage == 'dev' && 'dev' || 'rc' }}
           expected-version: ${{ steps.ctx.outputs.expected-version }}
 
-      - name: Release · rc a liberar
+      - name: Find RC
         id: rc
         if: inputs.stage == 'prod'
         env:
@@ -507,7 +507,7 @@ jobs:
           [[ "$RC" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]] || { echo "::error::Indica rc-tag (vX.Y.Z-rc.N) o ejecuta el workflow desde el tag del rc"; exit 1; }
           echo "tag=$RC" >> "$GITHUB_OUTPUT"
 
-      - name: Release · readiness del rc
+      - name: Check RC readiness
         id: readiness
         if: inputs.stage == 'prod'
         uses: cvch29/platform-actions/platform-engineering/release-readiness@main
@@ -518,15 +518,15 @@ jobs:
           gates-workflow: ${{ inputs.gates-workflow }}
 
       # ------------------------------------------------------------------ 7) verificación (pr / nocturno / manual)
-      - name: Secretos · gitleaks
+      - name: Secret scan
         if: inputs.stage == 'pr'
         uses: cvch29/platform-actions/security/secrets-scan@main
 
-      - name: Workflows · linters
+      - name: Lint workflows
         if: contains(fromJSON('["pr","dev"]'), inputs.stage) && steps.changes.outputs.workflows == 'true'
         uses: cvch29/platform-actions/quality/workflow-lint@main
 
-      - name: Resumen
+      - name: Summary
         env:
           STAGE: ${{ inputs.stage }}
           SERVICE: ${{ steps.cfg.outputs.service-name }}

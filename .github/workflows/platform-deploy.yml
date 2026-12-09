@@ -110,7 +110,7 @@ permissions:
 
 jobs:
   deploy:
-    name: ${{ inputs.change-type == 'rollback' && 'Rollback' || 'Deploy' }} · ${{ inputs.service-name }} ${{ inputs.image-tag }} → ${{ inputs.environment }}
+    name: ${{ inputs.change-type == 'rollback' && 'Rollback' || 'Deploy' }} · ${{ inputs.environment }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment:
@@ -124,7 +124,7 @@ jobs:
     outputs:
       gitops-revision: ${{ steps.gitops.outputs.gitops-revision }}
     steps:
-      - name: Validar inputs
+      - name: Validate inputs
         env:
           ENVIRONMENT: ${{ inputs.environment }}
           NS: ${{ inputs.namespace }}
@@ -135,7 +135,7 @@ jobs:
           [[ "$NS" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || { echo "::error::namespace inválido"; exit 1; }
           (( PORT >= 1 && PORT <= 65535 )) || { echo "::error::service-port fuera de rango"; exit 1; }
 
-      - name: Release · validar tag final
+      - name: Validate final tag
         if: inputs.release-tag != ''
         env:
           ENVIRONMENT: ${{ inputs.environment }}
@@ -148,7 +148,7 @@ jobs:
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$RC" =~ ^${TAG}-rc\.[0-9]+$ ]] || { echo "::error::release-tag / release-source-rc inválidos"; exit 1; }
           [[ "$APP_ID" =~ ^[0-9]+$ ]] || { echo "::error::platform-app-id requerido para crear el tag"; exit 1; }
 
-      - name: Token · tag y Release (App de plataforma)
+      - name: Token · release
         id: release-token
         if: inputs.release-tag != ''
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -159,7 +159,7 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
 
-      - name: Git · tag ${{ inputs.release-tag }} + Release (pre-release)
+      - name: Tag ${{ inputs.release-tag }}
         if: inputs.release-tag != ''
         uses: cvch29/platform-actions/shared/release-tag@main
         with:
@@ -169,7 +169,7 @@ jobs:
           prerelease: "true"
           copy-rc-assets: "false"
 
-      - name: Token · platform-charts (escritura)
+      - name: Token · charts
         id: gitops-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -179,20 +179,20 @@ jobs:
           repositories: platform-charts
           permission-contents: write
 
-      - name: Azure · login OIDC
+      - name: Azure login
         uses: cvch29/platform-actions/shared/azure-login@main
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: AKS · credenciales
+      - name: AKS credentials
         uses: cvch29/platform-actions/shared/aks-connect@main
         with:
           resource-group: ${{ inputs.aks-resource-group }}
           cluster-name: ${{ inputs.aks-cluster-name }}
 
-      - name: GitOps · actualizar image.tag
+      - name: Update image tag
         id: gitops
         uses: cvch29/platform-actions/platform-engineering/gitops-promote@main
         with:
@@ -204,7 +204,7 @@ jobs:
           change-type: ${{ inputs.change-type }}
           source-revision: ${{ inputs.source-revision }}
 
-      - name: Argo CD · sync y Rollout canary
+      - name: Argo CD sync
         uses: cvch29/platform-actions/platform-engineering/deploy-verify@main
         with:
           application: ${{ inputs.service-name }}-${{ inputs.environment }}
@@ -214,7 +214,7 @@ jobs:
           image-tag: ${{ inputs.image-tag }}
           trigger-sync: ${{ inputs.environment == 'prod' }}
 
-      - name: Token · platform-testing-automation (lectura)
+      - name: Token · testing repo
         id: testing-token
         if: inputs.run-smoke
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -225,7 +225,7 @@ jobs:
           repositories: platform-testing-automation
           permission-contents: read
 
-      - name: Smoke · ${{ inputs.environment }}
+      - name: Smoke test
         if: inputs.run-smoke
         uses: cvch29/platform-actions/testing-automation/karate-tests@main
         with:
@@ -239,17 +239,18 @@ jobs:
           testing-ref: ${{ inputs.testing-ref }}
           repo-token: ${{ steps.testing-token.outputs.token }}
 
-      - name: Port · registrar despliegue
-        if: always() && inputs.port-enabled && steps.gitops.outcome != 'skipped'
-        uses: cvch29/platform-actions/platform-engineering/port-report@main
-        with:
-          client-id: ${{ secrets.PORT_CLIENT_ID }}
-          client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
-          blueprint: deployment
-          identifier: ${{ inputs.service-name }}-${{ inputs.environment }}
-          title: ${{ inputs.service-name }} @ ${{ inputs.environment }}
-          properties: >-
-            {"environment": "${{ inputs.environment }}", "version": "${{ inputs.image-tag }}", "changeType": "${{ inputs.change-type }}", "runtime": "aks",
-             "status": "${{ job.status }}", "gitopsRevision": "${{ steps.gitops.outputs.gitops-revision }}",
-             "pipelineUrl": "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"}
-          relations: '{"service": "${{ inputs.service-name }}", "release": "${{ inputs.service-name }}-${{ inputs.image-tag }}"}'
+      # TEMPORAL: Port deshabilitado
+      # - name: Port · deploy
+      #   if: always() && inputs.port-enabled && steps.gitops.outcome != 'skipped'
+      #   uses: cvch29/platform-actions/platform-engineering/port-report@main
+      #   with:
+      #     client-id: ${{ secrets.PORT_CLIENT_ID }}
+      #     client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
+      #     blueprint: deployment
+      #     identifier: ${{ inputs.service-name }}-${{ inputs.environment }}
+      #     title: ${{ inputs.service-name }} @ ${{ inputs.environment }}
+      #     properties: >-
+      #       {"environment": "${{ inputs.environment }}", "version": "${{ inputs.image-tag }}", "changeType": "${{ inputs.change-type }}", "runtime": "aks",
+      #        "status": "${{ job.status }}", "gitopsRevision": "${{ steps.gitops.outputs.gitops-revision }}",
+      #        "pipelineUrl": "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"}
+      #     relations: '{"service": "${{ inputs.service-name }}", "release": "${{ inputs.service-name }}-${{ inputs.image-tag }}"}'

@@ -59,7 +59,7 @@ permissions:
 
 jobs:
   build:
-    name: Build · python (${{ inputs.mode == 'package' && 'paquete' || 'pruebas y Sonar' }})
+    name: Build · python
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 20
     permissions:
@@ -69,7 +69,7 @@ jobs:
       package-artifact: ${{ steps.pkg.outputs.artifact-name }}
       sha256: ${{ steps.pkg.outputs.sha256 }}
     steps:
-      - name: Validar inputs
+      - name: Validate inputs
         env:
           MODE: ${{ inputs.mode }}
           VERSION: ${{ inputs.version }}
@@ -89,17 +89,17 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Python · setup
+      - name: Setup Python
         uses: cvch29/platform-actions/domains/backend-fun/python/setup@main
         with:
           python-version: ${{ inputs.python-version }}
           pip-index-url: ${{ inputs.pip-index-url }}
-      - name: Python · lint, pytest, cobertura y pip-audit
+      - name: Test
         if: inputs.mode == 'verify'
         uses: cvch29/platform-actions/domains/backend-fun/python/build-test@main
         with:
           source-package: src
-      - name: Python · Sonar
+      - name: Sonar
         if: inputs.mode == 'verify'
         uses: cvch29/platform-actions/quality/sonar-scan@main
         with:
@@ -111,7 +111,7 @@ jobs:
             sonar.tests=tests
             sonar.python.version=${{ inputs.python-version }}
             sonar.python.coverage.reportPaths=coverage.xml
-      - name: Paquete · Run-From-Package
+      - name: Package
         id: pkg
         if: inputs.version != ''
         uses: cvch29/platform-actions/domains/backend-fun/python/package@main

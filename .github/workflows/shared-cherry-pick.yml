@@ -47,7 +47,7 @@ permissions:
 
 jobs:
   cherry-pick:
-    name: Cherry-pick #${{ inputs.pr-number }} → release/*
+    name: Cherry-pick #${{ inputs.pr-number }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -58,7 +58,7 @@ jobs:
     outputs:
       pr-urls: ${{ steps.pick.outputs.pr-urls }}
     steps:
-      - name: Validar inputs
+      - name: Validate inputs
         env:
           PR: ${{ inputs.pr-number }}
           APP_ID: ${{ inputs.platform-app-id }}
@@ -67,7 +67,7 @@ jobs:
           [[ "$APP_ID" =~ ^[0-9]+$ ]] || { echo "::error::platform-app-id requerido (variable PLATFORM_APP_ID)"; exit 1; }
 
       # Token de la App: GitHub firma los commits creados por la API y los PRs que abre sí disparan pr.yml
-      - name: Token · repositorio (commit + PR)
+      - name: Token · repo
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -78,7 +78,7 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
 
-      - name: Checkout (historial, main y release/*)
+      - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.main-branch }}

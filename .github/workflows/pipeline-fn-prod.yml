@@ -59,7 +59,7 @@ permissions:
 
 jobs:
   validation:
-    name: Validación
+    name: Validate
     permissions:
       contents: read
       actions: read
@@ -75,7 +75,7 @@ jobs:
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
   release:
-    name: Sign-off release
+    name: Release sign-off
     needs: [validation]
     permissions:
       contents: read
@@ -137,7 +137,7 @@ jobs:
   #     AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
 
   publish:
-    name: Publicar release
+    name: Publish release
     needs: [validation, deploy-prod]
     if: needs.deploy-prod.result == 'success'
     permissions:
@@ -163,7 +163,7 @@ jobs:
       contents: read
     steps:
       # Token de la App: un PR creado con GITHUB_TOKEN no dispara los checks
-      - name: Token · repositorio (crear PR)
+      - name: Token · repo
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -173,7 +173,7 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-contents: read
           permission-pull-requests: write
-      - name: Back-merge · PR main → ${{ inputs.backmerge-to }}
+      - name: Open back-merge PR
         uses: cvch29/platform-actions/shared/gitflow-backmerge@main
         with:
           github-token: ${{ steps.token.outputs.token }}

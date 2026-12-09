@@ -35,7 +35,7 @@ permissions:
 
 jobs:
   resolve:
-    name: Resolver
+    name: Resolve
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     outputs:
@@ -47,7 +47,7 @@ jobs:
       tfstate-storage-account: ${{ steps.cfg.outputs.tfstate-storage-account }}
       tfstate-container: ${{ steps.cfg.outputs.tfstate-container }}
     steps:
-      - name: Herramientas, AKS y state
+      - name: Resolve config
         id: cfg
         env:
           ENVIRONMENT: ${{ inputs.environment }}

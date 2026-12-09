@@ -39,7 +39,7 @@ permissions:
 
 jobs:
   validation:
-    name: Validación
+    name: Validate
     permissions:
       contents: read
       actions: read
@@ -54,7 +54,7 @@ jobs:
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
   resolve:
-    name: Resolver modo de rollback
+    name: Resolve mode
     needs: validation
     runs-on: ${{ needs.validation.outputs.runner }}
     timeout-minutes: 3
@@ -63,7 +63,7 @@ jobs:
     outputs:
       source: ${{ steps.v.outputs.source }}
     steps:
-      - name: Rollback · resolver modo
+      - name: Resolve mode
         id: v
         env:
           ENVIRONMENT: ${{ inputs.environment }}

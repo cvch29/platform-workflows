@@ -31,7 +31,7 @@ permissions:
 
 jobs:
   sast-codeql:
-    name: SAST · CodeQL ${{ inputs.stack }}
+    name: SAST · ${{ inputs.stack }}
     runs-on: ${{ inputs.stack == 'ios' && inputs.macos-runner || 'ubuntu-24.04' }}
     timeout-minutes: 45
     permissions:
@@ -44,7 +44,7 @@ jobs:
         with:
           persist-credentials: false
       # Un solo paso: solo la toolchain del stack (el job no lista las de otros stacks como skipped)
-      - name: CodeQL · ${{ inputs.stack }}
+      - name: CodeQL
         uses: cvch29/platform-actions/security/codeql-stack@main
         with:
           stack: ${{ inputs.stack }}
@@ -52,7 +52,7 @@ jobs:
           queries: security-extended
 
   sca:
-    name: SCA · dependencias y licencias
+    name: SCA
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -64,14 +64,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: SCA · Dependency Review
+      - name: Dependency review
         if: github.event_name == 'pull_request'
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: high
           deny-licenses: AGPL-1.0, AGPL-3.0, GPL-2.0, GPL-3.0, SSPL-1.0
           comment-summary-in-pr: on-failure
-      - name: SCA · Trivy
+      - name: Trivy
         uses: cvch29/platform-actions/security/sca-scan@main
         with:
           severity: ${{ inputs.severity }}

@@ -121,7 +121,7 @@ permissions:
 
 jobs:
   build:
-    name: Build · ${{ inputs.stack }} (${{ inputs.mode == 'verify' && 'pruebas, Sonar, ' || '' }}IaC e imagen)
+    name: Build · ${{ inputs.stack }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 45
     permissions:
@@ -135,7 +135,7 @@ jobs:
     env:
       DIST_PATH: ${{ inputs.stack == 'java' && 'target/extracted' || '.dist' }}
     steps:
-      - name: Validar inputs
+      - name: Validate inputs
         env:
           STACK: ${{ inputs.stack }}
           MODE: ${{ inputs.mode }}
@@ -165,7 +165,7 @@ jobs:
 
       # ======================================================== 1) build
       # Un solo paso con los pasos del stack dentro (composite): el job no lista los de otras tecnologías como skipped
-      - name: ${{ inputs.stack }} · compilar${{ inputs.mode == 'verify' && ', pruebas, Sonar' || '' }} y runtime
+      - name: Build
         uses: cvch29/platform-actions/domains/backend-ms/build@main
         with:
           stack: ${{ inputs.stack }}
@@ -179,7 +179,7 @@ jobs:
           sonar-project-key: ${{ inputs.sonar-project-key }}
 
       # ======================================================== 2) IaC
-      - name: Token · platform-charts (lectura)
+      - name: Token · charts
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -189,7 +189,7 @@ jobs:
           repositories: platform-charts
           permission-contents: read
 
-      - name: Checkout · platform-charts
+      - name: Checkout charts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.repository_owner }}/platform-charts
@@ -198,7 +198,7 @@ jobs:
           path: .platform-charts
           persist-credentials: false
 
-      - name: Helm · contrato, values (${{ inputs.environments }}) y Kyverno
+      - name: Helm checks
         uses: cvch29/platform-actions/platform-engineering/helm-validate@main
         with:
           service-name: ${{ inputs.service-name }}
@@ -226,7 +226,7 @@ jobs:
       # #     tenant-id: ${{ secrets.AZURE_TENANT_ID }}
       # #     subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      # - name: Imagen · ${{ inputs.publish && 'build y push a ACR' || 'build local' }}
+      # - name: Build image
       #   id: image
       #   uses: cvch29/platform-actions/platform-engineering/container-build@main
       #   with:
@@ -236,19 +236,19 @@ jobs:
       #     push: ${{ inputs.publish }}
       #     dist-path: ${{ env.DIST_PATH }}
 
-      # - name: Imagen · Trivy
+      # - name: Image scan
       #   uses: cvch29/platform-actions/security/container-scan@main
       #   with:
       #     image-ref: ${{ steps.image.outputs.image-ref }}
       #     severity: ${{ inputs.severity }}
 
-      # - name: Imagen · SBOM y firma Cosign
+      # - name: SBOM and sign
       #   if: inputs.publish
       #   uses: cvch29/platform-actions/security/sbom-sign@main
       #   with:
       #     image-ref: ${{ steps.image.outputs.image-ref }}
 
-      # - name: Port · registrar build
+      # - name: Port · build
       #   if: inputs.publish && inputs.port-enabled
       #   uses: cvch29/platform-actions/platform-engineering/port-report@main
       #   with:

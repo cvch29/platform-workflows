@@ -85,18 +85,18 @@ permissions:
 
 jobs:
   regression:
-    name: Regresión · ${{ inputs.service-name }} → ${{ inputs.environment }}
+    name: Regression · ${{ inputs.environment }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
       id-token: write
     steps:
-      - name: Validar inputs
+      - name: Validate inputs
         env:
           ENVIRONMENT: ${{ inputs.environment }}
         run: '[[ "$ENVIRONMENT" =~ ^(dev|qa)$ ]] || { echo "::error::La regresión corre solo en dev|qa"; exit 1; }'
-      - name: Token · platform-testing-automation (lectura)
+      - name: Token · testing repo
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -105,27 +105,27 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: platform-testing-automation
           permission-contents: read
-      - name: Azure · login OIDC
+      - name: Azure login
         if: inputs.target-mode == 'port-forward' || inputs.function-app != ''
         uses: cvch29/platform-actions/shared/azure-login@main
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-      - name: AKS · credenciales
+      - name: AKS credentials
         if: inputs.target-mode == 'port-forward'
         uses: cvch29/platform-actions/shared/aks-connect@main
         with:
           resource-group: ${{ inputs.aks-resource-group }}
           cluster-name: ${{ inputs.aks-cluster-name }}
-      - name: Function App · llave
+      - name: Get function key
         id: fnkey
         if: inputs.function-app != ''
         uses: cvch29/platform-actions/domains/backend-fun/azure-functions/function-key@main
         with:
           resource-group: ${{ inputs.function-resource-group }}
           app-name: ${{ inputs.function-app }}
-      - name: Karate · @regression
+      - name: Karate tests
         uses: cvch29/platform-actions/testing-automation/karate-tests@main
         with:
           suite: regression

@@ -71,7 +71,7 @@ permissions:
 
 jobs:
   validation:
-    name: Validación
+    name: Validate
     permissions:
       contents: read
       actions: read
@@ -100,7 +100,7 @@ jobs:
       pip-index-url: ${{ needs.validation.outputs.nexus-pypi-url }}
 
   tag-rc:
-    name: Tag rc
+    name: Tag RC
     needs: [validation, build]
     permissions:
       contents: write
@@ -160,7 +160,7 @@ jobs:
   #     AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
 
   regression-qa:
-    name: Regresión qa
+    name: Regression qa
     needs: [validation, deploy-qa]
     permissions:
       contents: read
@@ -185,7 +185,7 @@ jobs:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
 
   performance-qa:
-    name: Rendimiento qa
+    name: Performance qa
     needs: [validation, deploy-qa, regression-qa]
     if: needs.validation.outputs.hotfix != 'true' || inputs.run-performance-on-hotfix
     permissions:
@@ -220,7 +220,7 @@ jobs:
       scan-type: api
 
   gates:
-    name: Gates qa
+    name: QA gates
     if: always() && needs.deploy-qa.result == 'success'
     needs: [validation, deploy-qa, regression-qa, performance-qa, dast-qa]
     runs-on: ${{ needs.validation.outputs.runner }}
@@ -231,7 +231,7 @@ jobs:
       passed: ${{ steps.eval.outputs.passed }}
     steps:
       # skipped solo se permite en pruebas opcionales de hotfix
-      - name: Gates · evaluar resultados
+      - name: Evaluate gates
         id: eval
         env:
           REGRESSION_QA: ${{ needs.regression-qa.result }}
@@ -247,20 +247,21 @@ jobs:
           done
           echo "passed=$PASSED" >> "$GITHUB_OUTPUT"
           [[ "$PASSED" == "true" ]] || { echo "::error::Gates de qa no aprobados: el rc no puede liberarse"; exit 1; }
-      - name: Port · gates del rc
-        if: always() && needs.validation.outputs.port-enabled == 'true'
-        uses: cvch29/platform-actions/platform-engineering/port-report@main
-        with:
-          client-id: ${{ secrets.PORT_CLIENT_ID }}
-          client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
-          blueprint: release
-          identifier: ${{ needs.validation.outputs.service-name }}-${{ needs.validation.outputs.tag }}
-          title: ${{ needs.validation.outputs.service-name }} ${{ needs.validation.outputs.tag }}
-          properties: '{"regression": "${{ needs.regression-qa.result }}", "performance": "${{ needs.performance-qa.result }}", "dast": "${{ needs.dast-qa.result }}"}'
-          relations: '{"service": "${{ needs.validation.outputs.service-name }}"}'
+      # TEMPORAL: Port deshabilitado
+      # - name: Port · gates
+      #   if: always() && needs.validation.outputs.port-enabled == 'true'
+      #   uses: cvch29/platform-actions/platform-engineering/port-report@main
+      #   with:
+      #     client-id: ${{ secrets.PORT_CLIENT_ID }}
+      #     client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
+      #     blueprint: release
+      #     identifier: ${{ needs.validation.outputs.service-name }}-${{ needs.validation.outputs.tag }}
+      #     title: ${{ needs.validation.outputs.service-name }} ${{ needs.validation.outputs.tag }}
+      #     properties: '{"regression": "${{ needs.regression-qa.result }}", "performance": "${{ needs.performance-qa.result }}", "dast": "${{ needs.dast-qa.result }}"}'
+      #     relations: '{"service": "${{ needs.validation.outputs.service-name }}"}'
 
   prod:
-    name: Producción
+    name: Production
     needs: [validation, gates]
     if: inputs.promote-to-prod && needs.gates.outputs.passed == 'true'
     permissions:

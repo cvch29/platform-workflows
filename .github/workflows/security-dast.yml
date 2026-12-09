@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   dast:
-    name: DAST · ${{ inputs.target-url }}
+    name: DAST
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
@@ -29,7 +29,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: ZAP · escaneo
+      - name: ZAP scan
         uses: cvch29/platform-actions/security/dast-scan@main
         with:
           target-url: ${{ inputs.target-url }}

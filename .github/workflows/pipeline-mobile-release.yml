@@ -79,7 +79,7 @@ permissions:
 
 jobs:
   validation:
-    name: Validación
+    name: Validate
     permissions:
       contents: read
       actions: read
@@ -146,7 +146,7 @@ jobs:
       IOS_ADHOC_PROFILE_BASE64: ${{ secrets.IOS_ADHOC_PROFILE_BASE64 }}
 
   tag-rc:
-    name: Tag rc
+    name: Tag RC
     needs: [validation, build-android, build-ios]
     if: always() && needs.validation.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     permissions:
@@ -158,7 +158,7 @@ jobs:
       assets-artifact: mobile-*
 
   qa-android:
-    name: Distribución qa android
+    name: Distribute qa android
     needs: [validation, tag-rc]
     if: contains(fromJSON('["android","react-native"]'), inputs.stack)
     permissions:
@@ -187,7 +187,7 @@ jobs:
       PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
 
   qa-ios:
-    name: Distribución qa ios
+    name: Distribute qa ios
     needs: [validation, tag-rc]
     if: contains(fromJSON('["ios","react-native"]'), inputs.stack)
     permissions:
@@ -254,7 +254,7 @@ jobs:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
 
   gates:
-    name: Gates qa
+    name: QA gates
     if: always() && needs.tag-rc.result == 'success'
     needs: [validation, tag-rc, qa-android, qa-ios, e2e-android, e2e-ios]
     runs-on: ${{ needs.validation.outputs.runner }}
@@ -265,7 +265,7 @@ jobs:
       passed: ${{ steps.eval.outputs.passed }}
     steps:
       # skipped = plataforma que el stack no tiene
-      - name: Gates · evaluar resultados
+      - name: Evaluate gates
         id: eval
         env:
           NEEDS: ${{ toJSON(needs) }}
@@ -275,21 +275,22 @@ jobs:
           if echo "$NEEDS" | jq -e '[.[].result] | all(. == "success" or . == "skipped")' >/dev/null; then P=true; else P=false; fi
           echo "passed=$P" >> "$GITHUB_OUTPUT"
           [[ "$P" == "true" ]] || { echo "::error::Gates de qa no aprobados"; exit 1; }
-      - name: Port · gates del rc
-        if: always() && needs.validation.outputs.port-enabled == 'true'
-        uses: cvch29/platform-actions/platform-engineering/port-report@main
-        with:
-          client-id: ${{ secrets.PORT_CLIENT_ID }}
-          client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
-          blueprint: release
-          identifier: ${{ needs.validation.outputs.service-name }}-${{ needs.validation.outputs.tag }}
-          title: ${{ needs.validation.outputs.service-name }} ${{ needs.validation.outputs.tag }}
-          properties: >-
-            {"regression": "${{ (needs.e2e-android.result == 'failure' || needs.e2e-ios.result == 'failure') && 'failure' || 'success' }}", "status": "built"}
-          relations: '{"service": "${{ needs.validation.outputs.service-name }}"}'
+      # TEMPORAL: Port deshabilitado
+      # - name: Port · gates
+      #   if: always() && needs.validation.outputs.port-enabled == 'true'
+      #   uses: cvch29/platform-actions/platform-engineering/port-report@main
+      #   with:
+      #     client-id: ${{ secrets.PORT_CLIENT_ID }}
+      #     client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
+      #     blueprint: release
+      #     identifier: ${{ needs.validation.outputs.service-name }}-${{ needs.validation.outputs.tag }}
+      #     title: ${{ needs.validation.outputs.service-name }} ${{ needs.validation.outputs.tag }}
+      #     properties: >-
+      #       {"regression": "${{ (needs.e2e-android.result == 'failure' || needs.e2e-ios.result == 'failure') && 'failure' || 'success' }}", "status": "built"}
+      #     relations: '{"service": "${{ needs.validation.outputs.service-name }}"}'
 
   prod:
-    name: Producción
+    name: Production
     needs: [validation, gates]
     if: inputs.promote-to-prod && needs.gates.outputs.passed == 'true'
     permissions:
