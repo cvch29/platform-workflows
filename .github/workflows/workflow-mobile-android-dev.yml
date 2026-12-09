@@ -97,6 +97,8 @@ jobs:
       port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
       PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+      KOBITON_USERNAME: ${{ secrets.KOBITON_USERNAME }}
+      KOBITON_API_KEY: ${{ secrets.KOBITON_API_KEY }}
       PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
       PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
 

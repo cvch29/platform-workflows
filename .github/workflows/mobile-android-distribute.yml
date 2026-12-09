@@ -1,10 +1,10 @@
 name: mobile-android-distribute
 
-# [mobile · android] Distribución por ambiente de un build firmado (siempre el mismo binario a lo largo del flujo):
-#   dev  -> Firebase App Distribution, grupo dev-team (APK)
-#   qa   -> Google Play track internal (+ Firebase grupo qa-team)
-#   prod -> Play: promote internal -> production con rollout escalonado
-#   halt -> rollback: detener el rollout en Play
+# [mobile · android] Distribución por ambiente del MISMO build firmado, un job por destino (fallan, se reintentan y
+# reciben secretos por separado: el job de Firebase no ve las llaves de la store ni el de Kobiton las de GCP).
+#   firebase (dev | qa) .. Firebase App Distribution del APK (grupos dev-team / qa-team) · obligatorio
+#   kobiton (dev | qa) ... APK al App Repository de Kobiton (outputs para pruebas manuales y E2E)
+#   store (qa|prod|halt) . qa: Play internal · prod: tag final + promote internal -> production (rollout) · halt: detener rollout
 on:
   workflow_call:
     inputs:
@@ -81,26 +81,123 @@ on:
       PLAY_SERVICE_ACCOUNT_JSON:
         description: "Service account de Play Console (qa / prod / halt)."
         required: false
+      KOBITON_USERNAME:
+        description: "Usuario de Kobiton (dev / qa)."
+        required: false
+      KOBITON_API_KEY:
+        description: "API key de Kobiton (dev / qa)."
+        required: false
       PORT_CLIENT_ID:
         description: "Client ID de Port."
         required: false
       PORT_CLIENT_SECRET:
         description: "Client secret de Port."
         required: false
+    outputs:
+      kobiton-app:
+        description: "Versión subida a Kobiton (kobiton-store:v<versionId>; dev / qa)."
+        value: ${{ jobs.kobiton.outputs.app }}
+      kobiton-app-id:
+        description: "ID de la app en Kobiton (vacío si la API no lo devuelve)."
+        value: ${{ jobs.kobiton.outputs.app-id }}
+      kobiton-version-id:
+        description: "ID de la versión en Kobiton."
+        value: ${{ jobs.kobiton.outputs.version-id }}
 
 permissions:
   contents: read
 
 jobs:
-  distribute:
-    name: Distribute ${{ inputs.stage }}
+  validate:
+    name: Validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Validate inputs
+        env:
+          STAGE: ${{ inputs.stage }}
+          BIN: ${{ inputs.binaries-artifact }}
+        run: |
+          set -euo pipefail
+          [[ "$STAGE" =~ ^(dev|qa|prod|halt)$ ]] || { echo "::error::stage inválido"; exit 1; }
+          if [[ "$STAGE" =~ ^(dev|qa)$ ]]; then [[ -n "$BIN" ]] || { echo "::error::binaries-artifact requerido en $STAGE"; exit 1; }; fi
+
+  firebase:
+    name: Firebase
+    if: contains(fromJSON('["dev","qa"]'), inputs.stage)
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment:
+      name: ${{ inputs.stage }}
+    permissions:
+      contents: read
+      id-token: write # WIF de GCP
+      actions: read
+    steps:
+      - name: Download binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.binaries-artifact }}
+          path: .bin
+      - name: Validate Firebase
+        env:
+          FB_APP: ${{ inputs.firebase-app-id }}
+          WIF: ${{ inputs.gcp-wif-provider }}
+          GSA: ${{ inputs.gcp-service-account }}
+        run: |
+          set -euo pipefail
+          [[ "$FB_APP" =~ ^1:[0-9]+:android:[0-9a-f]+$ ]] || { echo "::error::firebase-app-id Android requerido en dev/qa (1:<n>:android:<hex>)"; exit 1; }
+          [[ -n "$WIF" && -n "$GSA" ]] || { echo "::error::Faltan GCP_WIF_PROVIDER / GCP_FIREBASE_SERVICE_ACCOUNT para Firebase"; exit 1; }
+      - name: Firebase App Distribution
+        uses: cvch29/platform-actions/domains/mobile/distribute/firebase@main
+        with:
+          app-id: ${{ inputs.firebase-app-id }}
+          file: .bin/app-release.apk
+          groups: ${{ inputs.stage == 'dev' && 'dev-team' || 'qa-team' }}
+          release-notes: ${{ inputs.service-name }} ${{ inputs.version-name }} (${{ inputs.build-number }}) · ${{ github.ref_name }}
+          workload-identity-provider: ${{ inputs.gcp-wif-provider }}
+          service-account: ${{ inputs.gcp-service-account }}
+
+  kobiton:
+    name: Kobiton
+    if: contains(fromJSON('["dev","qa"]'), inputs.stage)
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      app: ${{ steps.kobiton.outputs.app }}
+      app-id: ${{ steps.kobiton.outputs.app-id }}
+      version-id: ${{ steps.kobiton.outputs.version-id }}
+    steps:
+      - name: Download binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.binaries-artifact }}
+          path: .bin
+      - name: Upload to Kobiton
+        id: kobiton
+        uses: cvch29/platform-actions/domains/mobile/distribute/kobiton@main
+        with:
+          file: .bin/app-release.apk
+          kobiton-username: ${{ secrets.KOBITON_USERNAME }}
+          kobiton-api-key: ${{ secrets.KOBITON_API_KEY }}
+
+  # Tag final + store en el MISMO job: el tag se crea tras la aprobación del environment prod y una sola aprobación cubre ambos
+  store:
+    name: Google Play
+    if: contains(fromJSON('["qa","prod","halt"]'), inputs.stage)
+    needs: validate
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment:
       name: ${{ inputs.stage == 'halt' && 'prod' || inputs.stage }}
     permissions:
       contents: read
-      id-token: write
       actions: read
     steps:
       - name: Validate inputs
@@ -108,18 +205,9 @@ jobs:
           STAGE: ${{ inputs.stage }}
           BIN: ${{ inputs.binaries-artifact }}
           BN: ${{ inputs.build-number }}
-          FB_APP: ${{ inputs.firebase-app-id }}
-          WIF: ${{ inputs.gcp-wif-provider }}
-          GSA: ${{ inputs.gcp-service-account }}
         run: |
           set -euo pipefail
-          [[ "$STAGE" =~ ^(dev|qa|prod|halt)$ ]] || { echo "::error::stage inválido"; exit 1; }
-          if [[ "$STAGE" =~ ^(dev|qa)$ ]]; then
-            [[ -n "$BIN" ]] || { echo "::error::binaries-artifact requerido en $STAGE"; exit 1; }
-            # El APK de dev / qa siempre se publica en Firebase App Distribution
-            [[ "$FB_APP" =~ ^1:[0-9]+:android:[0-9a-f]+$ ]] || { echo "::error::firebase-app-id Android requerido en $STAGE (1:<n>:android:<hex>)"; exit 1; }
-            [[ -n "$WIF" && -n "$GSA" ]] || { echo "::error::Faltan GCP_WIF_PROVIDER / GCP_SERVICE_ACCOUNT para Firebase"; exit 1; }
-          fi
+          if [[ "$STAGE" == "qa" ]]; then [[ -n "$BIN" ]] || { echo "::error::binaries-artifact requerido en qa"; exit 1; }; fi
           if [[ "$STAGE" =~ ^(prod|halt)$ ]]; then [[ "$BN" =~ ^[0-9]+$ ]] || { echo "::error::build-number requerido"; exit 1; }; fi
 
       - name: Validate final tag
@@ -157,25 +245,12 @@ jobs:
           copy-rc-assets: "true"
 
       - name: Download binaries
-        if: inputs.binaries-artifact != ''
+        if: inputs.stage == 'qa'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ inputs.binaries-artifact }}
           path: .bin
 
-      # ---------------- dev / qa · Firebase App Distribution
-      - name: Firebase App Distribution
-        if: contains(fromJSON('["dev","qa"]'), inputs.stage)
-        uses: cvch29/platform-actions/domains/mobile/distribute/firebase@main
-        with:
-          app-id: ${{ inputs.firebase-app-id }}
-          file: .bin/app-release.apk
-          groups: ${{ inputs.stage == 'dev' && 'dev-team' || 'qa-team' }}
-          release-notes: ${{ inputs.service-name }} ${{ inputs.version-name }} (${{ inputs.build-number }}) · ${{ github.ref_name }}
-          workload-identity-provider: ${{ inputs.gcp-wif-provider }}
-          service-account: ${{ inputs.gcp-service-account }}
-
-      # ---------------- qa · pruebas internas
       - name: Play · internal
         if: inputs.stage == 'qa'
         uses: cvch29/platform-actions/domains/mobile/distribute/google-play@main
@@ -185,8 +260,6 @@ jobs:
           service-account-json: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           track: internal
           aab-path: .bin/app-release.aab
-
-      # ---------------- prod · mismo build probado en qa
       - name: Play · promote
         if: inputs.stage == 'prod'
         uses: cvch29/platform-actions/domains/mobile/distribute/google-play@main
@@ -198,8 +271,6 @@ jobs:
           track: production
           version-code: ${{ inputs.build-number }}
           rollout: ${{ inputs.play-rollout }}
-
-      # ---------------- halt · rollback
       - name: Play · halt
         if: inputs.stage == 'halt'
         uses: cvch29/platform-actions/domains/mobile/distribute/google-play@main

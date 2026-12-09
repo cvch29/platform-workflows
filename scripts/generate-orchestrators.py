@@ -1104,24 +1104,26 @@ def mobile_distribute_job(platform, stage, needs, build_expr="needs.validation.o
       version-name: {E(version_expr)}
       build-number: {E(build_expr)}{b}{fbl}{rel}{extra}
       port-enabled: {E("needs.validation.outputs.port-enabled == 'true'")}
-{secrets_block([(s, s) for s in STORE_SECRETS[platform]] + (PLAT if release_tag else []) + PORT)}"""
+{secrets_block([(s, s) for s in STORE_SECRETS[platform]] + (KOBITON if stage in ('dev', 'qa') else []) + (PLAT if release_tag else []) + PORT)}"""
+
+
+KOBITON = [('KOBITON_USERNAME', 'KOBITON_USERNAME'), ('KOBITON_API_KEY', 'KOBITON_API_KEY')]
 
 
 def kobiton_job(platform):
     return f"""
   e2e-{platform}:
     name: E2E {platform}
-    needs: [validation, build-{platform}]
+    needs: [validation, qa-{platform}]
     permissions:
       contents: read
-      actions: read
     uses: {wf(f'testing-mobile-{platform}')}
     with:
-      binaries-artifact: mobile-{platform}
+      kobiton-app: {E(f'needs.qa-{platform}.outputs.kobiton-app')}
       suite: {E('inputs.kobiton-suite')}
       platform-client-id: {CLIENT_ID}
       testing-ref: {C('testing-ref')}
-{secrets_block([('KOBITON_USERNAME', 'KOBITON_USERNAME'), ('KOBITON_API_KEY', 'KOBITON_API_KEY')] + PLAT)}"""
+{secrets_block(KOBITON + PLAT)}"""
 
 
 def halt_job(platform, multi):
@@ -1197,7 +1199,7 @@ def gen_mobile(stack):
         + (f"      ios-bundle-id: {E('inputs.ios-bundle-id')}\n" if has_ios else '')
     rel = header(f'{N}-release', f"""# ORQUESTADOR · mobile · {label} · rama de estabilización -> QA (y stores en TBD).
 #   validation (rc + build number, environments qa/release) ─ build firmado + símbolos a Dynatrace ─ tag rc (pre-release con binarios)
-#   ─ {' + '.join(['Play internal' if p == 'android' else 'TestFlight' for p in plats])} + Firebase qa-team ─ E2E Kobiton ─ gates ─ [TBD] {N}-prod""", rel_in) \
+#   ─ {' + '.join(['Play internal' if p == 'android' else 'TestFlight' for p in plats])} + Firebase qa-team + Kobiton ─ E2E Kobiton ─ gates ─ [TBD] {N}-prod""", rel_in) \
         + validation_job('release', 'mobile', stack=stack) \
         + ''.join(mobile_build_job(p, framework) for p in plats) + f"""
   tag-rc:

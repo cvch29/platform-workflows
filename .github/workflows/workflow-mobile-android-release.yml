@@ -2,7 +2,7 @@ name: workflow-mobile-android-release
 
 # ORQUESTADOR · mobile · Android nativo · rama de estabilización -> QA (y stores en TBD).
 #   validation (rc + build number, environments qa/release) ─ build firmado + símbolos a Dynatrace ─ tag rc (pre-release con binarios)
-#   ─ Play internal + Firebase qa-team ─ E2E Kobiton ─ gates ─ [TBD] workflow-mobile-android-prod
+#   ─ Play internal + Firebase qa-team + Kobiton ─ E2E Kobiton ─ gates ─ [TBD] workflow-mobile-android-prod
 #
 # Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
 # configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
@@ -120,18 +120,19 @@ jobs:
       port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
       PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+      KOBITON_USERNAME: ${{ secrets.KOBITON_USERNAME }}
+      KOBITON_API_KEY: ${{ secrets.KOBITON_API_KEY }}
       PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
       PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
 
   e2e-android:
     name: E2E android
-    needs: [validation, build-android]
+    needs: [validation, qa-android]
     permissions:
       contents: read
-      actions: read
     uses: cvch29/platform-workflows/.github/workflows/testing-mobile-android.yml@main
     with:
-      binaries-artifact: mobile-android
+      kobiton-app: ${{ needs.qa-android.outputs.kobiton-app }}
       suite: ${{ inputs.kobiton-suite }}
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
       testing-ref: ${{ needs.validation.outputs.testing-ref }}

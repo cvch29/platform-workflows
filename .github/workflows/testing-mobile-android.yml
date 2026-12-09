@@ -1,12 +1,12 @@
 name: testing-mobile-android
 
 # [testing-automation · android] E2E en dispositivos reales (Kobiton + Appium/WebdriverIO) sobre el MISMO build
-# que se distribuye en qa: APK release.
+# que se distribuye en qa: reutiliza la versión que mobile-android-distribute ya subió a Kobiton (no re-sube el binario).
 on:
   workflow_call:
     inputs:
-      binaries-artifact:
-        description: "Artifact de mobile-android-package."
+      kobiton-app:
+        description: "App ya subida a Kobiton (kobiton-store:v<versionId>), output kobiton-app de mobile-android-distribute."
         type: string
         required: true
       suite:
@@ -48,17 +48,7 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
-      actions: read
     steps:
-      - name: Download binaries
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ inputs.binaries-artifact }}
-          path: .bin
-      - name: Check app
-        run: |
-          set -euo pipefail
-          [[ -f .bin/app-release.apk ]] || { echo "::error::No existe .bin/app-release.apk"; exit 1; }
       - name: Token · testing repo
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -71,7 +61,7 @@ jobs:
       - name: Appium tests
         uses: cvch29/platform-actions/testing-automation/kobiton-appium@main
         with:
-          app-path: .bin/app-release.apk
+          kobiton-app: ${{ inputs.kobiton-app }}
           platform: android
           suite: ${{ inputs.suite }}
           devices: ${{ inputs.devices }}

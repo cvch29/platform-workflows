@@ -2,7 +2,7 @@ name: mobile-ios-package
 
 # [mobile · ios] IPA app-store-connect (TestFlight / App Store) y, si hay perfil ad hoc, IPA release-testing
 # (Firebase / Kobiton), nativo o React Native. Publica build-info-ios.json para promover el MISMO build a producción.
-# Si hay dynatrace-app-id, sube los dSYM del build App Store a Dynatrace con DTXDssClient.
+# Si hay dynatrace-app-id, el job symbols (separado del firmado) sube los dSYM del build App Store a Dynatrace con DTXDssClient.
 on:
   workflow_call:
     inputs:
@@ -98,6 +98,7 @@ jobs:
       WORKDIR: ${{ inputs.framework == 'react-native' && 'ios' || '.' }}
     outputs:
       artifact: mobile-ios
+      has-symbols: ${{ inputs.dynatrace-app-id != '' && steps.ipa.outputs.dsyms-path != '' }}
     steps:
       - name: Validate inputs
         env:
@@ -155,25 +156,6 @@ jobs:
           certificate-password: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
           provisioning-profile-base64: ${{ secrets.IOS_ADHOC_PROFILE_BASE64 }}
           artifact-name: ios-adhoc
-      - name: Dynatrace symbols
-        if: inputs.dynatrace-app-id != ''
-        uses: cvch29/platform-actions/domains/mobile/dynatrace-symbols@main
-        with:
-          platform: ios
-          environment-url: ${{ inputs.dynatrace-url }}
-          api-token: ${{ secrets.DYNATRACE_API_TOKEN }}
-          application-id: ${{ inputs.dynatrace-app-id }}
-          package-name: ${{ inputs.bundle-id }}
-          version-code: ${{ inputs.build-number }}
-          version-name: ${{ inputs.version-name }}
-          symbols-path: ${{ steps.ipa.outputs.dsyms-path }}
-          app-name: ${{ inputs.app-name }}
-          dss-client-url: ${{ inputs.dss-client-url }}
-          dss-client-sha256: ${{ inputs.dss-client-sha256 }}
-      - name: Dynatrace skipped
-        if: inputs.dynatrace-app-id == ''
-        run: |
-          echo "::notice::Sin dynatrace-app-id: no se suben símbolos a Dynatrace"
       - name: Package binaries
         env:
           VN: ${{ inputs.version-name }}
@@ -196,3 +178,48 @@ jobs:
           path: .mobile-dist/
           retention-days: 30
           if-no-files-found: error
+      - name: Upload symbols
+        if: inputs.dynatrace-app-id != '' && steps.ipa.outputs.dsyms-path != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: symbols-ios
+          path: ${{ steps.ipa.outputs.dsyms-path }}
+          retention-days: 7
+          if-no-files-found: error
+
+  # Job propio: el token de Dynatrace no entra al job que tiene las llaves de firma, y un fallo de Dynatrace
+  # se reintenta sin recompilar. Necesita el artifact symbols-ios del job package.
+  symbols:
+    name: Dynatrace symbols
+    needs: package
+    runs-on: ${{ inputs.macos-runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Dynatrace skipped
+        if: inputs.dynatrace-app-id == '' || needs.package.outputs.has-symbols != 'true'
+        run: |
+          echo "::notice::Sin dynatrace-app-id o sin dSYM: no se suben símbolos a Dynatrace"
+      - name: Download symbols
+        if: needs.package.outputs.has-symbols == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: symbols-ios
+          path: .symbols
+      - name: Upload to Dynatrace
+        if: needs.package.outputs.has-symbols == 'true'
+        uses: cvch29/platform-actions/domains/mobile/dynatrace-symbols@main
+        with:
+          platform: ios
+          environment-url: ${{ inputs.dynatrace-url }}
+          api-token: ${{ secrets.DYNATRACE_API_TOKEN }}
+          application-id: ${{ inputs.dynatrace-app-id }}
+          package-name: ${{ inputs.bundle-id }}
+          version-code: ${{ inputs.build-number }}
+          version-name: ${{ inputs.version-name }}
+          symbols-path: .symbols
+          app-name: ${{ inputs.app-name }}
+          dss-client-url: ${{ inputs.dss-client-url }}
+          dss-client-sha256: ${{ inputs.dss-client-sha256 }}
