@@ -121,7 +121,7 @@ jobs:
     needs: [validation, deploy-prod]
     if: needs.deploy-prod.result == 'success'
     permissions:
-      contents: write # Release pre-release -> Latest
+      contents: read # el Release (pre-release -> Latest) lo publica la App de plataforma
     uses: cvch29/platform-workflows/.github/workflows/platform-release-publish.yml@main
     with:
       tag: ${{ needs.validation.outputs.final-tag }}
@@ -130,7 +130,9 @@ jobs:
       artifact-kind: image
       registry: ${{ needs.validation.outputs.registry }}
       port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
     secrets:
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
       PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
 

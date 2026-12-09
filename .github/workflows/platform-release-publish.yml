@@ -33,7 +33,14 @@ on:
         type: boolean
         required: false
         default: false
+      platform-client-id:
+        description: "Client ID de la GitHub App de plataforma (variable PLATFORM_APP_CLIENT_ID)."
+        type: string
+        required: true
     secrets:
+      PLATFORM_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de plataforma."
+        required: true
       PORT_CLIENT_ID:
         description: "Client ID de Port."
         required: false
@@ -50,7 +57,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      contents: write
+      contents: read
     steps:
       - name: Validate inputs
         env:
@@ -59,11 +66,21 @@ jobs:
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$RC" == "$TAG"-rc.* ]] || { echo "::error::tag final o source-rc-tag inválido"; exit 1; }
 
+      # Token de la App de plataforma: el Release queda a nombre de la App y dispara los workflows de 'release'
+      - name: Token · release
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
       - name: Publish GitHub release
         id: publish
         uses: cvch29/platform-actions/shared/release-publish@main
         with:
-          github-token: ${{ github.token }}
+          github-token: ${{ steps.token.outputs.token }}
           tag: ${{ inputs.tag }}
 
       # TEMPORAL: Port deshabilitado

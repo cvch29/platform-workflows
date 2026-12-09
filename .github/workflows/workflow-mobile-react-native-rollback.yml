@@ -68,10 +68,21 @@ jobs:
     outputs:
       build-number: ${{ steps.r.outputs.build }}
     steps:
+      - name: Token · read release
+        id: read-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ needs.validation.outputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: read
+      - name: GitHub API client
+        uses: cvch29/platform-actions/shared/github-api@main
       - name: Read prod build info
         id: r
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.read-token.outputs.token }}
           VERSION: ${{ inputs.version }}
           PLATFORM: ${{ inputs.platform }}
           REPO: ${{ github.repository }}
@@ -79,7 +90,8 @@ jobs:
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version debe ser X.Y.Z"; exit 1; }
           [[ "$PLATFORM" =~ ^(android|ios)$ ]] || { echo "::error::platform inválida"; exit 1; }
-          gh release download "v$VERSION" --repo "$REPO" --pattern "build-info-$PLATFORM.json" --dir bi
+          github_api() { bash "$GITHUB_API_SH" "$@"; }
+          github_api release download "v$VERSION" --repo "$REPO" --pattern "build-info-$PLATFORM.json" --dir bi
           echo "build=$(jq -r .buildNumber "bi/build-info-$PLATFORM.json")" >> "$GITHUB_OUTPUT"
           echo "### Halt $PLATFORM v$VERSION" >> "$GITHUB_STEP_SUMMARY"
 

@@ -63,12 +63,23 @@ jobs:
     outputs:
       source: ${{ steps.v.outputs.source }}
     steps:
+      - name: Token · read release
+        id: read-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ needs.validation.outputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: read
+      - name: GitHub API client
+        uses: cvch29/platform-actions/shared/github-api@main
       - name: Resolve mode
         id: v
         env:
           ENVIRONMENT: ${{ inputs.environment }}
           TARGET: ${{ inputs.target-version }}
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.read-token.outputs.token }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -76,7 +87,8 @@ jobs:
             [[ "$ENVIRONMENT" == "prod" ]] || { echo "::error::En $ENVIRONMENT indica target-version (no hay slots)"; exit 1; }
             SOURCE=swap
           else
-            PRE=$(gh release view "$TARGET" --repo "$REPO" --json isPrerelease,isDraft --jq '.isPrerelease or .isDraft') || PRE=missing
+            github_api() { bash "$GITHUB_API_SH" "$@"; }
+            PRE=$(github_api release view "$TARGET" --repo "$REPO" --jq '.prerelease or .draft') || PRE=missing
             [[ "$PRE" != "missing" ]] || { echo "::error::$TARGET no tiene GitHub Release con paquete"; exit 1; }
             # prod: solo versiones liberadas (Release publicado tras verificar prod), nunca un despliegue fallido
             [[ "$ENVIRONMENT" != "prod" || "$PRE" == "false" ]] || { echo "::error::$TARGET no tiene un Release publicado: su despliegue a prod nunca se verificó"; exit 1; }

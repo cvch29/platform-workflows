@@ -393,12 +393,13 @@ def tag_rc_job(needs, assets_artifact='', kind='image'):
     name: Tag RC
     needs: {needs}
     permissions:
-      contents: write
-      actions: read # assets del run
+      contents: read
+      actions: read # assets del run (el tag y el Release los crea la App de plataforma)
     uses: {wf('platform-release-rc')}
     with:
       tag: {E('needs.validation.outputs.tag')}{a}
-"""
+      platform-client-id: {CLIENT_ID}
+{secrets_block(PLAT)}"""
 
 
 def prod_nested_job(family, extra_with):
@@ -678,7 +679,7 @@ def publish_job(kind, needs, cond):
     needs: {needs}
     if: {cond}
     permissions:
-      contents: write # Release pre-release -> Latest
+      contents: read # el Release (pre-release -> Latest) lo publica la App de plataforma
     uses: {wf('platform-release-publish')}
     with:
       tag: {E('needs.validation.outputs.final-tag')}
@@ -686,7 +687,8 @@ def publish_job(kind, needs, cond):
       service-name: {C('service-name')}
       artifact-kind: {kind}{reg}
       port-enabled: {E("needs.validation.outputs.port-enabled == 'true'")}
-{secrets_block(PORT)}"""
+      platform-client-id: {CLIENT_ID}
+{secrets_block(PLAT + PORT)}"""
 
 
 PUBLISH_IF_BACKEND = ("always() && needs.deploy-prod.result == 'success' && needs.api-prod.result != 'failure' && needs.api-prod.result != 'cancelled'"
@@ -764,6 +766,7 @@ ms_rb = header(f"{NAMES['aks']}-rollback", """# ORQUESTADOR · backend-ms · ROL
       target-tag: {E('steps.history.outputs.target-tag')}
       source-revision: {E('steps.history.outputs.source-revision')}
     steps:
+      # Un token para los dos repos: historial en platform-charts y Releases del servicio
       - name: Token · charts
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -771,7 +774,7 @@ ms_rb = header(f"{NAMES['aks']}-rollback", """# ORQUESTADOR · backend-ms · ROL
           client-id: {CLIENT_ID}
           private-key: {E('secrets.PLATFORM_APP_PRIVATE_KEY')}
           owner: {E('github.repository_owner')}
-          repositories: platform-charts
+          repositories: platform-charts,{E('github.event.repository.name')}
           permission-contents: read
       - name: Checkout charts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -789,7 +792,7 @@ ms_rb = header(f"{NAMES['aks']}-rollback", """# ORQUESTADOR · backend-ms · ROL
           environment: {E('inputs.environment')}
           service-name: {C('service-name')}
           target-version: {E('inputs.target-version')}
-          github-token: {E('github.token')} # prod: descarta versiones con Release sin publicar
+          github-token: {E('steps.token.outputs.token')} # prod: descarta versiones con Release sin publicar
 
   rollback:
     name: Rollback {E('inputs.environment')}
@@ -1014,12 +1017,23 @@ fn_rb = header(f"{NAMES['fn']}-rollback", """# ORQUESTADOR · backend-fun · ROL
     outputs:
       source: {E('steps.v.outputs.source')}
     steps:
+      - name: Token · read release
+        id: read-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: {CLIENT_ID}
+          private-key: {E('secrets.PLATFORM_APP_PRIVATE_KEY')}
+          owner: {E('github.repository_owner')}
+          repositories: {E('github.event.repository.name')}
+          permission-contents: read
+      - name: GitHub API client
+        uses: {act('shared/github-api')}
       - name: Resolve mode
         id: v
         env:
           ENVIRONMENT: {E('inputs.environment')}
           TARGET: {E('inputs.target-version')}
-          GH_TOKEN: {E('github.token')}
+          GH_TOKEN: {E('steps.read-token.outputs.token')}
           REPO: {E('github.repository')}
         run: |
           set -euo pipefail
@@ -1027,7 +1041,8 @@ fn_rb = header(f"{NAMES['fn']}-rollback", """# ORQUESTADOR · backend-fun · ROL
             [[ "$ENVIRONMENT" == "prod" ]] || {{ echo "::error::En $ENVIRONMENT indica target-version (no hay slots)"; exit 1; }}
             SOURCE=swap
           else
-            PRE=$(gh release view "$TARGET" --repo "$REPO" --json isPrerelease,isDraft --jq '.isPrerelease or .isDraft') || PRE=missing
+            github_api() {{ bash "$GITHUB_API_SH" "$@"; }}
+            PRE=$(github_api release view "$TARGET" --repo "$REPO" --jq '.prerelease or .draft') || PRE=missing
             [[ "$PRE" != "missing" ]] || {{ echo "::error::$TARGET no tiene GitHub Release con paquete"; exit 1; }}
             # prod: solo versiones liberadas (Release publicado tras verificar prod), nunca un despliegue fallido
             [[ "$ENVIRONMENT" != "prod" || "$PRE" == "false" ]] || {{ echo "::error::$TARGET no tiene un Release publicado: su despliegue a prod nunca se verificó"; exit 1; }}
@@ -1209,13 +1224,14 @@ def gen_mobile(stack):
     name: Tag RC
     needs: [validation, {builds}]
     permissions:
-      contents: write
-      actions: read # binarios del run
+      contents: read
+      actions: read # binarios del run (el tag y el pre-release los crea la App de plataforma)
     uses: {wf('platform-release-rc')}
     with:
       tag: {E('needs.validation.outputs.tag')}
       assets-artifact: mobile-*
-""" + ''.join(mobile_distribute_job(p, 'qa', '[validation, tag-rc]') for p in plats) \
+      platform-client-id: {CLIENT_ID}
+{secrets_block(PLAT)}""" + ''.join(mobile_distribute_job(p, 'qa', '[validation, tag-rc]') for p in plats) \
         + ''.join(kobiton_job(p) for p in plats) + f"""
   gates:
     name: QA gates
@@ -1263,15 +1279,27 @@ def gen_mobile(stack):
       contents: read
     outputs:{bi_out}
     steps:
+      - name: Token · read release
+        id: read-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: {CLIENT_ID}
+          private-key: {E('secrets.PLATFORM_APP_PRIVATE_KEY')}
+          owner: {E('github.repository_owner')}
+          repositories: {E('github.event.repository.name')}
+          permission-contents: read
+      - name: GitHub API client
+        uses: {act('shared/github-api')}
       - name: Read RC build info
         id: bi
         env:
-          GH_TOKEN: {E('github.token')}
+          GH_TOKEN: {E('steps.read-token.outputs.token')}
           RC: {E('needs.validation.outputs.rc-tag')}
           REPO: {E('github.repository')}
         run: |
           set -euo pipefail
-          gh release download "$RC" --repo "$REPO" --pattern 'build-info-*.json' --dir bi
+          github_api() {{ bash "$GITHUB_API_SH" "$@"; }}
+          github_api release download "$RC" --repo "$REPO" --pattern 'build-info-*.json' --dir bi
           for p in {' '.join(plats)}; do
             [[ -f "bi/build-info-$p.json" ]] || {{ echo "::error::El rc $RC no tiene build-info-$p.json"; exit 1; }}
             echo "$p=$(jq -r .buildNumber "bi/build-info-$p.json")" >> "$GITHUB_OUTPUT"
@@ -1306,10 +1334,21 @@ def gen_mobile(stack):
     outputs:
       build-number: {E('steps.r.outputs.build')}
     steps:
+      - name: Token · read release
+        id: read-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: {CLIENT_ID}
+          private-key: {E('secrets.PLATFORM_APP_PRIVATE_KEY')}
+          owner: {E('github.repository_owner')}
+          repositories: {E('github.event.repository.name')}
+          permission-contents: read
+      - name: GitHub API client
+        uses: {act('shared/github-api')}
       - name: Read prod build info
         id: r
         env:
-          GH_TOKEN: {E('github.token')}
+          GH_TOKEN: {E('steps.read-token.outputs.token')}
           VERSION: {E('inputs.version')}
           PLATFORM: {plat_expr}
           REPO: {E('github.repository')}
@@ -1317,7 +1356,8 @@ def gen_mobile(stack):
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+$ ]] || {{ echo "::error::version debe ser X.Y.Z"; exit 1; }}
           [[ "$PLATFORM" =~ ^(android|ios)$ ]] || {{ echo "::error::platform inválida"; exit 1; }}
-          gh release download "v$VERSION" --repo "$REPO" --pattern "build-info-$PLATFORM.json" --dir bi
+          github_api() {{ bash "$GITHUB_API_SH" "$@"; }}
+          github_api release download "v$VERSION" --repo "$REPO" --pattern "build-info-$PLATFORM.json" --dir bi
           echo "build=$(jq -r .buildNumber "bi/build-info-$PLATFORM.json")" >> "$GITHUB_OUTPUT"
           echo "### Halt $PLATFORM v$VERSION" >> "$GITHUB_STEP_SUMMARY"
 """ + ''.join(halt_job(p, multi) for p in plats)
@@ -1407,12 +1447,13 @@ lib_rel = header(f"{NAMES['lib']}-release", """# ORQUESTADOR · library · Trunk
     name: Tag RC
     needs: [validation, publish-rc]
     permissions:
-      contents: write
-      actions: read
+      contents: read
+      actions: read # el tag rc lo crea la App de plataforma
     uses: {wf('platform-release-rc')}
     with:
       tag: {C('tag')}
-""" + lib_publish_job('publish-prod', 'Publish prod', 'prod', '[validation, tag-rc]',
+      platform-client-id: {CLIENT_ID}
+{secrets_block(PLAT)}""" + lib_publish_job('publish-prod', 'Publish prod', 'prod', '[validation, tag-rc]',
                       E("format('v{0}', needs.validation.outputs.version)"), cond='inputs.promote-to-prod', rc_expr=C('tag'))
 open(f"{OUT}/{NAMES['lib']}-release.yml", 'w').write(lib_rel)
 

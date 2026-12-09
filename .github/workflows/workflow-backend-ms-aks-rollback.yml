@@ -73,6 +73,7 @@ jobs:
       target-tag: ${{ steps.history.outputs.target-tag }}
       source-revision: ${{ steps.history.outputs.source-revision }}
     steps:
+      # Un token para los dos repos: historial en platform-charts y Releases del servicio
       - name: Token · charts
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -80,7 +81,7 @@ jobs:
           client-id: ${{ needs.validation.outputs.platform-client-id }}
           private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
-          repositories: platform-charts
+          repositories: platform-charts,${{ github.event.repository.name }}
           permission-contents: read
       - name: Checkout charts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -98,7 +99,7 @@ jobs:
           environment: ${{ inputs.environment }}
           service-name: ${{ needs.validation.outputs.service-name }}
           target-version: ${{ inputs.target-version }}
-          github-token: ${{ github.token }} # prod: descarta versiones con Release sin publicar
+          github-token: ${{ steps.token.outputs.token }} # prod: descarta versiones con Release sin publicar
 
   rollback:
     name: Rollback ${{ inputs.environment }}

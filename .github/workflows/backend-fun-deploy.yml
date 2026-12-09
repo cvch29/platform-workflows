@@ -176,15 +176,31 @@ jobs:
           name: ${{ inputs.package-artifact }}
           path: .pkg
 
+      - name: Token · read release
+        id: read-token
+        if: inputs.package-source == 'release'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: read
+
+      - name: GitHub API client
+        if: inputs.package-source == 'release'
+        uses: cvch29/platform-actions/shared/github-api@main
+
       - name: Download release package
         if: inputs.package-source == 'release'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.read-token.outputs.token }}
           VERSION: ${{ inputs.version }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          gh release download "$VERSION" --repo "$REPO" --dir .pkg --pattern "function-*.zip*"
+          github_api() { bash "$GITHUB_API_SH" "$@"; }
+          github_api release download "$VERSION" --repo "$REPO" --dir .pkg --pattern "function-*.zip*"
 
       - name: Verify checksum
         if: inputs.package-source != 'swap'

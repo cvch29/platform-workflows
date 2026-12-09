@@ -472,6 +472,23 @@ jobs:
           fi
           echo "Base OK: $REF parte de $BASE (o de una versión publicada); $N commit(s) propios, todos PRs fusionados o commits de App"
 
+      # ------------------------------------------------------------------ token de lectura
+      # Lecturas de la API (permiso del ejecutor, environments, archivos del PR, readiness) con la App de plataforma.
+      # PRs de Dependabot / forks no reciben secrets: entonces se usa github.token (mismos permisos de lectura del job).
+      - name: Token · read
+        id: read-token
+        if: steps.cfg.outputs.platform-client-id != ''
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ steps.cfg.outputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: read
+          permission-actions: read
+          permission-pull-requests: read
+
       # ------------------------------------------------------------------ 3) ejecutor
       # Cuenta personal (sin equipos ni Members) o instalación sin Members/Custom properties concedidos: sin token,
       # actor-validate no puede comprobar el squad y exige maintain/admin en el repo (avisa en el log).
@@ -492,7 +509,7 @@ jobs:
         id: actor
         uses: cvch29/platform-actions/shared/actor-validate@main
         with:
-          github-token: ${{ github.token }}
+          github-token: ${{ steps.read-token.outputs.token || github.token }}
           app-token: ${{ steps.app-token.outputs.token }}
           actor: ${{ github.actor }}
           event: ${{ github.event_name }}
@@ -502,10 +519,14 @@ jobs:
           admin-team: ${{ vars.PLATFORM_ADMIN_TEAM || 'devsecops' }}
 
       # ------------------------------------------------------------------ 4) environments
+      - name: GitHub API client
+        if: steps.ctx.outputs.environment != ''
+        uses: cvch29/platform-actions/shared/github-api@main
+
       - name: Check environments
         if: steps.ctx.outputs.environment != ''
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.read-token.outputs.token || github.token }}
           REPO: ${{ github.repository }}
           STAGE: ${{ inputs.stage }}
           FAMILY: ${{ inputs.family }}
@@ -513,13 +534,14 @@ jobs:
         run: |
           set -euo pipefail
           # release: qa (deploy) + release (sign-off de QA del rc)
+          github_api() { bash "$GITHUB_API_SH" "$@"; }
           ENVS="$ENVIRONMENT"; [[ "$STAGE" != "release" ]] || ENVS="qa release"
           # library (TBD): rc en qa y versión final en prod dentro del mismo run de release
           [[ "$FAMILY" != "library" || "$STAGE" != "release" ]] || ENVS="qa prod"
           for e in $ENVS; do
-            if OUT=$(gh api "repos/$REPO/environments/$e" 2>&1); then
+            if OUT=$(github_api "repos/$REPO/environments/$e" --silent 2>&1); then
               echo "Environment $e: OK"
-            elif grep -q 'Not Found' <<<"$OUT"; then
+            elif grep -q 'HTTP 404' <<<"$OUT"; then
               echo "::error::El repo no tiene el GitHub Environment '$e' (créalos con platform-selfservice → Actions → github-repo-environments, repository: ${REPO#*/}; o en Settings → Environments)"; exit 1
             else
               echo "::warning::No se pudo verificar el environment '$e' (permisos del token)"
@@ -532,7 +554,7 @@ jobs:
         if: contains(fromJSON('["pr","dev"]'), inputs.stage)
         uses: cvch29/platform-actions/shared/changed-files@main
         with:
-          github-token: ${{ github.token }}
+          github-token: ${{ steps.read-token.outputs.token || github.token }}
           app-pattern: '^(src/|app/|lib/|cmd/|internal/|tests?/|Sources/|Tests/|__tests__/|pom\.xml$|build\.gradle|settings\.gradle|gradle\.properties$|gradle/|package(-lock)?\.json$|go\.(mod|sum)$|requirements.*\.txt$|function_app\.py$|host\.json$|project\.yml$|app\.json$|Dockerfile$|\.dockerignore$|helm/|api/|openapi|\.trivyignore$|CHANGELOG\.md$)'
 
       # ------------------------------------------------------------------ 6) versión
@@ -564,7 +586,7 @@ jobs:
         uses: cvch29/platform-actions/platform-engineering/release-readiness@main
         with:
           rc-tag: ${{ steps.rc.outputs.tag }}
-          github-token: ${{ github.token }}
+          github-token: ${{ steps.read-token.outputs.token || github.token }}
           require-merged-to: ${{ inputs.require-merged-to }}
           gates-workflow: ${{ inputs.gates-workflow }}
 

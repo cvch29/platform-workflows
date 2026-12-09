@@ -172,7 +172,7 @@ No requiere ningún workflow extra en el repo del servicio: todo vive en los pip
 
 **Base de la rama:** `shared-validation` (etapa release, paso *Check branch base*) revisa los commits que la rama no comparte con su base esperada (`main` en TBD; `develop` para `release/*` y `main` para `hotfix/*` en GitFlow) ni con una versión publicada `vX.Y.Z`. Cada uno debe ser un merge de PR hecho en GitHub (committer `noreply@github.com` y `(#N)` o `Merge pull request #N`) o un commit firmado de una App (release-cut, cherry-pick, fleet patch). Si la rama se creó desde una `feature/*` u otra rama, o tiene commits locales empujados, el release falla antes de desplegar en qa. Crear la rama sigue permitido para quien tenga write.
 
-**Requisitos** (los aplica selfservice al crear o re-proteger el repo, con Terraform o `gh`):
+**Requisitos** (los aplica selfservice al crear o re-proteger el repo, con Terraform o con la API de GitHub):
 - Labels `cherry-pick` y `release-only` en los repos TBD. Los `cherry-pick/X.Y.Z` se crean a mano si se usan.
 - *Allow auto-merge* activado. Si no lo está, el PR queda esperando el merge manual.
 - La App de selfservice con *Contents* y *Pull requests: write* (cherry-pick y release-cut se ejecutan desde platform-selfservice).

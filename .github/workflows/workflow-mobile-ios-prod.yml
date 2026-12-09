@@ -90,15 +90,27 @@ jobs:
     outputs:
       ios: ${{ steps.bi.outputs.ios }}
     steps:
+      - name: Token · read release
+        id: read-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ needs.validation.outputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: read
+      - name: GitHub API client
+        uses: cvch29/platform-actions/shared/github-api@main
       - name: Read RC build info
         id: bi
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.read-token.outputs.token }}
           RC: ${{ needs.validation.outputs.rc-tag }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          gh release download "$RC" --repo "$REPO" --pattern 'build-info-*.json' --dir bi
+          github_api() { bash "$GITHUB_API_SH" "$@"; }
+          github_api release download "$RC" --repo "$REPO" --pattern 'build-info-*.json' --dir bi
           for p in ios; do
             [[ -f "bi/build-info-$p.json" ]] || { echo "::error::El rc $RC no tiene build-info-$p.json"; exit 1; }
             echo "$p=$(jq -r .buildNumber "bi/build-info-$p.json")" >> "$GITHUB_OUTPUT"
@@ -135,7 +147,7 @@ jobs:
     needs: [validation, prod-ios]
     if: needs.prod-ios.result == 'success'
     permissions:
-      contents: write # Release pre-release -> Latest
+      contents: read # el Release (pre-release -> Latest) lo publica la App de plataforma
     uses: cvch29/platform-workflows/.github/workflows/platform-release-publish.yml@main
     with:
       tag: ${{ needs.validation.outputs.final-tag }}
@@ -143,7 +155,9 @@ jobs:
       service-name: ${{ needs.validation.outputs.service-name }}
       artifact-kind: assets
       port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
     secrets:
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
       PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
 
