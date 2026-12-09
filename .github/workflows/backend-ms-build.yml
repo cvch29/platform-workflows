@@ -248,17 +248,17 @@ jobs:
         with:
           image-ref: ${{ steps.image.outputs.image-ref }}
 
-      - name: Port · registrar build
-        if: inputs.publish && inputs.port-enabled
-        uses: cvch29/platform-actions/platform-engineering/port-report@main
-        with:
-          client-id: ${{ secrets.PORT_CLIENT_ID }}
-          client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
-          blueprint: release
-          identifier: ${{ inputs.service-name }}-${{ inputs.version }}
-          title: ${{ inputs.service-name }} ${{ inputs.version }}
-          properties: >-
-            {"version": "${{ inputs.version }}", "status": "built", "image": "${{ steps.image.outputs.image-ref }}",
-             "commit": "${{ github.sha }}", "pipelineUrl": "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}",
-             "signed": true, "sbom": true}
-          relations: '{"service": "${{ inputs.service-name }}"}'
+      # - name: Port · registrar build
+      #   if: inputs.publish && inputs.port-enabled
+      #   uses: cvch29/platform-actions/platform-engineering/port-report@main
+      #   with:
+      #     client-id: ${{ secrets.PORT_CLIENT_ID }}
+      #     client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
+      #     blueprint: release
+      #     identifier: ${{ inputs.service-name }}-${{ inputs.version }}
+      #     title: ${{ inputs.service-name }} ${{ inputs.version }}
+      #     properties: >-
+      #       {"version": "${{ inputs.version }}", "status": "built", "image": "${{ steps.image.outputs.image-ref }}",
+      #        "commit": "${{ github.sha }}", "pipelineUrl": "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}",
+      #        "signed": true, "sbom": true}
+      #     relations: '{"service": "${{ inputs.service-name }}"}'

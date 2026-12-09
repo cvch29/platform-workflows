@@ -299,9 +299,10 @@ jobs:
               ENVIRONMENT=dev ;;
             release)
               [[ "$EVENT" =~ ^(push|workflow_dispatch)$ ]] || { echo "::error::release: solo push / workflow_dispatch"; exit 1; }
-              RE='^release/[0-9]+\.[0-9]+\.[0-9]+$'; [[ "$STRATEGY" == "tbd" ]] || RE='^(release|hotfix)/[0-9]+\.[0-9]+\.[0-9]+$'
-              [[ "$REF" =~ $RE ]] || { echo "::error::Rama $REF no es de estabilización válida para $STRATEGY"; exit 1; }
-              EXPECTED="${REF#*/}"; [[ "$REF" != hotfix/* ]] || HOTFIX=true
+              # Rama release/X.Y.Z o release/vX.Y.Z (hotfix igual): la versión es X.Y.Z y el pipeline agrega la "v" a los tags
+              RE='^release/v?[0-9]+\.[0-9]+\.[0-9]+$'; [[ "$STRATEGY" == "tbd" ]] || RE='^(release|hotfix)/v?[0-9]+\.[0-9]+\.[0-9]+$'
+              [[ "$REF" =~ $RE ]] || { echo "::error::Rama $REF no es de estabilización válida para $STRATEGY (release/X.Y.Z o release/vX.Y.Z)"; exit 1; }
+              EXPECTED="${REF#*/}"; EXPECTED="${EXPECTED#v}"; [[ "$REF" != hotfix/* ]] || HOTFIX=true
               ENVIRONMENT=qa ;;
             prod)
               [[ "$EVENT" =~ ^(push|workflow_dispatch)$ ]] || { echo "::error::prod: solo workflow_dispatch (GitFlow) o anidado desde release (TBD)"; exit 1; }
