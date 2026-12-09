@@ -80,6 +80,7 @@ Los fixes a `release/*` o `hotfix/*` entran por PR, así que también pasan por 
 |---|---|---|
 | shared | `shared-validation.yml` | Job `validation`: contexto, configuración, ejecutor, environments, cambios, versión dev/rc/final + build number, readiness, gitleaks y lint de `.github/` |
 | | `shared-cherry-pick.yml` | TBD: cherry-pick automático de un fix de `main` a `release/X.Y.Z` (lo llama `cherry-pick.yml` del servicio) |
+| | `shared-release-cut.yml` | TBD: crea `release/X.Y.Z` desde `main` (release) o desde la última versión publicada (hotfix). Lo llama `release-cut.yml` del servicio |
 | quality | `quality-pr-lint.yml` | Job `pr-lint`: título, rama origen → destino, plantilla, tamaño, CHANGELOG, commits firmados |
 | security | `security-code.yml` | CodeQL por stack (build-mode según lenguaje), Dependency Review, Trivy SCA, mobsfscan |
 | | `security-dast.yml` | ZAP |
@@ -125,15 +126,32 @@ En TBD los fixes van primero a `main`. Para que un fix también llegue a la rama
 
 **Controles:** `pr-governance` exige que cada commit de un PR `cherry-pick/* → release/*` tenga la marca `(cherry picked from commit <sha>)` y que ese sha ya esté en `main`.
 
+**Excepción: bug que solo existe en la release.** Si en `main` ese código ya cambió y el fix no aplica, se abre un PR `fix/* → release/X.Y.Z` directo. `pr-governance` solo lo acepta con el label `release-only`, puesto por alguien con rol *maintain* o *admin* que no sea el autor del PR. Tras poner el label, se re-ejecuta el check (lee los labels en vivo).
+
+### Corte de release (TBD)
+
+**Actions → release-cut → Run workflow** (`release-cut.yml` del servicio, que llama a `shared-release-cut.yml`):
+
+| `type` | Sale de | Versión por defecto | CHANGELOG |
+|---|---|---|---|
+| `release` | `main` | Por commits desde la última publicada: `!`/`BREAKING CHANGE` → major, `feat` → minor, resto → patch | `[Unreleased]` pasa a `## [X.Y.Z] - fecha` en la rama, y el mismo cambio llega a `main` por el PR `chore(release): version X.Y.Z` (auto-merge tras revisión) |
+| `hotfix` | Tag publicado (`from-tag` o el último) | Patch siguiente | Sección vacía `## [X.Y.Z] - fecha`; el cherry-pick la llena |
+
+- La rama nueva dispara `release.yml`: `vX.Y.Z-rc.1` → qa → gates → prod.
+- Hotfix de una versión en producción: release-cut `hotfix`, y luego el fix a `main` con el label `cherry-pick/X.Y.Z`. Cada cherry-pick genera el siguiente rc.
+- Rechaza versiones no mayores que la última publicada, ramas o tags `vX.Y.Z` ya existentes y un `[Unreleased]` vacío. Avisa si hay otras ramas release activas.
+- Si `version` se deja vacía y no hay versiones publicadas, usa la primera versión del CHANGELOG (primer release).
+- Los commits los crea la App por GraphQL (firmados). Como `release/*` exige PR, el commit se crea en una rama de trabajo y la rama release se crea apuntando a él.
+
 **Requisitos** (los aplica selfservice al crear o re-proteger el repo, con Terraform o `gh`):
-- Label `cherry-pick` en los repos TBD. Los `cherry-pick/X.Y.Z` se crean a mano si se usan.
+- Labels `cherry-pick` y `release-only` en los repos TBD. Los `cherry-pick/X.Y.Z` se crean a mano si se usan.
 - *Allow auto-merge* activado. Si no lo está, el PR queda esperando el merge manual.
 - La App de plataforma con *Contents* y *Pull requests: write*. Ya los tiene.
 
 **Ramas `release/*` y `hotfix/*`** (ruleset `platform-release-branches`):
 - Todo entra por PR revisado con el check `PR / PR gate`. No hay push directo, así que nadie se salta la revisión ni el control de procedencia del cherry-pick.
 - Se pueden borrar tras liberar.
-- Consecuencia para el corte en TBD: el CHANGELOG con `## [X.Y.Z]` debe estar en `main` **antes** de crear la rama. Se hace con un PR `chore(release): X.Y.Z` a `main` que deja `## [Unreleased]` arriba, vacío. La rama se crea desde ese commit.
+- En TBD el corte lo hace `release-cut` (ver arriba): crea la rama sobre un commit firmado con el CHANGELOG ya ajustado y lleva ese cambio a `main` por PR.
 - En GitFlow, el ajuste del CHANGELOG en `release/*` o `hotfix/*` entra por PR desde una rama de trabajo.
 
 **Rollback en prod:** solo hacia versiones con Release **publicado**. Se descartan las que quedaron en pre-release porque su despliegue a prod no se verificó:

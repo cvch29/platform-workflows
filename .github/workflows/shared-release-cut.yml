@@ -1,0 +1,99 @@
+name: shared-release-cut
+
+# [shared] TBD: corta la rama de estabilización release/X.Y.Z (a mano: Actions -> release-cut del servicio).
+#   release: desde main, versión por commits (o indicada); CHANGELOG [Unreleased] -> [X.Y.Z] en la rama y PR chore(release) a main.
+#   hotfix : desde el tag publicado (último o from-tag), versión = patch siguiente; los fixes llegan de main con el
+#            label cherry-pick/X.Y.Z (shared-cherry-pick).
+#   La rama nueva dispara release.yml: rc.1 -> qa -> gates -> prod.
+on:
+  workflow_call:
+    inputs:
+      type:
+        description: "Tipo de corte. Valores permitidos: release | hotfix."
+        type: string
+        required: true
+      version:
+        description: "Versión X.Y.Z. Vacío = calculada."
+        type: string
+        required: false
+        default: ""
+      from-tag:
+        description: "Solo hotfix: versión publicada vX.Y.Z a corregir. Vacío = la última."
+        type: string
+        required: false
+        default: ""
+      main-branch:
+        description: "Rama principal (trunk)."
+        type: string
+        required: false
+        default: "main"
+      platform-app-id:
+        description: "App ID de la GitHub App de plataforma (commits firmados y ramas/PRs que disparan los pipelines)."
+        type: string
+        required: true
+    secrets:
+      PLATFORM_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de plataforma."
+        required: true
+    outputs:
+      version:
+        description: "Versión cortada (X.Y.Z)."
+        value: ${{ jobs.cut.outputs.version }}
+      branch:
+        description: "Rama release creada."
+        value: ${{ jobs.cut.outputs.branch }}
+
+permissions:
+  contents: read
+
+jobs:
+  cut:
+    name: Release cut · ${{ inputs.type }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    concurrency:
+      group: release-cut-${{ github.repository }}
+      cancel-in-progress: false
+    outputs:
+      version: ${{ steps.cut.outputs.version }}
+      branch: ${{ steps.cut.outputs.branch }}
+    steps:
+      - name: Validate inputs
+        env:
+          TYPE: ${{ inputs.type }}
+          APP_ID: ${{ inputs.platform-app-id }}
+        run: |
+          [[ "$TYPE" =~ ^(release|hotfix)$ ]] || { echo "::error::type debe ser release|hotfix"; exit 1; }
+          [[ "$APP_ID" =~ ^[0-9]+$ ]] || { echo "::error::platform-app-id requerido (variable PLATFORM_APP_ID)"; exit 1; }
+
+      # Token de la App: GitHub firma los commits de la API y la rama/PR creados sí disparan release.yml y pr.yml
+      - name: Token · repo
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ inputs.platform-app-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.main-branch }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Cut branch
+        id: cut
+        uses: cvch29/platform-actions/shared/release-cut@main
+        with:
+          github-token: ${{ steps.token.outputs.token }}
+          type: ${{ inputs.type }}
+          version: ${{ inputs.version }}
+          from-tag: ${{ inputs.from-tag }}
+          main-branch: ${{ inputs.main-branch }}
