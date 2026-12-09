@@ -442,6 +442,36 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # Base de la rama de estabilización: release/* y hotfix/* deben partir de main (TBD), develop (GitFlow release),
+      # main (GitFlow hotfix) o de una versión publicada vX.Y.Z (hotfix). Todo commit que la rama no comparte con
+      # esa base debe ser un merge de PR hecho en GitHub (committer noreply@github.com y "(#N)" / "Merge pull request
+      # #N") o un commit firmado de una App (release-cut, cherry-pick, fleet patch). Una rama cortada desde una
+      # feature/* u otra rama, o con commits locales empujados, falla aquí antes de desplegar en qa.
+      - name: Check branch base
+        if: inputs.stage == 'release'
+        env:
+          STRATEGY: ${{ inputs.branching-strategy }}
+          REF: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          BASE=main; [[ "$STRATEGY" != "gitflow" || "$REF" != release/* ]] || BASE=develop
+          git rev-parse -q --verify "refs/remotes/origin/$BASE" >/dev/null || { echo "::error::No existe origin/$BASE"; exit 1; }
+          # Excluye la base y las versiones publicadas (vX.Y.Z finales): queda solo lo propio de la rama
+          git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sed 's#^#^refs/tags/#' > "$RUNNER_TEMP/finals" || true
+          echo "^refs/remotes/origin/$BASE" >> "$RUNNER_TEMP/finals"
+          OWN=$(git log --format='%h%x09%ce%x09%ae%x09%s' HEAD --stdin < "$RUNNER_TEMP/finals")
+          N=$(grep -c . <<<"$OWN" || true)
+          BAD=$(awk -F'\t' 'NF {
+            pr  = ($4 ~ /\(#[0-9]+\)$/ || $4 ~ /^Merge pull request #[0-9]+/)
+            app = ($3 ~ /\[bot\]@users\.noreply\.github\.com$/)
+            if ($2 != "noreply@github.com" || !(pr || app)) print $1 "  " $3 ": " $4 }' <<<"$OWN")
+          if [[ -n "$BAD" ]]; then
+            echo "::error::$REF no parte de $BASE (ni de una versión publicada): tiene commits que no vienen de ahí ni de un PR fusionado en GitHub. Crea la rama desde $BASE (o usa platform-selfservice → github-repo-release-cut) y lleva los cambios por PR."
+            echo "$BAD" | sed 's/^/  /'
+            exit 1
+          fi
+          echo "Base OK: $REF parte de $BASE (o de una versión publicada); $N commit(s) propios, todos PRs fusionados o commits de App"
+
       # ------------------------------------------------------------------ 3) ejecutor
       # Cuenta personal (sin equipos ni Members) o instalación sin Members/Custom properties concedidos: sin token,
       # actor-validate no puede comprobar el squad y exige maintain/admin en el repo (avisa en el log).

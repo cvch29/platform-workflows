@@ -152,14 +152,16 @@ No requiere ningún workflow extra en el repo del servicio: todo vive en los pip
 
 **Excepción: bug que solo existe en la release.** Si en `main` ese código ya cambió y el fix no aplica, se abre un PR `fix/* → release/X.Y.Z` directo. `pr-governance` solo lo acepta con el label `release-only`, puesto por alguien con rol *maintain* o *admin* que no sea el autor del PR. Tras poner el label, se re-ejecuta el check (lee los labels en vivo).
 
-### Corte de release (TBD)
+### Corte de release (TBD y GitFlow)
 
-**platform-selfservice → `github-repo-release-cut`** (repositorio, tipo, versión opcional). Igual que el cherry-pick, no requiere nada en el repo del servicio:
+**platform-selfservice → `github-repo-release-cut`** (repositorio, tipo, versión opcional). Es el camino recomendado para crear `release/*` y `hotfix/*` (también se pueden crear a mano, pero la validación rechaza las que no parten de su base). La estrategia se lee de la custom property `branching`. Igual que el cherry-pick, no requiere nada en el repo del servicio:
 
-| `type` | Sale de | Versión por defecto | CHANGELOG |
-|---|---|---|---|
-| `release` | `main` | Por commits desde la última publicada: `!`/`BREAKING CHANGE` → major, `feat` → minor, resto → patch | `[Unreleased]` pasa a `## [X.Y.Z] - fecha` en la rama, y el mismo cambio llega a `main` por el PR `chore(release): version X.Y.Z` (auto-merge tras revisión) |
-| `hotfix` | Tag publicado (`from-tag` o el último) | Patch siguiente | Sección vacía `## [X.Y.Z] - fecha`; el cherry-pick la llena |
+| Estrategia · `type` | Sale de | Rama | Versión por defecto | CHANGELOG |
+|---|---|---|---|---|
+| TBD · `release` | `main` | `release/X.Y.Z` | Por commits desde la última publicada: `!`/`BREAKING CHANGE` → major, `feat` → minor, resto → patch | `[Unreleased]` pasa a `## [X.Y.Z] - fecha` en la rama, y el mismo cambio llega a `main` por el PR `chore(release): version X.Y.Z` (auto-merge tras revisión) |
+| TBD · `hotfix` | Tag publicado (`from-tag` o el último) | `release/X.Y.Z` | Patch siguiente | Sección vacía `## [X.Y.Z] - fecha`; el cherry-pick la llena |
+| GitFlow · `release` | `develop` | `release/X.Y.Z` | Por commits (igual que TBD) | Como TBD, con el PR `chore(release)` a `develop` |
+| GitFlow · `hotfix` | Tag publicado (en `main`) | `hotfix/X.Y.Z` | Patch siguiente | Sección vacía; los fixes entran por PR `fix/* → hotfix/X.Y.Z` |
 
 - La rama nueva dispara `release.yml`: `vX.Y.Z-rc.1` → qa → gates → prod.
 - Hotfix de una versión en producción: release-cut `hotfix`, el fix a `main`, y `github-repo-cherry-pick` con `target-branch: release/X.Y.Z` (o el label `cherry-pick/X.Y.Z`). Cada cherry-pick genera el siguiente rc.
@@ -167,16 +169,19 @@ No requiere ningún workflow extra en el repo del servicio: todo vive en los pip
 - Si `version` se deja vacía y no hay versiones publicadas, usa la primera versión del CHANGELOG (primer release).
 - Los commits los crea la App por GraphQL (firmados). Como `release/*` exige PR, el commit se crea en una rama de trabajo y la rama release se crea apuntando a él.
 
+**Base de la rama:** `shared-validation` (etapa release, paso *Check branch base*) revisa los commits que la rama no comparte con su base esperada (`main` en TBD; `develop` para `release/*` y `main` para `hotfix/*` en GitFlow) ni con una versión publicada `vX.Y.Z`. Cada uno debe ser un merge de PR hecho en GitHub (committer `noreply@github.com` y `(#N)` o `Merge pull request #N`) o un commit firmado de una App (release-cut, cherry-pick, fleet patch). Si la rama se creó desde una `feature/*` u otra rama, o tiene commits locales empujados, el release falla antes de desplegar en qa. Crear la rama sigue permitido para quien tenga write.
+
 **Requisitos** (los aplica selfservice al crear o re-proteger el repo, con Terraform o `gh`):
 - Labels `cherry-pick` y `release-only` en los repos TBD. Los `cherry-pick/X.Y.Z` se crean a mano si se usan.
 - *Allow auto-merge* activado. Si no lo está, el PR queda esperando el merge manual.
 - La App de selfservice con *Contents* y *Pull requests: write* (cherry-pick y release-cut se ejecutan desde platform-selfservice).
 
 **Ramas `release/*` y `hotfix/*`** (ruleset `platform-release-branches`):
+- Las puede crear cualquiera con write; la validación exige que partan de su base (ver *Base de la rama*).
 - Todo entra por PR revisado con el check `PR / PR gate`. No hay push directo, así que nadie se salta la revisión ni el control de procedencia del cherry-pick.
 - Se pueden borrar tras liberar.
 - En TBD el corte lo hace `release-cut` (ver arriba): crea la rama sobre un commit firmado con el CHANGELOG ya ajustado y lleva ese cambio a `main` por PR.
-- En GitFlow, el ajuste del CHANGELOG en `release/*` o `hotfix/*` entra por PR desde una rama de trabajo.
+- En GitFlow también las corta `release-cut` (release desde `develop`, hotfix desde el tag publicado). Los cambios posteriores entran por PR.
 
 **Rollback en prod:** solo hacia versiones con Release **publicado**. Se descartan las que quedaron en pre-release porque su despliegue a prod no se verificó:
 - AKS: `gitops-history` las salta al elegir la versión por defecto y rechaza un `target-version` sin publicar.
