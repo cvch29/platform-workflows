@@ -27,7 +27,7 @@ Nombre: `workflow-<familia>-<etapa>.yml`, etapa = `pr | dev | release | prod | r
 | `workflow-mobile-android-*` | Android nativo (stack fijo) | Play + Firebase | `security-mobile-android` (CodeQL compilando con Gradle) |
 | `workflow-mobile-ios-*` | iOS nativo (stack fijo) | App Store + Firebase | `security-mobile-ios` (runner macOS) |
 | `workflow-mobile-react-native-*` | React Native (Android + iOS) | Play + App Store + Firebase | `security-mobile-react-native` (JS/TS + Android nativo con Gradle) |
-| `workflow-library-{pr,dev,release}` | maven · gradle · npm (input `stack`) · **solo TBD** | GitHub Packages del repositorio: dev `X.Y.Z-dev.N` · rc `X.Y.Z-rc.N` · final `X.Y.Z` (aprobación `prod`) | `security-library` |
+| `workflow-library-{pr,dev,release}` | maven · gradle · npm (input `stack`) · **solo TBD** | GitHub Packages del repositorio: rc `X.Y.Z-rc.N` · final `X.Y.Z` (aprobación `prod`) · `dev` (`X.Y.Z-dev.N` desde `main`) es **opcional**: hoy las librerías no lo usan | `security-library` |
 
 Los mobile ya no reciben `stack` ni `platform` (rollback): van fijos en cada orquestador; react-native mantiene `platform` en rollback. `play-rollout` solo existe donde hay Android.
 
