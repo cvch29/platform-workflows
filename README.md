@@ -47,7 +47,7 @@ Un solo job, el único que lee `vars.*` y comprueba secretos. Recibe `stage` (`p
 | Ejecutor | `shared/actor-validate`: push → permiso write/maintain/admin; `workflow_dispatch`, prod y rollback → miembro del squad dueño (`squad-<tribu>-<squad>` desde custom properties o topics) o de `PLATFORM_ADMIN_TEAM`; bots solo de `PIPELINE_TRUSTED_BOTS` y nunca en prod/rollback; `schedule` = sistema |
 | Environments | Existe el GitHub Environment destino (release: `qa` y `release`) |
 | Cambios | PR y dev: app / CI / docs (`changed-files`); dev sin cambios de app no construye |
-| Versión | dev `vX.Y.Z-dev.N` · release `vX.Y.Z-rc.N` (versión de la rama `release/X.Y.Z` o `release/vX.Y.Z`; el pipeline agrega la `v` a los tags) · prod: rc (input o tag) + **release readiness** → `vX.Y.Z` |
+| Versión | dev `vX.Y.Z-dev.N` (X.Y.Z = la del CHANGELOG o, si ya se liberó, la siguiente según los commits desde su tag, igual que release-cut; N = número de run de `dev.yml`) · release `vX.Y.Z-rc.N` (versión de la rama `release/X.Y.Z` o `release/vX.Y.Z`; el pipeline agrega la `v` a los tags) · prod: rc (input o tag) + **release readiness** → `vX.Y.Z` |
 | PR | gitleaks (commits del PR; historial completo de noche/manual) · linters de `.github/` si cambió (también en dev) |
 
 Cambiar Sonar o Nexus para toda la organización = cambiar una variable de org (o el default aquí).
