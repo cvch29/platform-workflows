@@ -1,0 +1,105 @@
+name: selfservice-github-repo-environments
+
+# [github] Crea o repara los GitHub Environments que exigen los pipelines de plataforma (dev, qa, release, prod)
+#   en un repositorio existente. Idempotente: re-aplica reviewers y deployment refs del estándar.
+#   release y prod: reviewers = squad dueño · deployment refs según la estrategia de ramas (TBD | GitFlow).
+#   Resuelve el error de shared-validation "El repo no tiene el GitHub Environment '<env>'".
+#   Autorizado: maintainers del squad dueño o de su tribu (configura quién aprueba prod).
+# Reutilizable: lo invoca platform-selfservice/.github/workflows/github-repo-environments.yml (Actions UI / Port), que conserva
+#   disparadores, run-name y concurrency. vars, environments y checkout se resuelven en el repo que llama.
+on:
+  workflow_call:
+    inputs:
+      repository:
+        description: "Repositorio (sin owner)."
+        type: string
+        required: true
+      branching-strategy:
+        description: "Estrategia de ramas (auto = custom property o topic branching del repo). Valores: auto | tbd | gitflow."
+        type: string
+        required: false
+        default: "auto"
+      environments:
+        description: "Environments a crear, separados por coma (dev, qa, release, prod)."
+        type: string
+        required: false
+        default: "dev,qa,release,prod"
+      requested-by:
+        description: "Solo para Port: solicitante real."
+        type: string
+        required: false
+        default: ""
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de autoservicio."
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    name: Config
+    uses: cvch29/platform-workflows/.github/workflows/selfservice-shared-config.yml@main
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+
+  environments:
+    name: Environments
+    needs: config
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Validate inputs
+        env:
+          REPO: ${{ inputs.repository }}
+          ENVS: ${{ inputs.environments }}
+        run: |
+          set -euo pipefail
+          [[ "$REPO" =~ ^[A-Za-z0-9_.-]{1,100}$ ]] || { echo "::error::repository inválido"; exit 1; }
+          [[ "$ENVS" =~ ^[a-z,\ ]{2,40}$ ]] || { echo "::error::environments inválido (ej. dev,qa,release,prod)"; exit 1; }
+
+      - name: Token
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ needs.config.outputs.client-id }}
+          private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+          owner: ${{ needs.config.outputs.organization }}
+          repositories: ${{ inputs.repository }}
+          permission-environments: write
+          permission-members: read
+          permission-metadata: read
+          permission-repository-custom-properties: read
+
+      - name: Repo owner
+        id: owner
+        uses: cvch29/platform-actions/self-service/ownership-resolve@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          repository: ${{ inputs.repository }}
+
+      - name: Authorize
+        uses: cvch29/platform-actions/self-service/authorize@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          actor: ${{ github.actor }}
+          teams: ${{ steps.owner.outputs.squad-team }},${{ steps.owner.outputs.tribu-team }}
+          role: maintainer
+          admin-team: ${{ needs.config.outputs.admin-team }}
+          trusted-dispatchers: ${{ needs.config.outputs.trusted-dispatchers }}
+          requested-by: ${{ inputs.requested-by }}
+
+      - name: Environments
+        uses: cvch29/platform-actions/self-service/github-repo-environments@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          repository: ${{ inputs.repository }}
+          branching-strategy: ${{ inputs.branching-strategy }}
+          environments: ${{ inputs.environments }}
+          release-reviewers-team: ${{ vars.SELFSERVICE_QA_TEAM || steps.owner.outputs.squad-team }} # sign-off de QA (tag final vX.Y.Z)
+          prod-reviewers-team: ${{ steps.owner.outputs.squad-team }}
+          platform-reviewers-team: ${{ needs.config.outputs.admin-team }}

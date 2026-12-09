@@ -1,0 +1,125 @@
+name: selfservice-github-repo-cherry-pick
+
+# [github] TBD: lleva un fix ya fusionado en main a la rama de estabilización release/X.Y.Z de un repositorio.
+#   Lo normal es que lo haga solo el pipeline de dev al fusionar el fix con un label cherry-pick*. Esto es a demanda:
+#   label puesto después del merge, reintentos u otra rama destino. Con conflictos abre el PR en borrador.
+#   Abre el PR cherry-pick/pr-<N>-<X.Y.Z> -> release/X.Y.Z (commit firmado por la App, auto-merge tras revisión);
+#   al fusionarse, release.yml del servicio genera el rc.N+1. Destino: target-branch o, si está vacío, los labels
+#   del PR original: cherry-pick/X.Y.Z (rama explícita) o cherry-pick (ramas release/* activas).
+#   Autorizado: miembros del squad dueño del repositorio (o de su tribu).
+# Reutilizable: lo invoca platform-selfservice/.github/workflows/github-repo-cherry-pick.yml (Actions UI / Port), que conserva
+#   disparadores, run-name y concurrency. vars, environments y checkout se resuelven en el repo que llama.
+on:
+  workflow_call:
+    inputs:
+      repository:
+        description: "Repositorio TBD (sin owner)."
+        type: string
+        required: true
+      pr-number:
+        description: "PR fix ya fusionado en main."
+        type: string
+        required: true
+      target-branch:
+        description: "release/X.Y.Z destino (vacío = según los labels del PR)."
+        type: string
+        required: false
+        default: ""
+      requested-by:
+        description: "Solo para Port: solicitante real."
+        type: string
+        required: false
+        default: ""
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de autoservicio."
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    name: Config
+    uses: cvch29/platform-workflows/.github/workflows/selfservice-shared-config.yml@main
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+
+  cherry-pick:
+    name: Cherry-pick
+    needs: config
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Validate inputs
+        env:
+          REPO: ${{ inputs.repository }}
+          PR: ${{ inputs.pr-number }}
+        run: |
+          [[ "$REPO" =~ ^[A-Za-z0-9_.-]{1,100}$ ]] || { echo "::error::repository inválido"; exit 1; }
+          [[ "$REPO" != platform-* ]] || { echo "::error::Los repos platform-* no usan este flujo"; exit 1; }
+          [[ "$PR" =~ ^[0-9]+$ ]] || { echo "::error::pr-number inválido"; exit 1; }
+
+      # Token de la App: GitHub firma los commits de la API y el PR que abre sí dispara pr.yml del servicio
+      - name: Token
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ needs.config.outputs.client-id }}
+          private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+          owner: ${{ needs.config.outputs.organization }}
+          repositories: ${{ inputs.repository }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-members: read
+          permission-repository-custom-properties: read
+
+      - name: Repo owner
+        id: owner
+        uses: cvch29/platform-actions/self-service/ownership-resolve@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          repository: ${{ inputs.repository }}
+
+      - name: Authorize
+        uses: cvch29/platform-actions/self-service/authorize@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          actor: ${{ github.actor }}
+          teams: ${{ steps.owner.outputs.squad-team }},${{ steps.owner.outputs.tribu-team }}
+          role: member
+          admin-team: ${{ needs.config.outputs.admin-team }}
+          trusted-dispatchers: ${{ needs.config.outputs.trusted-dispatchers }}
+          requested-by: ${{ inputs.requested-by }}
+
+      - name: GitHub API client
+        uses: cvch29/platform-actions/shared/github-api@main
+
+      - name: Check TBD
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          R: ${{ needs.config.outputs.organization }}/${{ inputs.repository }}
+        run: |
+          set -euo pipefail
+          github_api() { bash "$GITHUB_API_SH" "$@"; }
+          B=$(github_api "repos/$R/properties/values" --jq '.[] | select(.property_name == "branching") | .value // empty' 2>/dev/null) || B=""
+          [[ "$B" == "tbd" ]] || { echo "::error::$R no es TBD (branching=${B:-sin definir}): en GitFlow el fix entra por release/hotfix"; exit 1; }
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ needs.config.outputs.organization }}/${{ inputs.repository }}
+          token: ${{ steps.token.outputs.token }}
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Cherry-pick
+        uses: cvch29/platform-actions/shared/tbd-cherry-pick@main
+        with:
+          github-token: ${{ steps.token.outputs.token }}
+          repository: ${{ needs.config.outputs.organization }}/${{ inputs.repository }}
+          pr-number: ${{ inputs.pr-number }}
+          target-branch: ${{ inputs.target-branch }}

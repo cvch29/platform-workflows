@@ -1,0 +1,144 @@
+name: selfservice-aks-diagnostics
+
+# [aks] Diagnóstico de solo lectura de un microservicio: Rollout, pods, reinicios y motivo de terminación, consumo,
+# HPA y eventos. Logs opcionales solo en dev/qa (artifact de 3 días). Autorizado: miembros del squad dueño.
+# Ojo: el resultado lo puede ver quien tenga lectura sobre platform-selfservice; por eso no hay describe ni logs de prod.
+# Reutilizable: lo invoca platform-selfservice/.github/workflows/aks-diagnostics.yml (Actions UI / Port), que conserva
+#   disparadores, run-name y concurrency. vars, environments y checkout se resuelven en el repo que llama.
+on:
+  workflow_call:
+    inputs:
+      service:
+        description: "Servicio (= repositorio, ej. ms-orders-nodejs)."
+        type: string
+        required: true
+      environment:
+        description: "Ambiente. Valores: dev | qa | prod."
+        type: string
+        required: true
+      include-logs:
+        description: "Incluir las últimas líneas de log (solo dev/qa)."
+        type: boolean
+        required: false
+        default: false
+      requested-by:
+        description: "Solo para Port: solicitante real."
+        type: string
+        required: false
+        default: ""
+    secrets:
+      AZURE_CLIENT_ID:
+        description: "Client ID de Azure (OIDC). Si el environment del job lo define, prevalece el del environment."
+        required: false
+      AZURE_SUBSCRIPTION_ID:
+        description: "Suscripción de Azure. Si el environment del job lo define, prevalece el del environment."
+        required: false
+      AZURE_TENANT_ID:
+        description: "Tenant de Azure (OIDC). Si el environment del job lo define, prevalece el del environment."
+        required: false
+      SELFSERVICE_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de autoservicio."
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    name: Config
+    uses: cvch29/platform-workflows/.github/workflows/selfservice-shared-config.yml@main
+    with:
+      environment: ${{ inputs.environment }}
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+
+  authorize:
+    name: Autorizar
+    needs: config
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      namespace: ${{ steps.svc.outputs.namespace }}
+      workload: ${{ steps.svc.outputs.workload }}
+    steps:
+      - name: Validar
+        env:
+          SVC: ${{ inputs.service }}
+        run: '[[ "$SVC" =~ ^[a-z][a-z0-9-]{1,40}[a-z0-9]$ ]] || { echo "::error::service inválido"; exit 1; }'
+      - name: Token (lectura)
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ needs.config.outputs.client-id }}
+          private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+          owner: ${{ needs.config.outputs.organization }}
+          repositories: ${{ inputs.service }},platform-charts
+          permission-contents: read
+          permission-members: read
+          permission-repository-custom-properties: read
+      - name: Dueño del servicio
+        id: owner
+        uses: cvch29/platform-actions/self-service/ownership-resolve@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          repository: ${{ inputs.service }}
+      - name: Autorizar (miembro del squad dueño)
+        uses: cvch29/platform-actions/self-service/authorize@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          actor: ${{ github.actor }}
+          teams: ${{ steps.owner.outputs.squad-team }}
+          role: member
+          admin-team: ${{ needs.config.outputs.admin-team }}
+          trusted-dispatchers: ${{ needs.config.outputs.trusted-dispatchers }}
+          requested-by: ${{ inputs.requested-by }}
+      - name: Namespace y Rollout (GitOps)
+        id: svc
+        uses: cvch29/platform-actions/self-service/service-resolve@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          gitops-repository: ${{ needs.config.outputs.gitops-repository }}
+          gitops-ref: ${{ needs.config.outputs.gitops-ref }}
+          environment: ${{ inputs.environment }}
+          service-name: ${{ inputs.service }}
+
+  diagnostics:
+    name: Diagnóstico ${{ inputs.service }} (${{ inputs.environment }})
+    needs: [config, authorize]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Solo lectura: environment propio sin aprobación (identidad con rol de lectura en el clúster)
+    environment:
+      name: ${{ inputs.environment }}-readonly
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Azure login (OIDC)
+        uses: cvch29/platform-actions/shared/azure-login@main
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Conectar AKS
+        uses: cvch29/platform-actions/shared/aks-connect@main
+        with:
+          resource-group: ${{ needs.config.outputs.aks-resource-group }}
+          cluster-name: ${{ needs.config.outputs.aks-cluster-name }}
+      - name: Recolectar
+        id: diag
+        uses: cvch29/platform-actions/self-service/aks-diagnostics@main
+        with:
+          namespace: ${{ needs.authorize.outputs.namespace }}
+          name: ${{ needs.authorize.outputs.workload }}
+          environment: ${{ inputs.environment }}
+          include-logs: ${{ inputs.include-logs }}
+      - name: Publicar reporte
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: diagnostics-${{ inputs.service }}-${{ inputs.environment }}
+          path: ${{ steps.diag.outputs.report-dir }}
+          retention-days: 3
+          if-no-files-found: error

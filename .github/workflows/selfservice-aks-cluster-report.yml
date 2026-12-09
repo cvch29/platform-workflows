@@ -1,0 +1,114 @@
+name: selfservice-aks-cluster-report
+
+# [aks] Reporte de solo lectura de un clúster AKS, una sección por ejecución para no cargar el clúster:
+#   cluster : solo Azure (ARM), no toca el API server: versión, SKU, red (plugin, policy, CIDRs, DNS, IPs de salida),
+#             API server, identidad, add-ons y node pools (VM, familia, vCPU, RAM, nodos, autoscaling, zonas).
+#   nodes   : estado, IP, zona, CPU/memoria usada vs. asignable y pods por nodo.
+#   pods    : pods por namespace y fase, capacidad del clúster y pods con problemas.
+#   network : Services LoadBalancer e Ingress con sus IPs.
+#   all     : todo lo anterior.
+#   Cada sección de Kubernetes hace una sola lectura por recurso; una ejecución por ambiente a la vez.
+#   Autorizado: solo el equipo admin de plataforma (información de infraestructura de todo el clúster).
+# Reutilizable: lo invoca platform-selfservice/.github/workflows/aks-cluster-report.yml (Actions UI / Port), que conserva
+#   disparadores, run-name y concurrency. vars, environments y checkout se resuelven en el repo que llama.
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: "Ambiente (clúster). Valores: dev | qa | prod."
+        type: string
+        required: true
+      section:
+        description: "Sección del reporte (cluster no consulta Kubernetes). Valores: cluster | nodes | pods | network | all."
+        type: string
+        required: false
+        default: "cluster"
+    secrets:
+      AZURE_CLIENT_ID:
+        description: "Client ID de Azure (OIDC). Si el environment del job lo define, prevalece el del environment."
+        required: false
+      AZURE_SUBSCRIPTION_ID:
+        description: "Suscripción de Azure. Si el environment del job lo define, prevalece el del environment."
+        required: false
+      AZURE_TENANT_ID:
+        description: "Tenant de Azure (OIDC). Si el environment del job lo define, prevalece el del environment."
+        required: false
+      SELFSERVICE_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de autoservicio."
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    name: Config
+    uses: cvch29/platform-workflows/.github/workflows/selfservice-shared-config.yml@main
+    with:
+      environment: ${{ inputs.environment }}
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+
+  authorize:
+    name: Autorizar
+    needs: config
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Token (lectura)
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ needs.config.outputs.client-id }}
+          private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+          owner: ${{ needs.config.outputs.organization }}
+          permission-members: read
+      - name: Autorizar (equipo admin de plataforma)
+        uses: cvch29/platform-actions/self-service/authorize@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          actor: ${{ github.actor }}
+          teams: ${{ needs.config.outputs.admin-team }}
+          role: member
+          admin-team: ${{ needs.config.outputs.admin-team }}
+          trusted-dispatchers: ""
+
+  report:
+    name: Reporte ${{ inputs.environment }} (${{ inputs.section }})
+    needs: [config, authorize]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # Solo lectura: misma identidad que aks-diagnostics (environment sin aprobación)
+    environment:
+      name: ${{ inputs.environment }}-readonly
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Azure login (OIDC)
+        uses: cvch29/platform-actions/shared/azure-login@main
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Conectar AKS
+        if: inputs.section != 'cluster'
+        uses: cvch29/platform-actions/shared/aks-connect@main
+        with:
+          resource-group: ${{ needs.config.outputs.aks-resource-group }}
+          cluster-name: ${{ needs.config.outputs.aks-cluster-name }}
+      - name: Reporte
+        id: report
+        uses: cvch29/platform-actions/self-service/aks-cluster-report@main
+        with:
+          resource-group: ${{ needs.config.outputs.aks-resource-group }}
+          cluster-name: ${{ needs.config.outputs.aks-cluster-name }}
+          sections: ${{ inputs.section }}
+      - name: Publicar reporte
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: aks-report-${{ inputs.environment }}-${{ inputs.section }}
+          path: ${{ steps.report.outputs.report-dir }}
+          retention-days: 3
+          if-no-files-found: error

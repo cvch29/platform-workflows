@@ -1,0 +1,66 @@
+name: selfservice-github-org-custom-properties
+
+# [github] Define las custom properties de organización que usa la plataforma: tribu, squad (texto) y family, stack,
+#   branching (listas cerradas), editables solo por la organización (self-service), no por los admins del repo.
+#   Requisito de github-repo-create / github-repo-adopt (custom properties) y de la validación de squad de los pipelines.
+#   Idempotente y no destructivo: nunca quita valores permitidos existentes; un tipo distinto falla sin tocar nada.
+#   dry-run (por defecto) solo muestra el plan.
+#   Autorizado: SOLO el equipo admin de plataforma, sin delegación.
+# Reutilizable: lo invoca platform-selfservice/.github/workflows/github-org-custom-properties.yml (Actions UI / Port), que conserva
+#   disparadores, run-name y concurrency. vars, environments y checkout se resuelven en el repo que llama.
+on:
+  workflow_call:
+    inputs:
+      dry-run:
+        description: "Solo mostrar el plan, sin aplicar."
+        type: boolean
+        required: false
+        default: true
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de autoservicio."
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    name: Config
+    uses: cvch29/platform-workflows/.github/workflows/selfservice-shared-config.yml@main
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+
+  properties:
+    name: Custom properties
+    needs: config
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Token (custom properties de organización)
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ needs.config.outputs.client-id }}
+          private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+          owner: ${{ needs.config.outputs.organization }}
+          permission-members: read
+          permission-organization-custom-properties: admin
+
+      - name: Autorizar (equipo de plataforma)
+        uses: cvch29/platform-actions/self-service/authorize@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          actor: ${{ github.actor }}
+          teams: ${{ needs.config.outputs.admin-team }}
+          role: member
+          admin-team: ${{ needs.config.outputs.admin-team }}
+          trusted-dispatchers: "" # sin delegación: lo ejecuta una persona del equipo de plataforma
+
+      - name: Custom properties
+        uses: cvch29/platform-actions/self-service/github-org-custom-properties@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          dry-run: ${{ inputs.dry-run }}

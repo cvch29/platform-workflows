@@ -15,6 +15,8 @@ servicio/.github/workflows/{pr,dev,release,prod,rollback}.yml   (secrets: inheri
 
 GitHub no admite subcarpetas en `.github/workflows`; el dominio va como prefijo (validado por `self-lint.yml`).
 
+**Autoservicio (`selfservice-*.yml`).** Aquí vive la lógica de las operaciones de `platform-selfservice`: una por operación, más `selfservice-shared-config.yml`. En `platform-selfservice` solo quedan los callers con el mismo nombre sin prefijo (`github-repo-create-tf.yml` → `selfservice-github-repo-create-tf.yml`), que conservan disparadores, `run-name` y `concurrency`, y pasan los secretos de forma explícita. `vars`, environments y checkout se resuelven en el repo que llama. Los inputs `choice` del caller llegan como `string`: los valores permitidos se fijan en el caller. Toda operación usa `self-service/authorize` y tiene `requested-by` (lo comprueba `self-lint`).
+
 ## Orquestadores
 
 Nombre: `workflow-<familia>-<etapa>.yml`, etapa = `pr | dev | release | prod | rollback` (34 orquestadores; library tiene pr, dev, release y prod, sin rollback):

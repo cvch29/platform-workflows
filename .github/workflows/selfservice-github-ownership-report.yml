@@ -1,0 +1,92 @@
+name: selfservice-github-ownership-report
+
+# [github] Reporte semanal de gobierno de la organización (solo lectura):
+#   - repos activos sin tribu/squad (custom properties) o con un squad cuyo equipo no existe
+#   - squads sin maintainers o sin tribu padre · tribus sin squads
+# Resultado en el resumen del run + CSV (artifact 30 días) + warning si hay hallazgos.
+# Reutilizable: lo invoca platform-selfservice/.github/workflows/github-ownership-report.yml (Actions UI / Port), que conserva
+#   disparadores, run-name y concurrency. vars, environments y checkout se resuelven en el repo que llama.
+on:
+  workflow_call:
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de autoservicio."
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    name: Config
+    uses: cvch29/platform-workflows/.github/workflows/selfservice-shared-config.yml@main
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+
+  report:
+    name: Reporte de propiedad
+    needs: config
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Token (lectura)
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ needs.config.outputs.client-id }}
+          private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+          owner: ${{ needs.config.outputs.organization }}
+          permission-members: read
+          permission-metadata: read
+          permission-repository-custom-properties: read
+
+      - name: GitHub API client
+        uses: cvch29/platform-actions/shared/github-api@main
+
+      - name: Analizar
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          ORG: ${{ needs.config.outputs.organization }}
+        run: |
+          set -euo pipefail
+          github_api() { bash "$GITHUB_API_SH" "$@"; }
+          mkdir -p report
+          TEAMS=$(github_api --paginate "orgs/$ORG/teams?per_page=100" --jq '.[] | {slug, parent: (.parent.slug // "")}' | jq -s .)
+          ACTIVE=$(github_api --paginate "orgs/$ORG/repos?type=all&per_page=100" --jq '.[] | select(.archived | not) | .name' | sort)
+          PROPS=$(github_api --paginate "orgs/$ORG/properties/values?per_page=100" --jq '.[] | {repo: .repository_name,
+                  tribu: ([.properties[] | select(.property_name == "tribu") | .value][0] // ""),
+                  squad: ([.properties[] | select(.property_name == "squad") | .value][0] // "")}' | jq -s .)
+          echo "tipo,objeto,hallazgo" > report/findings.csv
+          while read -r repo; do
+            [[ -n "$repo" && "$repo" != platform-* && "$repo" != template-* && "$repo" != .github ]] || continue
+            read -r T S <<<"$(jq -r --arg r "$repo" '(map(select(.repo == $r))[0] // {tribu: "", squad: ""}) | "\(.tribu) \(.squad)"' <<<"$PROPS") "
+            if [[ -z "$T" || -z "$S" ]]; then echo "repo,$repo,sin tribu/squad" >> report/findings.csv
+            elif ! jq -e --arg s "squad-$T-$S" 'any(.[]; .slug == $s)' <<<"$TEAMS" >/dev/null; then
+              echo "repo,$repo,el equipo squad-$T-$S no existe" >> report/findings.csv
+            fi
+          done <<<"$ACTIVE"
+          for s in $(jq -r '.[] | select(.slug | startswith("squad-")) | .slug' <<<"$TEAMS"); do
+            P=$(jq -r --arg s "$s" '.[] | select(.slug == $s) | .parent' <<<"$TEAMS")
+            [[ "$P" == tribu-* ]] || echo "team,$s,squad sin tribu padre" >> report/findings.csv
+            M=$(github_api "orgs/$ORG/teams/$s/members?role=maintainer&per_page=1" --jq 'length')
+            (( M > 0 )) || echo "team,$s,sin maintainers" >> report/findings.csv
+          done
+          for t in $(jq -r '.[] | select(.slug | startswith("tribu-")) | .slug' <<<"$TEAMS"); do
+            jq -e --arg t "$t" 'any(.[]; .parent == $t)' <<<"$TEAMS" >/dev/null || echo "team,$t,tribu sin squads" >> report/findings.csv
+          done
+          N=$(( $(wc -l < report/findings.csv) - 1 ))
+          {
+            echo "### Gobierno de $ORG · $N hallazgo(s)"
+            echo "| Tipo | Objeto | Hallazgo |"; echo "|---|---|---|"
+            tail -n +2 report/findings.csv | awk -F, '{printf "| %s | `%s` | %s |\n", $1, $2, $3}'
+          } >> "$GITHUB_STEP_SUMMARY"
+          (( N == 0 )) || { echo "::warning::$N hallazgo(s) de gobierno (ver resumen)"; }
+
+      - name: Publicar CSV
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ownership-report
+          path: report/findings.csv
+          retention-days: 30
+          if-no-files-found: ignore

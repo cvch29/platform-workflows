@@ -1,0 +1,140 @@
+name: selfservice-azure-functionapp-restart
+
+# [azure] Reinicio de una Function App (func-<servicio>-<ambiente>) sin redeploy, con verificación de estado y
+# health check opcional. Autorizado: miembros del squad dueño. prod: además aprobación del environment `prod`.
+# Reutilizable: lo invoca platform-selfservice/.github/workflows/azure-functionapp-restart.yml (Actions UI / Port), que conserva
+#   disparadores, run-name y concurrency. vars, environments y checkout se resuelven en el repo que llama.
+on:
+  workflow_call:
+    inputs:
+      service:
+        description: "Servicio (= repositorio, ej. fn-notifications-python)."
+        type: string
+        required: true
+      environment:
+        description: "Ambiente. Valores: dev | qa | prod."
+        type: string
+        required: true
+      slot:
+        description: "Slot (solo prod tiene staging). Valores: production | staging."
+        type: string
+        required: false
+        default: "production"
+      health-path:
+        description: "Ruta del health check (vacío = no verificar HTTP)."
+        type: string
+        required: false
+        default: "/api/health"
+      reason:
+        description: "Motivo del reinicio (10-200 caracteres)."
+        type: string
+        required: true
+      requested-by:
+        description: "Solo para Port: solicitante real."
+        type: string
+        required: false
+        default: ""
+    secrets:
+      AZURE_CLIENT_ID:
+        description: "Client ID de Azure (OIDC). Si el environment del job lo define, prevalece el del environment."
+        required: false
+      AZURE_SUBSCRIPTION_ID:
+        description: "Suscripción de Azure. Si el environment del job lo define, prevalece el del environment."
+        required: false
+      AZURE_TENANT_ID:
+        description: "Tenant de Azure (OIDC). Si el environment del job lo define, prevalece el del environment."
+        required: false
+      SELFSERVICE_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de autoservicio."
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    name: Config
+    uses: cvch29/platform-workflows/.github/workflows/selfservice-shared-config.yml@main
+    with:
+      environment: ${{ inputs.environment }}
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+
+  authorize:
+    name: Autorizar
+    needs: config
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      requester: ${{ steps.authz.outputs.requester }}
+    steps:
+      - name: Validar
+        env:
+          SVC: ${{ inputs.service }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          SLOT: ${{ inputs.slot }}
+          REASON: ${{ inputs.reason }}
+        run: |
+          [[ "$SVC" =~ ^fn-[a-z0-9-]{1,40}[a-z0-9]$ ]] || { echo "::error::service debe ser un repositorio fn-*"; exit 1; }
+          [[ "$SLOT" == "production" || "$ENVIRONMENT" == "prod" ]] || { echo "::error::El slot staging solo existe en prod"; exit 1; }
+          (( ${#REASON} >= 10 && ${#REASON} <= 200 )) || { echo "::error::reason entre 10 y 200 caracteres"; exit 1; }
+      - name: Token (lectura)
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ needs.config.outputs.client-id }}
+          private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+          owner: ${{ needs.config.outputs.organization }}
+          repositories: ${{ inputs.service }}
+          permission-members: read
+          permission-repository-custom-properties: read
+      - name: Dueño del servicio
+        id: owner
+        uses: cvch29/platform-actions/self-service/ownership-resolve@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          repository: ${{ inputs.service }}
+      - name: Autorizar (miembro del squad dueño)
+        id: authz
+        uses: cvch29/platform-actions/self-service/authorize@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          actor: ${{ github.actor }}
+          teams: ${{ steps.owner.outputs.squad-team }}
+          role: member
+          admin-team: ${{ needs.config.outputs.admin-team }}
+          trusted-dispatchers: ${{ needs.config.outputs.trusted-dispatchers }}
+          requested-by: ${{ inputs.requested-by }}
+
+  restart:
+    name: Reiniciar func-${{ inputs.service }}-${{ inputs.environment }}
+    needs: [config, authorize]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: ${{ inputs.environment }} # prod: reviewers requeridos
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Azure login (OIDC)
+        uses: cvch29/platform-actions/shared/azure-login@main
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Reiniciar
+        uses: cvch29/platform-actions/self-service/functionapp-restart@main
+        with:
+          resource-group: ${{ needs.config.outputs.func-resource-group }}
+          app-name: func-${{ inputs.service }}-${{ inputs.environment }}
+          slot: ${{ inputs.slot == 'staging' && 'staging' || '' }}
+          health-path: ${{ inputs.health-path }}
+      - name: Auditoría
+        env:
+          REQUESTER: ${{ needs.authorize.outputs.requester }}
+          REASON: ${{ inputs.reason }}
+        run: |
+          echo "Solicitado por: $REQUESTER · motivo: $REASON" >> "$GITHUB_STEP_SUMMARY"

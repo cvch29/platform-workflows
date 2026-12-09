@@ -1,7 +1,8 @@
 name: self-lint
 
 # Autovalidación de platform-workflows con el mismo linter que exige a los servicios
-# (yamllint, actionlint, zizmor, pinning) + convención de nombres por dominio.
+# (yamllint, actionlint, zizmor, pinning) + convención de nombres por dominio
+# + autorización en las operaciones de autoservicio (selfservice-*).
 on:
   pull_request:
     branches: [main]
@@ -29,8 +30,20 @@ jobs:
           fail=0
           for f in .github/workflows/*; do
             n=$(basename "$f")
-            [[ "$n" =~ ^(workflow|shared|quality|security|testing|chaos|platform|backend|mobile|library)-[a-z0-9-]+\.yml$ || "$n" == "self-lint.yml" ]] \
+            [[ "$n" =~ ^(workflow|shared|quality|security|testing|chaos|platform|backend|mobile|library|selfservice)-[a-z0-9-]+\.yml$ || "$n" == "self-lint.yml" ]] \
               || { echo "::error::Workflow fuera de convención: $n"; fail=1; }
+          done
+          exit $fail
+      - name: Toda operación de autoservicio autoriza al solicitante
+        run: |
+          set -euo pipefail
+          fail=0
+          for f in .github/workflows/selfservice-{github,aks,azure,fleet}-*.yml; do
+            [[ "$f" == *ownership-report* ]] && continue   # schedule, sin solicitante
+            grep -q 'self-service/authorize@' "$f" || { echo "::error file=$f::operación de autoservicio sin self-service/authorize"; fail=1; }
+            # solo equipo admin, sin delegación desde Port: no llevan requested-by
+            [[ "$f" =~ selfservice-(github-org-custom-properties|aks-cluster-report|fleet-base-image-patch)\.yml$ ]] && continue
+            grep -q 'requested-by:' "$f" || { echo "::error file=$f::falta el input requested-by (Port)"; fail=1; }
           done
           exit $fail
       - name: Lint workflows
