@@ -1,9 +1,10 @@
 name: shared-release-cut
 
-# [shared] TBD: corta la rama de estabilización release/X.Y.Z (a mano: Actions -> release-cut del servicio).
+# [shared] TBD: corta la rama de estabilización release/X.Y.Z.
+#   Camino estándar: platform-selfservice/github-repo-release-cut (centralizado). Este reusable queda para un caller por repo.
 #   release: desde main, versión por commits (o indicada); CHANGELOG [Unreleased] -> [X.Y.Z] en la rama y PR chore(release) a main.
 #   hotfix : desde el tag publicado (último o from-tag), versión = patch siguiente; los fixes llegan de main con el
-#            label cherry-pick/X.Y.Z (shared-cherry-pick).
+#            label cherry-pick/X.Y.Z (github-repo-cherry-pick).
 #   La rama nueva dispara release.yml: rc.1 -> qa -> gates -> prod.
 on:
   workflow_call:

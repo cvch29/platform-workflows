@@ -85,6 +85,25 @@ APP_CHANGED = "needs.validation.outputs.app == 'true'"
 # (validation recibe secrets: inherit). Si se descarta, se toma la variable de org directamente.
 APP_ID = E("needs.validation.outputs.platform-app-id || vars.PLATFORM_APP_ID")
 
+# TBD: cherry-pick automático del fix recién fusionado en main a las ramas release/* (label cherry-pick*).
+# Job aparte y en paralelo: no bloquea build/deploy de dev; con conflictos abre un PR en borrador para resolverlos.
+CHERRY_PICK_JOB = f"""
+  cherry-pick:
+    name: Cherry-pick
+    needs: validation
+    if: github.event_name == 'push' && inputs.branching-strategy == 'tbd'
+    permissions:
+      contents: read
+    uses: {wf('shared-cherry-pick')}
+    with:
+      commit-sha: {E('github.sha')}
+      only-labeled: true
+      platform-app-id: {APP_ID}
+    secrets:
+      PLATFORM_APP_PRIVATE_KEY: {E('secrets.PLATFORM_APP_PRIVATE_KEY')}
+"""
+
+
 
 def security_code_job(needs='[validation]'):
     return f"""
@@ -524,13 +543,15 @@ ms_dev = header('pipeline-ms-dev', """# ORQUESTADOR · backend-ms (Java | Node.j
 #   TBD: push a main · GitFlow: push a develop.
 #   validation (ejecutor, vX.Y.Z-dev.N, environment dev) ─ build (runtime ─ IaC values-dev ─ imagen + Trivy + SBOM + firma)
 #   ─ deploy dev (+smoke) ─ APIM dev ─ regresión dev
+#   TBD: cherry-pick en paralelo del fix fusionado (label cherry-pick*) a las ramas release/* (shared-cherry-pick)
 #   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks corren en pipeline-<familia>-pr (PR al día con la rama base + nocturno),
 #   no aquí: este pipeline solo empaqueta lo ya verificado.""",
                 MS_IN) + validation_job('dev', 'ms') \
     + ms_build_job(E('needs.validation.outputs.tag'), mode='package', environments='dev', cond=APP_CHANGED) \
     + ms_deploy_job('deploy-dev', 'Deploy dev', 'dev', '[validation, build]', E('needs.validation.outputs.tag'), 'AZURE_CLIENT_ID_DEV') \
     + api_publish_job('api-dev', 'dev', '[validation, deploy-dev]', f"http://{C('service-name')}.{E('inputs.namespace')}.svc.cluster.local:{E('inputs.service-port')}", E('needs.validation.outputs.tag'), 'AZURE_CLIENT_ID_DEV') \
-    + regression_job('regression-dev', 'Regression dev', 'dev', '[validation, deploy-dev]', 'AZURE_CLIENT_ID_DEV')
+    + regression_job('regression-dev', 'Regression dev', 'dev', '[validation, deploy-dev]', 'AZURE_CLIENT_ID_DEV') \
+    + CHERRY_PICK_JOB
 open(f'{OUT}/pipeline-ms-dev.yml', 'w').write(ms_dev)
 
 # ============================================================ MS RELEASE
@@ -844,12 +865,14 @@ def fn_build_job(version_expr, cond=None):
 
 fn_dev = header('pipeline-fn-dev', """# ORQUESTADOR · backend-fun (Azure Functions · Python) · integración + DESARROLLO.
 #   validation (ejecutor, vX.Y.Z-dev.N, environment dev) ─ build (zip Run-From-Package) ─ deploy func-<servicio>-dev (+smoke) ─ APIM dev ─ regresión dev
+#   TBD: cherry-pick en paralelo del fix fusionado (label cherry-pick*) a las ramas release/* (shared-cherry-pick)
 #   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks: en pipeline-<familia>-pr (PR al día con la rama base + nocturno), no aquí.""", FN_IN) \
     + validation_job('dev', 'fn') \
     + fn_build_job(E('needs.validation.outputs.tag'), cond=APP_CHANGED) \
     + fn_deploy_job('deploy-dev', 'dev', '[validation, build]', E('needs.validation.outputs.tag'), 'artifact', 'AZURE_CLIENT_ID_DEV') \
     + api_publish_job('api-dev', 'dev', '[validation, deploy-dev]', E('needs.deploy-dev.outputs.url'), E('needs.validation.outputs.tag'), 'AZURE_CLIENT_ID_DEV') \
-    + regression_job('regression-dev', 'Regression dev', 'dev', '[validation, deploy-dev]', 'AZURE_CLIENT_ID_DEV', 'url', E('needs.deploy-dev.outputs.url'), function_app=True)
+    + regression_job('regression-dev', 'Regression dev', 'dev', '[validation, deploy-dev]', 'AZURE_CLIENT_ID_DEV', 'url', E('needs.deploy-dev.outputs.url'), function_app=True) \
+    + CHERRY_PICK_JOB
 open(f'{OUT}/pipeline-fn-dev.yml', 'w').write(fn_dev)
 
 fn_rel_in = FN_IN + REL_EXTRA
@@ -1000,11 +1023,13 @@ def mobile_distribute_job(platform, stage, needs, build_expr="needs.validation.o
 
 mob_dev = header('pipeline-mobile-dev', """# ORQUESTADOR · mobile (Android nativo | iOS nativo | React Native) · integración + DESARROLLO.
 #   validation (ejecutor, X.Y.Z + build number, environment dev) ─ build firmado por plataforma ─ Firebase App Distribution (dev-team)
+#   TBD: cherry-pick en paralelo del fix fusionado (label cherry-pick*) a las ramas release/* (shared-cherry-pick)
 #   Pruebas, cobertura, SonarQube, CodeQL/SCA, mobsfscan y gitleaks: en pipeline-<familia>-pr (PR al día con la rama base + nocturno), no aquí.""", MOB_IN) \
     + validation_job('dev', 'mobile') \
     + mobile_build_job('android', APP_CHANGED) + mobile_build_job('ios', APP_CHANGED) \
     + mobile_distribute_job('android', 'dev', '[validation, build-android]') \
-    + mobile_distribute_job('ios', 'dev', '[validation, build-ios]')
+    + mobile_distribute_job('ios', 'dev', '[validation, build-ios]') \
+    + CHERRY_PICK_JOB
 open(f'{OUT}/pipeline-mobile-dev.yml', 'w').write(mob_dev)
 
 mob_rel_in = MOB_IN + inp('kobiton-suite', 'Suite E2E en platform-testing-automation/mobile.') \

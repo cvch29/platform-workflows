@@ -1,19 +1,31 @@
 name: shared-cherry-pick
 
-# [shared] TBD: cherry-pick automático de fixes de main a la rama de estabilización release/X.Y.Z.
-#   Lo llama cherry-pick.yml del servicio cuando se fusiona en main un PR "fix: ..." con el label
-#   "cherry-pick" (ramas release/* activas: vX.Y.Z sin publicar) o "cherry-pick/X.Y.Z" (rama explícita),
-#   o a mano (workflow_dispatch con el número del PR).
+# [shared] TBD: cherry-pick de un fix de main a la rama de estabilización release/X.Y.Z.
+#   Automático: pipeline-<familia>-dev lo llama en el push a main (commit-sha + only-labeled): si el PR fusionado
+#   es "fix: ..." y tiene el label "cherry-pick" (ramas release/* activas) o "cherry-pick/X.Y.Z" (rama explícita).
+#   A demanda (label puesto después del merge, reintentos, otra rama): platform-selfservice/github-repo-cherry-pick.
 #   main (fix fusionado) ─ PR cherry-pick/pr-<N>-<X.Y.Z> → release/X.Y.Z (commit firmado por la App, pr.yml,
 #   auto-merge tras revisión) ─ push a release/* ─ release.yml: rc.N+1 → qa → gates → prod.
-#   Con conflictos (fuera del CHANGELOG) comenta en el PR original los pasos manuales y falla.
+#   Con conflictos (fuera del CHANGELOG) abre el PR en borrador con las marcas y avisa al autor del fix;
+#   pr-governance lo bloquea mientras queden marcas.
 on:
   workflow_call:
     inputs:
       pr-number:
-        description: "PR fusionado en la rama principal."
+        description: "PR fusionado en la rama principal. Vacío = el PR que fusionó commit-sha."
         type: string
-        required: true
+        required: false
+        default: ""
+      commit-sha:
+        description: "Commit del push a la rama principal (disparo desde el pipeline de dev)."
+        type: string
+        required: false
+        default: ""
+      only-labeled:
+        description: "Actuar solo si el PR tiene un label cherry-pick o cherry-pick/X.Y.Z."
+        type: boolean
+        required: false
+        default: false
       target-branch:
         description: "Rama release/X.Y.Z destino. Vacío = según los labels del PR."
         type: string
@@ -47,13 +59,13 @@ permissions:
 
 jobs:
   cherry-pick:
-    name: Cherry-pick #${{ inputs.pr-number }}
+    name: "${{ inputs.pr-number && format('Cherry-pick #{0}', inputs.pr-number) || 'Cherry-pick' }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
     concurrency:
-      group: cherry-pick-${{ github.repository }}-${{ inputs.pr-number }}
+      group: cherry-pick-${{ github.repository }}-${{ inputs.pr-number || inputs.commit-sha }}
       cancel-in-progress: false
     outputs:
       pr-urls: ${{ steps.pick.outputs.pr-urls }}
@@ -61,9 +73,10 @@ jobs:
       - name: Validate inputs
         env:
           PR: ${{ inputs.pr-number }}
+          SHA: ${{ inputs.commit-sha }}
           APP_ID: ${{ inputs.platform-app-id }}
         run: |
-          [[ "$PR" =~ ^[0-9]+$ ]] || { echo "::error::pr-number inválido"; exit 1; }
+          [[ "$PR" =~ ^[0-9]+$ || ( -z "$PR" && "$SHA" =~ ^[0-9a-f]{40}$ ) ]] || { echo "::error::Indica pr-number o commit-sha válidos"; exit 1; }
           [[ "$APP_ID" =~ ^[0-9]+$ ]] || { echo "::error::platform-app-id requerido (variable PLATFORM_APP_ID)"; exit 1; }
 
       # Token de la App: GitHub firma los commits creados por la API y los PRs que abre sí disparan pr.yml
@@ -91,6 +104,8 @@ jobs:
         with:
           github-token: ${{ steps.token.outputs.token }}
           pr-number: ${{ inputs.pr-number }}
+          commit-sha: ${{ inputs.commit-sha }}
+          only-labeled: ${{ inputs.only-labeled }}
           target-branch: ${{ inputs.target-branch }}
           main-branch: ${{ inputs.main-branch }}
           auto-merge: ${{ inputs.auto-merge }}

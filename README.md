@@ -79,8 +79,8 @@ Los fixes a `release/*` o `hotfix/*` entran por PR, así que también pasan por 
 | Dominio | Workflow | Responsabilidad |
 |---|---|---|
 | shared | `shared-validation.yml` | Job `validation`: contexto, configuración, ejecutor, environments, cambios, versión dev/rc/final + build number, readiness, gitleaks y lint de `.github/` |
-| | `shared-cherry-pick.yml` | TBD: cherry-pick automático de un fix de `main` a `release/X.Y.Z` (lo llama `cherry-pick.yml` del servicio) |
-| | `shared-release-cut.yml` | TBD: crea `release/X.Y.Z` desde `main` (release) o desde la última versión publicada (hotfix). Lo llama `release-cut.yml` del servicio |
+| | `shared-cherry-pick.yml` | TBD: cherry-pick de un fix de `main` a `release/X.Y.Z`. Lo llama el job `cherry-pick` de `pipeline-*-dev` (automático) |
+| | `shared-release-cut.yml` | TBD: crea `release/X.Y.Z`, para un caller por repo. El camino estándar es `platform-selfservice` (`github-repo-release-cut`) |
 | quality | `quality-pr-lint.yml` | Job `pr-lint`: título, rama origen → destino, plantilla, tamaño, CHANGELOG, commits firmados |
 | security | `security-code.yml` | CodeQL por stack (build-mode según lenguaje), Dependency Review, Trivy SCA, mobsfscan |
 | | `security-dast.yml` | ZAP |
@@ -106,31 +106,37 @@ Si prod falla, el Release queda en pre-release. Para reintentar, se vuelve a eje
 
 Requisito: la App de plataforma necesita **Contents: write** en los repos de servicio. El ruleset `platform-tags` ya permite crear `v*` (solo bloquea borrar y mover).
 
-### Cherry-pick automático (TBD)
+### Cherry-pick (TBD)
 
-En TBD los fixes van primero a `main`. Para que un fix también llegue a la rama de estabilización:
+En TBD los fixes van primero a `main`. Para llevar un fix a la rama de estabilización:
 
-1. El PR a `main` se titula `fix(...): ... [TICKET]` y lleva uno de estos labels (antes o después del merge):
-   - `cherry-pick`: va a todas las ramas `release/X.Y.Z` activas, es decir, cuyo `vX.Y.Z` aún no está publicado.
-   - `cherry-pick/X.Y.Z`: va a esa rama concreta.
-2. Al fusionarse, `cherry-pick.yml` del servicio llama a `shared-cherry-pick.yml` y abre el PR `cherry-pick/pr-<N>-<X.Y.Z> → release/X.Y.Z`:
+1. El PR a `main` se titula `fix(...): ... [TICKET]` y lleva uno de estos labels **antes del merge**:
+   - `cherry-pick`: todas las ramas `release/X.Y.Z` activas, es decir, cuyo `vX.Y.Z` aún no está publicado.
+   - `cherry-pick/X.Y.Z`: esa rama concreta.
+2. Al fusionarse, el push a `main` dispara `dev.yml`. En TBD, `pipeline-<familia>-dev` tiene un job **`cherry-pick`** en paralelo a build/deploy (no los bloquea) que llama a `shared-cherry-pick.yml`. Este busca el PR que fusionó el commit y, si tiene el label, abre el PR `cherry-pick/pr-<N>-<X.Y.Z> → release/X.Y.Z`:
    - Lleva el mismo título y la misma descripción que el PR original.
    - El commit lo crea la App por la API, así que queda firmado y sus checks corren.
    - La entrada del CHANGELOG se copia bajo `## [X.Y.Z]` / `### Fixed` de la rama.
    - Queda con auto-merge (squash): se fusiona al pasar `pr.yml` y la revisión.
 3. Ese merge es un push a `release/*`, así que `release.yml` genera el `rc.N+1` y el flujo sigue: qa → gates → prod.
 
-**Cuando no puede hacerlo solo:**
-- Si hay conflictos fuera del CHANGELOG, o el commit toca ejecutables, symlinks o submódulos, comenta en el PR original los comandos para hacerlo a mano (`git cherry-pick -x`) y falla.
-- A mano también se puede: **Actions → cherry-pick → Run workflow** con el número del PR.
+No requiere ningún workflow extra en el repo del servicio: todo vive en los pipelines centrales.
 
-**Controles:** `pr-governance` exige que cada commit de un PR `cherry-pick/* → release/*` tenga la marca `(cherry picked from commit <sha>)` y que ese sha ya esté en `main`.
+**Con conflictos** (fuera del CHANGELOG):
+- El PR se abre igual, **en borrador**, con un commit que contiene las marcas `<<<<<<<` / `>>>>>>>` y la lista de archivos.
+- El autor del fix recibe un comentario con los pasos: `git switch cherry-pick/pr-N-X.Y.Z`, resolver, commit firmado, push y *Ready for review*.
+- `pr-governance` bloquea el PR mientras queden marcas de conflicto.
+- Si el conflicto no es representable (archivo binario o borrado), comenta los pasos de `git cherry-pick -x` a mano y el job falla. También falla si el commit toca ejecutables, symlinks o submódulos.
+
+**A demanda: platform-selfservice → `github-repo-cherry-pick`** (repositorio + número del PR). Sirve si el label se puso después del merge, para reintentar o para elegir otra rama (`target-branch`). Es idempotente: si el PR de cherry-pick ya existe o el cambio ya está en la rama, no hace nada.
+
+**Controles:** en un PR `cherry-pick/* → release/*`, `pr-governance` exige al menos un commit con la marca `(cherry picked from commit <sha>)` y que cada sha marcado ya esté en `main`. Los commits sin marca encima (resolución de conflictos) se permiten y se listan para la revisión. En cualquier PR, bloquea marcas de conflicto sin resolver.
 
 **Excepción: bug que solo existe en la release.** Si en `main` ese código ya cambió y el fix no aplica, se abre un PR `fix/* → release/X.Y.Z` directo. `pr-governance` solo lo acepta con el label `release-only`, puesto por alguien con rol *maintain* o *admin* que no sea el autor del PR. Tras poner el label, se re-ejecuta el check (lee los labels en vivo).
 
 ### Corte de release (TBD)
 
-**Actions → release-cut → Run workflow** (`release-cut.yml` del servicio, que llama a `shared-release-cut.yml`):
+**platform-selfservice → `github-repo-release-cut`** (repositorio, tipo, versión opcional). Igual que el cherry-pick, no requiere nada en el repo del servicio:
 
 | `type` | Sale de | Versión por defecto | CHANGELOG |
 |---|---|---|---|
@@ -138,7 +144,7 @@ En TBD los fixes van primero a `main`. Para que un fix también llegue a la rama
 | `hotfix` | Tag publicado (`from-tag` o el último) | Patch siguiente | Sección vacía `## [X.Y.Z] - fecha`; el cherry-pick la llena |
 
 - La rama nueva dispara `release.yml`: `vX.Y.Z-rc.1` → qa → gates → prod.
-- Hotfix de una versión en producción: release-cut `hotfix`, y luego el fix a `main` con el label `cherry-pick/X.Y.Z`. Cada cherry-pick genera el siguiente rc.
+- Hotfix de una versión en producción: release-cut `hotfix`, el fix a `main`, y `github-repo-cherry-pick` con `target-branch: release/X.Y.Z` (o el label `cherry-pick/X.Y.Z`). Cada cherry-pick genera el siguiente rc.
 - Rechaza versiones no mayores que la última publicada, ramas o tags `vX.Y.Z` ya existentes y un `[Unreleased]` vacío. Avisa si hay otras ramas release activas.
 - Si `version` se deja vacía y no hay versiones publicadas, usa la primera versión del CHANGELOG (primer release).
 - Los commits los crea la App por GraphQL (firmados). Como `release/*` exige PR, el commit se crea en una rama de trabajo y la rama release se crea apuntando a él.
@@ -146,7 +152,7 @@ En TBD los fixes van primero a `main`. Para que un fix también llegue a la rama
 **Requisitos** (los aplica selfservice al crear o re-proteger el repo, con Terraform o `gh`):
 - Labels `cherry-pick` y `release-only` en los repos TBD. Los `cherry-pick/X.Y.Z` se crean a mano si se usan.
 - *Allow auto-merge* activado. Si no lo está, el PR queda esperando el merge manual.
-- La App de plataforma con *Contents* y *Pull requests: write*. Ya los tiene.
+- La App de selfservice con *Contents* y *Pull requests: write* (cherry-pick y release-cut se ejecutan desde platform-selfservice).
 
 **Ramas `release/*` y `hotfix/*`** (ruleset `platform-release-branches`):
 - Todo entra por PR revisado con el check `PR / PR gate`. No hay push directo, así que nadie se salta la revisión ni el control de procedencia del cherry-pick.

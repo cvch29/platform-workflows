@@ -2,6 +2,7 @@ name: pipeline-mobile-dev
 
 # ORQUESTADOR · mobile (Android nativo | iOS nativo | React Native) · integración + DESARROLLO.
 #   validation (ejecutor, X.Y.Z + build number, environment dev) ─ build firmado por plataforma ─ Firebase App Distribution (dev-team)
+#   TBD: cherry-pick en paralelo del fix fusionado (label cherry-pick*) a las ramas release/* (shared-cherry-pick)
 #   Pruebas, cobertura, SonarQube, CodeQL/SCA, mobsfscan y gitleaks: en pipeline-<familia>-pr (PR al día con la rama base + nocturno), no aquí.
 #
 # Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
@@ -182,3 +183,17 @@ jobs:
       APPSTORE_API_KEY_P8_BASE64: ${{ secrets.APPSTORE_API_KEY_P8_BASE64 }}
       PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
       PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
+
+  cherry-pick:
+    name: Cherry-pick
+    needs: validation
+    if: github.event_name == 'push' && inputs.branching-strategy == 'tbd'
+    permissions:
+      contents: read
+    uses: cvch29/platform-workflows/.github/workflows/shared-cherry-pick.yml@main
+    with:
+      commit-sha: ${{ github.sha }}
+      only-labeled: true
+      platform-app-id: ${{ needs.validation.outputs.platform-app-id || vars.PLATFORM_APP_ID }}
+    secrets:
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
