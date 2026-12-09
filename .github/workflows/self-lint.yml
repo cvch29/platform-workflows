@@ -29,7 +29,7 @@ jobs:
           fail=0
           for f in .github/workflows/*; do
             n=$(basename "$f")
-            [[ "$n" =~ ^(pipeline|shared|quality|security|testing|chaos|platform|backend|mobile)-[a-z0-9-]+\.yml$ || "$n" == "self-lint.yml" ]] \
+            [[ "$n" =~ ^(workflow|pipeline|shared|quality|security|testing|chaos|platform|backend|mobile)-[a-z0-9-]+\.yml$ || "$n" == "self-lint.yml" ]] \
               || { echo "::error::Workflow fuera de convención: $n"; fail=1; }
           done
           exit $fail

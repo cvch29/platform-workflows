@@ -1,0 +1,180 @@
+name: workflow-mobile-android-release
+
+# ORQUESTADOR · mobile · Android nativo · rama de estabilización -> QA (y stores en TBD).
+#   validation (rc + build number, environments qa/release) ─ build firmado ─ tag rc (pre-release con binarios)
+#   ─ Play internal + Firebase qa-team ─ E2E Kobiton ─ gates ─ [TBD] workflow-mobile-android-prod
+#
+# Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
+# configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
+# El servicio solo declara qué es.
+on:
+  workflow_call:
+    inputs:
+      branching-strategy:
+        description: "Estrategia de ramas del repositorio (tbd | gitflow)."
+        type: string
+        required: true
+      service-name:
+        description: "Nombre del servicio (vacío = nombre del repositorio)."
+        type: string
+        required: false
+        default: ""
+      android-package:
+        description: "applicationId Android."
+        type: string
+        required: false
+        default: ""
+      firebase-app-id-android:
+        description: "Firebase App ID Android."
+        type: string
+        required: false
+        default: ""
+      kobiton-suite:
+        description: "Suite E2E en platform-testing-automation/mobile."
+        type: string
+        required: true
+      run-performance-on-hotfix:
+        description: "No aplica a móvil (compatibilidad de interfaz)."
+        type: boolean
+        required: false
+        default: false
+      promote-to-prod:
+        description: "TBD: promover a stores en este mismo run tras los gates (con aprobación)."
+        type: boolean
+        required: false
+        default: false
+      play-rollout:
+        description: "Fracción inicial del rollout en Google Play (0.01-1.0)."
+        type: string
+        required: false
+        default: "0.1"
+
+permissions:
+  contents: read
+
+jobs:
+  validation:
+    name: Validate
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
+    with:
+      stage: release
+      family: mobile
+      stack: android
+      branching-strategy: ${{ inputs.branching-strategy }}
+      service-name: ${{ inputs.service-name }}
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
+
+  build-android:
+    name: Build android
+    needs: validation
+    permissions:
+      contents: read
+    uses: cvch29/platform-workflows/.github/workflows/mobile-android-package.yml@main
+    with:
+      framework: native
+      version-name: ${{ needs.validation.outputs.version }}
+      build-number: ${{ needs.validation.outputs.build-number }}
+      bundle-id: ${{ inputs.android-package }}
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+  tag-rc:
+    name: Tag RC
+    needs: [validation, build-android]
+    permissions:
+      contents: write
+      actions: read # binarios del run
+    uses: cvch29/platform-workflows/.github/workflows/platform-release-rc.yml@main
+    with:
+      tag: ${{ needs.validation.outputs.tag }}
+      assets-artifact: mobile-*
+
+  qa-android:
+    name: Distribute qa android
+    needs: [validation, tag-rc]
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    uses: cvch29/platform-workflows/.github/workflows/mobile-android-distribute.yml@main
+    with:
+      stage: qa
+      service-name: ${{ needs.validation.outputs.service-name }}
+      bundle-id: ${{ inputs.android-package }}
+      version-name: ${{ needs.validation.outputs.version }}
+      build-number: ${{ needs.validation.outputs.build-number }}
+      binaries-artifact: mobile-android
+      firebase-app-id: ${{ inputs.firebase-app-id-android }}
+      gcp-wif-provider: ${{ needs.validation.outputs.gcp-wif-provider }}
+      gcp-service-account: ${{ needs.validation.outputs.gcp-service-account }}
+      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
+    secrets:
+      PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
+      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
+
+  e2e-android:
+    name: E2E android
+    needs: [validation, build-android]
+    permissions:
+      contents: read
+      actions: read
+    uses: cvch29/platform-workflows/.github/workflows/testing-mobile-android.yml@main
+    with:
+      binaries-artifact: mobile-android
+      suite: ${{ inputs.kobiton-suite }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id || vars.PLATFORM_APP_CLIENT_ID || vars.PLATFORM_APP_ID }}
+      testing-ref: ${{ needs.validation.outputs.testing-ref }}
+    secrets:
+      KOBITON_USERNAME: ${{ secrets.KOBITON_USERNAME }}
+      KOBITON_API_KEY: ${{ secrets.KOBITON_API_KEY }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+
+  gates:
+    name: QA gates
+    if: always() && needs.tag-rc.result == 'success'
+    needs: [validation, tag-rc, qa-android, e2e-android]
+    runs-on: ${{ needs.validation.outputs.runner }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      passed: ${{ steps.eval.outputs.passed }}
+    steps:
+      - name: Evaluate gates
+        id: eval
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          echo "$NEEDS" | jq -r 'to_entries[] | "| \(.key) | \(.value.result) |"' >> "$GITHUB_STEP_SUMMARY"
+          if echo "$NEEDS" | jq -e '[.[].result] | all(. == "success")' >/dev/null; then P=true; else P=false; fi
+          echo "passed=$P" >> "$GITHUB_OUTPUT"
+          [[ "$P" == "true" ]] || { echo "::error::Gates de qa no aprobados"; exit 1; }
+
+  prod:
+    name: Production
+    needs: [validation, gates]
+    if: inputs.promote-to-prod && needs.gates.outputs.passed == 'true'
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: read
+      id-token: write
+    uses: cvch29/platform-workflows/.github/workflows/workflow-mobile-android-prod.yml@main
+    with:
+      rc-tag: ${{ needs.validation.outputs.tag }}
+      service-name: ${{ inputs.service-name }}
+      android-package: ${{ inputs.android-package }}
+      play-rollout: ${{ inputs.play-rollout }}
+      # gates verificados en este mismo run; TBD no integra release/* a main
+      gates-workflow: ""
+      require-merged-to: ""
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)

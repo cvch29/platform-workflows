@@ -1,5 +1,6 @@
 name: pipeline-mobile-dev
 
+# LEGADO · ya no se genera ni se mantiene: usar workflow-mobile-{android|ios|react-native}-dev.yml. Se conserva solo para callers aún no migrados.
 # ORQUESTADOR · mobile (Android nativo | iOS nativo | React Native) · integración + DESARROLLO.
 #   validation (ejecutor, X.Y.Z + build number, environment dev) ─ build firmado por plataforma ─ Firebase App Distribution (dev-team)
 #   TBD: cherry-pick en paralelo del fix fusionado (label cherry-pick*) a las ramas release/* (shared-cherry-pick)

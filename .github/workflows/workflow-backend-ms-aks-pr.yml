@@ -1,0 +1,156 @@
+name: workflow-backend-ms-aks-pr
+
+# ORQUESTADOR · Verificación de código de backend-ms (java | nodejs | golang) · AKS.
+#   pull_request ....... sobre el PR · schedule: nocturno sobre la rama por defecto (baseline Sonar/CodeQL,
+#                        CVEs nuevos, historial completo de secretos) · workflow_dispatch: manual, cualquier rama
+#   validation ......... ejecutor, etiqueta pr-N | nightly-N | manual-N, cambios, gitleaks, linters de .github/
+#   pr-lint ............ solo pull_request: título, rama origen -> destino, plantilla, tamaño, commits
+#   build .............. build + pruebas + Sonar + IaC (values dev/qa/prod + Kyverno) + imagen local con Trivy
+#   security ........... CodeQL + SCA (security-backend-ms) · api-contract: OpenAPI (si aplica)
+#   solo docs .......... validation + pr-lint
+# ÚNICO lugar donde corren pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks (dev/release solo empaquetan).
+# "PR gate" consolida el resultado: único check requerido en branch protection.
+#
+# Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
+# configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
+# El servicio solo declara qué es.
+on:
+  workflow_call:
+    inputs:
+      stack:
+        description: "Stack del microservicio (java | nodejs | golang)."
+        type: string
+        required: true
+      branching-strategy:
+        description: "Estrategia de ramas (tbd | gitflow)."
+        type: string
+        required: true
+      service-name:
+        description: "Nombre del servicio (vacío = nombre del repositorio)."
+        type: string
+        required: false
+        default: ""
+      ticket-pattern:
+        description: "Regex del ticket exigido en título o rama (vacío = no exigir)."
+        type: string
+        required: false
+        default: "[A-Z][A-Z0-9]+-[0-9]+"
+      max-changed-lines:
+        description: "Máximo de líneas cambiadas por PR."
+        type: number
+        required: false
+        default: 800
+      require-signed-commits:
+        description: "Exigir commits firmados."
+        type: boolean
+        required: false
+        default: true
+      openapi-path:
+        description: "Contrato OpenAPI (vacío = sin gobierno de API)."
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  validation:
+    name: Validate
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
+    with:
+      stage: pr
+      family: ms
+      stack: ${{ inputs.stack }}
+      branching-strategy: ${{ inputs.branching-strategy }}
+      service-name: ${{ inputs.service-name }}
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
+
+  pr-lint:
+    name: PR lint
+    needs: validation
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: cvch29/platform-workflows/.github/workflows/quality-pr-lint.yml@main
+    with:
+      branching-strategy: ${{ inputs.branching-strategy }}
+      runner: ${{ needs.validation.outputs.runner }}
+      ticket-pattern: ${{ inputs.ticket-pattern }}
+      max-changed-lines: ${{ inputs.max-changed-lines }}
+      require-signed-commits: ${{ inputs.require-signed-commits }}
+
+  build:
+    name: Build
+    needs: [validation]
+    if: needs.validation.outputs.app == 'true'
+    permissions:
+      contents: read
+      pull-requests: read
+      security-events: write
+      id-token: write
+    uses: cvch29/platform-workflows/.github/workflows/backend-ms-aks-build.yml@main
+    with:
+      stack: ${{ inputs.stack }}
+      service-name: ${{ needs.validation.outputs.service-name }}
+      mode: verify
+      version: ${{ needs.validation.outputs.label }}
+      publish: false
+      environments: dev qa prod
+      runner: ${{ needs.validation.outputs.runner }}
+      sonar-host-url: ${{ needs.validation.outputs.sonar-host-url }}
+      sonar-project-key: ${{ needs.validation.outputs.sonar-project-key }}
+      registry-url: ${{ inputs.stack == 'java' && needs.validation.outputs.nexus-maven-url || (inputs.stack == 'nodejs' && needs.validation.outputs.nexus-npm-url || needs.validation.outputs.nexus-goproxy-url) }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id || vars.PLATFORM_APP_CLIENT_ID || vars.PLATFORM_APP_ID }}
+      platform-charts-ref: ${{ needs.validation.outputs.platform-charts-ref }}
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      NEXUS_USERNAME: ${{ secrets.NEXUS_USERNAME }}
+      NEXUS_PASSWORD: ${{ secrets.NEXUS_PASSWORD }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+
+  security:
+    name: Security
+    needs: validation
+    if: needs.validation.outputs.app == 'true'
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+      pull-requests: write
+    uses: cvch29/platform-workflows/.github/workflows/security-backend-ms.yml@main
+    with:
+      stack: ${{ inputs.stack }}
+
+  api-contract:
+    name: API contract
+    needs: validation
+    if: needs.validation.outputs.app == 'true' && inputs.openapi-path != ''
+    permissions:
+      contents: read
+    uses: cvch29/platform-workflows/.github/workflows/backend-api-contract.yml@main
+    with:
+      spec-path: ${{ inputs.openapi-path }}
+
+  gate:
+    name: PR gate
+    if: always()
+    needs: [validation, pr-lint, build, security, api-contract]
+    runs-on: ${{ needs.validation.outputs.runner || 'ubuntu-24.04' }}
+    timeout-minutes: 2
+    steps:
+      - name: Check results
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          echo "$NEEDS" | jq -r 'to_entries[] | "| \(.key) | \(.value.result) |"' >> "$GITHUB_STEP_SUMMARY"
+          echo "$NEEDS" | jq -e '.validation.result == "success"' >/dev/null \
+            || { echo "::error::La validación del pipeline falló"; exit 1; }
+          echo "$NEEDS" | jq -e '[.[].result] | all(. == "success" or . == "skipped")' >/dev/null \
+            || { echo "::error::Uno o más checks del PR fallaron o fueron cancelados"; exit 1; }

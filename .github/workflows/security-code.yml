@@ -1,5 +1,6 @@
 name: security-code
 
+# LEGADO · solo lo usan los pipeline-* legado: usar security-backend-{ms|fun} / security-mobile-{android|ios|react-native}.
 # [security] Seguridad del código para cualquier stack:
 #   SAST GHAS CodeQL (lenguaje, toolchain y modo de build según stack, en un solo paso) · SCA (Dependency Review + Trivy fs).
 #   El SAST móvil (mobsfscan) vive en security-mobile.yml y solo lo llama el pipeline de PR de mobile.

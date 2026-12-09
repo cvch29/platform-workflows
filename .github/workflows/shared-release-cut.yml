@@ -28,10 +28,16 @@ on:
         type: string
         required: false
         default: "main"
-      platform-app-id:
-        description: "App ID de la GitHub App de plataforma (commits firmados y ramas/PRs que disparan los pipelines)."
+      platform-client-id:
+        description: "Client ID de la GitHub App de plataforma (variable PLATFORM_APP_CLIENT_ID)."
         type: string
-        required: true
+        required: false
+        default: ""
+      platform-app-id:
+        description: "Obsoleto: App ID numérico (callers legado). Usar platform-client-id."
+        type: string
+        required: false
+        default: ""
     secrets:
       PLATFORM_APP_PRIVATE_KEY:
         description: "Llave privada de la GitHub App de plataforma."
@@ -64,17 +70,17 @@ jobs:
       - name: Validate inputs
         env:
           TYPE: ${{ inputs.type }}
-          APP_ID: ${{ inputs.platform-app-id }}
+          APP_ID: ${{ inputs.platform-client-id || inputs.platform-app-id }}
         run: |
           [[ "$TYPE" =~ ^(release|hotfix)$ ]] || { echo "::error::type debe ser release|hotfix"; exit 1; }
-          [[ "$APP_ID" =~ ^[0-9]+$ ]] || { echo "::error::platform-app-id requerido (variable PLATFORM_APP_ID)"; exit 1; }
+          [[ "$APP_ID" =~ ^([0-9]{1,12}|Iv[0-9A-Za-z.]{6,40})$ ]] || { echo "::error::platform-client-id requerido (variable PLATFORM_APP_CLIENT_ID)"; exit 1; }
 
       # Token de la App: GitHub firma los commits de la API y la rama/PR creados sí disparan release.yml y pr.yml
       - name: Token · repo
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: ${{ inputs.platform-app-id }}
+          client-id: ${{ inputs.platform-client-id || inputs.platform-app-id }}
           private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}

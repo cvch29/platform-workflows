@@ -1,6 +1,6 @@
 name: platform-release-promote
 
-# [platform-engineering] Producción · paso 1 de 3 (orquestadores pipeline-*-prod): sign-off de QA (environment release)
+# [platform-engineering] Producción · paso 1 de 3 (orquestadores workflow-*-prod): sign-off de QA (environment release)
 # y, para imágenes, promoción de la MISMA imagen del rc a vX.Y.Z (mismo digest). NO crea tag ni Release: el tag vX.Y.Z
 # y el Release (pre-release) los crea el deploy de prod DESPUÉS de la aprobación del environment prod (paso 2);
 # platform-release-publish lo publica tras verificar prod (paso 3).

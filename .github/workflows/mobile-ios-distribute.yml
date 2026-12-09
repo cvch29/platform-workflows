@@ -1,0 +1,216 @@
+name: mobile-ios-distribute
+
+# [mobile · ios] Distribución por ambiente de un build firmado (siempre el mismo binario a lo largo del flujo):
+#   dev  -> Firebase App Distribution, grupo dev-team (IPA ad hoc)
+#   qa   -> TestFlight interno (+ Firebase grupo qa-team)
+#   prod -> App Store: envío a revisión con phased release
+#   halt -> rollback: pausar el phased release
+on:
+  workflow_call:
+    inputs:
+      stage:
+        description: "dev | qa | prod | halt."
+        type: string
+        required: true
+      bundle-id:
+        description: "Bundle identifier."
+        type: string
+        required: true
+      version-name:
+        description: "Versión (X.Y.Z)."
+        type: string
+        required: true
+      build-number:
+        description: "CFBundleVersion del build (prod / halt)."
+        type: string
+        required: false
+        default: ""
+      binaries-artifact:
+        description: "Artifact de mobile-ios-package (dev / qa)."
+        type: string
+        required: false
+        default: ""
+      firebase-app-id:
+        description: "Firebase App ID (dev / qa)."
+        type: string
+        required: false
+        default: ""
+      gcp-wif-provider:
+        description: "Proveedor WIF de GCP (Firebase)."
+        type: string
+        required: false
+        default: ""
+      gcp-service-account:
+        description: "Service account de GCP (Firebase)."
+        type: string
+        required: false
+        default: ""
+      port-enabled:
+        description: "Registrar la distribución en Port."
+        type: boolean
+        required: false
+        default: false
+      service-name:
+        description: "Nombre de la app en Port."
+        type: string
+        required: true
+      release-tag:
+        description: "Solo prod: tag final vX.Y.Z a crear (+ GitHub Release pre-release) DESPUÉS de la aprobación del environment. Vacío = no crea tag."
+        type: string
+        required: false
+        default: ""
+      release-source-rc:
+        description: "Solo con release-tag: rc cuyo commit se libera (vX.Y.Z-rc.N)."
+        type: string
+        required: false
+        default: ""
+      platform-client-id:
+        description: "Client ID de la GitHub App de plataforma (solo con release-tag)."
+        type: string
+        required: false
+        default: ""
+    secrets:
+      PLATFORM_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de plataforma (solo con release-tag)."
+        required: false
+      APPSTORE_API_KEY_ID:
+        description: "App Store Connect API Key ID (qa / prod / halt)."
+        required: false
+      APPSTORE_API_ISSUER_ID:
+        description: "App Store Connect Issuer ID."
+        required: false
+      APPSTORE_API_KEY_P8_BASE64:
+        description: "Llave .p8 en base64."
+        required: false
+      PORT_CLIENT_ID:
+        description: "Client ID de Port."
+        required: false
+      PORT_CLIENT_SECRET:
+        description: "Client secret de Port."
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  distribute:
+    name: Distribute ${{ inputs.stage }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment:
+      name: ${{ inputs.stage == 'halt' && 'prod' || inputs.stage }}
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    steps:
+      - name: Validate inputs
+        env:
+          STAGE: ${{ inputs.stage }}
+          BIN: ${{ inputs.binaries-artifact }}
+          BN: ${{ inputs.build-number }}
+        run: |
+          set -euo pipefail
+          [[ "$STAGE" =~ ^(dev|qa|prod|halt)$ ]] || { echo "::error::stage inválido"; exit 1; }
+          if [[ "$STAGE" =~ ^(dev|qa)$ ]]; then [[ -n "$BIN" ]] || { echo "::error::binaries-artifact requerido en $STAGE"; exit 1; }; fi
+
+      - name: Validate final tag
+        if: inputs.release-tag != ''
+        env:
+          ENVIRONMENT: ${{ inputs.stage }}
+          TAG: ${{ inputs.release-tag }}
+          RC: ${{ inputs.release-source-rc }}
+          CLIENT_ID: ${{ inputs.platform-client-id }}
+        run: |
+          set -euo pipefail
+          [[ "$ENVIRONMENT" == "prod" ]] || { echo "::error::release-tag solo aplica a prod"; exit 1; }
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$RC" =~ ^${TAG}-rc\.[0-9]+$ ]] || { echo "::error::release-tag / release-source-rc inválidos"; exit 1; }
+          [[ "$CLIENT_ID" =~ ^(Iv[0-9A-Za-z.]{6,40}|[0-9]{1,12})$ ]] || { echo "::error::platform-client-id requerido para crear el tag"; exit 1; }
+
+      - name: Token · release
+        id: release-token
+        if: inputs.release-tag != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+
+      - name: Tag ${{ inputs.release-tag }}
+        if: inputs.release-tag != ''
+        uses: cvch29/platform-actions/shared/release-tag@main
+        with:
+          github-token: ${{ steps.release-token.outputs.token }}
+          tag: ${{ inputs.release-tag }}
+          source-rc-tag: ${{ inputs.release-source-rc }}
+          prerelease: "true"
+          copy-rc-assets: "true"
+
+      - name: Download binaries
+        if: inputs.binaries-artifact != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.binaries-artifact }}
+          path: .bin
+
+      # ---------------- dev / qa · Firebase App Distribution
+      - name: Firebase App Distribution
+        if: contains(fromJSON('["dev","qa"]'), inputs.stage) && inputs.firebase-app-id != ''
+        uses: cvch29/platform-actions/domains/mobile/distribute/firebase@main
+        with:
+          app-id: ${{ inputs.firebase-app-id }}
+          file: .bin/app-adhoc.ipa
+          groups: ${{ inputs.stage == 'dev' && 'dev-team' || 'qa-team' }}
+          release-notes: ${{ inputs.service-name }} ${{ inputs.version-name }} (${{ inputs.build-number }}) · ${{ github.ref_name }}
+          workload-identity-provider: ${{ inputs.gcp-wif-provider }}
+          service-account: ${{ inputs.gcp-service-account }}
+
+      # ---------------- qa · pruebas internas
+      - name: TestFlight
+        if: inputs.stage == 'qa'
+        uses: cvch29/platform-actions/domains/mobile/distribute/app-store@main
+        with:
+          operation: testflight
+          bundle-id: ${{ inputs.bundle-id }}
+          api-key-id: ${{ secrets.APPSTORE_API_KEY_ID }}
+          api-issuer-id: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+          api-key-p8-base64: ${{ secrets.APPSTORE_API_KEY_P8_BASE64 }}
+          ipa-path: .bin/app-appstore.ipa
+
+      # ---------------- prod · mismo build probado en qa
+      - name: App Store release
+        if: inputs.stage == 'prod'
+        uses: cvch29/platform-actions/domains/mobile/distribute/app-store@main
+        with:
+          operation: submit
+          bundle-id: ${{ inputs.bundle-id }}
+          api-key-id: ${{ secrets.APPSTORE_API_KEY_ID }}
+          api-issuer-id: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+          api-key-p8-base64: ${{ secrets.APPSTORE_API_KEY_P8_BASE64 }}
+          version-name: ${{ inputs.version-name }}
+          build-number: ${{ inputs.build-number }}
+
+      # ---------------- halt · rollback
+      - name: App Store pause
+        if: inputs.stage == 'halt'
+        uses: cvch29/platform-actions/domains/mobile/distribute/app-store@main
+        with:
+          operation: pause
+          bundle-id: ${{ inputs.bundle-id }}
+          api-key-id: ${{ secrets.APPSTORE_API_KEY_ID }}
+          api-issuer-id: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+          api-key-p8-base64: ${{ secrets.APPSTORE_API_KEY_P8_BASE64 }}
+          version-name: ${{ inputs.version-name }}
+
+      # TEMPORAL: Port deshabilitado
+      # - name: Port · distribution
+      #   if: always() && inputs.port-enabled
+      #   uses: cvch29/platform-actions/platform-engineering/port-report@main
+      #   with:
+      #     client-id: ${{ secrets.PORT_CLIENT_ID }}
+      #     client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
+      #     blueprint: deployment
+      #     identifier: ${{ inputs.service-name }}-ios-${{ inputs.stage == 'halt' && 'prod' || inputs.stage }}
+      #     title: ${{ inputs.service-name }} ios @ ${{ inputs.stage == 'halt' && 'prod' || inputs.stage }}

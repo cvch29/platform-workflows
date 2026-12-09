@@ -1,7 +1,7 @@
 name: shared-cherry-pick
 
 # [shared] TBD: cherry-pick de un fix de main a la rama de estabilización release/X.Y.Z.
-#   Automático: pipeline-<familia>-dev lo llama en el push a main (commit-sha + only-labeled): si el PR fusionado
+#   Automático: workflow-<familia>-dev lo llama en el push a main (commit-sha + only-labeled): si el PR fusionado
 #   es "fix: ..." y tiene el label "cherry-pick" (ramas release/* activas) o "cherry-pick/X.Y.Z" (rama explícita).
 #   A demanda (label puesto después del merge, reintentos, otra rama): platform-selfservice/github-repo-cherry-pick.
 #   main (fix fusionado) ─ PR cherry-pick/pr-<N>-<X.Y.Z> → release/X.Y.Z (commit firmado por la App, pr.yml,
@@ -41,10 +41,16 @@ on:
         type: boolean
         required: false
         default: true
-      platform-app-id:
-        description: "App ID de la GitHub App de plataforma (commits firmados y PRs que disparan los checks)."
+      platform-client-id:
+        description: "Client ID de la GitHub App de plataforma (variable PLATFORM_APP_CLIENT_ID)."
         type: string
-        required: true
+        required: false
+        default: ""
+      platform-app-id:
+        description: "Obsoleto: App ID numérico (callers legado). Usar platform-client-id."
+        type: string
+        required: false
+        default: ""
     secrets:
       PLATFORM_APP_PRIVATE_KEY:
         description: "Llave privada de la GitHub App de plataforma."
@@ -74,17 +80,17 @@ jobs:
         env:
           PR: ${{ inputs.pr-number }}
           SHA: ${{ inputs.commit-sha }}
-          APP_ID: ${{ inputs.platform-app-id }}
+          APP_ID: ${{ inputs.platform-client-id || inputs.platform-app-id }}
         run: |
           [[ "$PR" =~ ^[0-9]+$ || ( -z "$PR" && "$SHA" =~ ^[0-9a-f]{40}$ ) ]] || { echo "::error::Indica pr-number o commit-sha válidos"; exit 1; }
-          [[ "$APP_ID" =~ ^[0-9]+$ ]] || { echo "::error::platform-app-id requerido (variable PLATFORM_APP_ID)"; exit 1; }
+          [[ "$APP_ID" =~ ^([0-9]{1,12}|Iv[0-9A-Za-z.]{6,40})$ ]] || { echo "::error::platform-client-id requerido (variable PLATFORM_APP_CLIENT_ID)"; exit 1; }
 
       # Token de la App: GitHub firma los commits creados por la API y los PRs que abre sí disparan pr.yml
       - name: Token · repo
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: ${{ inputs.platform-app-id }}
+          client-id: ${{ inputs.platform-client-id || inputs.platform-app-id }}
           private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}

@@ -131,8 +131,11 @@ on:
       registry:
         description: "Login server de ACR."
         value: ${{ jobs.validation.outputs.registry }}
+      platform-client-id:
+        description: "Client ID de la GitHub App de plataforma (PLATFORM_APP_CLIENT_ID; fallback PLATFORM_APP_ID)."
+        value: ${{ jobs.validation.outputs.platform-client-id }}
       platform-app-id:
-        description: "App ID de la GitHub App de plataforma."
+        description: "Obsoleto: App ID numérico (PLATFORM_APP_ID) para los pipeline-* legado."
         value: ${{ jobs.validation.outputs.platform-app-id }}
       aks-resource-group:
         description: "RG del AKS del ambiente destino."
@@ -230,6 +233,7 @@ jobs:
       nexus-pypi-url: ${{ steps.cfg.outputs.nexus-pypi-url }}
       nexus-goproxy-url: ${{ steps.cfg.outputs.nexus-goproxy-url }}
       registry: ${{ steps.cfg.outputs.registry }}
+      platform-client-id: ${{ steps.cfg.outputs.platform-client-id }}
       platform-app-id: ${{ steps.cfg.outputs.platform-app-id }}
       aks-resource-group: ${{ steps.cfg.outputs.aks-resource-group }}
       aks-cluster-name: ${{ steps.cfg.outputs.aks-cluster-name }}
@@ -340,6 +344,7 @@ jobs:
           NEXUS_PYPI_URL: ${{ vars.NEXUS_PYPI_URL || '' }}
           NEXUS_GOPROXY_URL: ${{ vars.NEXUS_GOPROXY_URL || 'https://nexus.mi-dominio.internal/repository/go-proxy' }}
           ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER || 'miacr.azurecr.io' }}
+          PLATFORM_APP_CLIENT_ID: ${{ vars.PLATFORM_APP_CLIENT_ID || '' }}
           PLATFORM_APP_ID: ${{ vars.PLATFORM_APP_ID || '' }}
           AKS_RG_DEV: ${{ vars.AKS_RESOURCE_GROUP_DEV || 'rg-aks-dev' }}
           AKS_DEV: ${{ vars.AKS_CLUSTER_NAME_DEV || 'aks-platform-dev' }}
@@ -372,9 +377,12 @@ jobs:
           set -euo pipefail
           SERVICE="${SERVICE,,}"
           [[ "$SERVICE" =~ ^[a-z][a-z0-9-]{1,40}[a-z0-9]$ ]] || { echo "::error::service-name inválido: $SERVICE"; exit 1; }
-          [[ -n "$PLATFORM_APP_ID" ]] || { echo "::error::Falta la variable de organización PLATFORM_APP_ID"; exit 1; }
-          # El App ID es el número de "App ID" en la página de la App (no el Client ID, ni el nombre, ni la llave)
-          [[ "$PLATFORM_APP_ID" =~ ^[0-9]{1,12}$ ]] || { echo "::error::PLATFORM_APP_ID debe ser el App ID numérico de la GitHub App (Settings → Developer settings → GitHub Apps → App ID); el valor actual (${#PLATFORM_APP_ID} caracteres) no es solo dígitos: revisa espacios, comillas o saltos de línea"; exit 1; }
+          # Client ID (Iv…) de la App; el App ID numérico (PLATFORM_APP_ID) solo se acepta como fallback temporal
+          CLIENT_ID="${PLATFORM_APP_CLIENT_ID:-$PLATFORM_APP_ID}"
+          [[ -n "$CLIENT_ID" ]] || { echo "::error::Falta la variable de organización PLATFORM_APP_CLIENT_ID (Client ID de la GitHub App de plataforma)"; exit 1; }
+          [[ "$CLIENT_ID" =~ ^(Iv[0-9A-Za-z.]{6,40}|[0-9]{1,12})$ ]] || { echo "::error::PLATFORM_APP_CLIENT_ID debe ser el Client ID de la GitHub App (Settings → Developer settings → GitHub Apps → Client ID, empieza con Iv); el valor actual (${#CLIENT_ID} caracteres) no tiene ese formato: revisa espacios, comillas o saltos de línea"; exit 1; }
+          [[ -n "$PLATFORM_APP_CLIENT_ID" ]] || echo "::warning::PLATFORM_APP_CLIENT_ID no está definida: se usa PLATFORM_APP_ID (obsoleto). Crea la variable con el Client ID de la App"
+          [[ -z "$PLATFORM_APP_ID" || "$PLATFORM_APP_ID" =~ ^[0-9]{1,12}$ ]] || { echo "::error::PLATFORM_APP_ID (obsoleto) debe ser el App ID numérico"; exit 1; }
           [[ "$RUNNER_LINUX" =~ ^[A-Za-z0-9._-]{1,60}$ && "$MACOS_RUNNER" =~ ^[A-Za-z0-9._-]{1,60}$ ]] || { echo "::error::RUNNER_LINUX / MACOS_RUNNER inválidos"; exit 1; }
           need() { [[ "$2" == "true" ]] || MISSING+=("$1"); }
           MISSING=()
@@ -406,7 +414,7 @@ jobs:
             echo "sonar-host-url=$SONAR_HOST_URL"; echo "sonar-project-key=${OWNER}_${SERVICE}"
             echo "nexus-maven-url=$NEXUS_MAVEN_URL"; echo "nexus-npm-url=$NEXUS_NPM_URL"
             echo "nexus-pypi-url=$NEXUS_PYPI_URL"; echo "nexus-goproxy-url=$NEXUS_GOPROXY_URL"
-            echo "registry=$ACR_LOGIN_SERVER"; echo "platform-app-id=$PLATFORM_APP_ID"
+            echo "registry=$ACR_LOGIN_SERVER"; echo "platform-client-id=$CLIENT_ID"; echo "platform-app-id=$PLATFORM_APP_ID"
             echo "aks-resource-group=$AKS_RG"; echo "aks-cluster-name=$AKS"; echo "func-resource-group=$FUNC_RG"
             echo "aks-resource-group-dev=$AKS_RG_DEV"; echo "aks-cluster-name-dev=$AKS_DEV"
             echo "aks-resource-group-qa=$AKS_RG_QA"; echo "aks-cluster-name-qa=$AKS_QA"
@@ -433,7 +441,7 @@ jobs:
         continue-on-error: true
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: ${{ steps.cfg.outputs.platform-app-id }}
+          client-id: ${{ steps.cfg.outputs.platform-client-id }}
           private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}

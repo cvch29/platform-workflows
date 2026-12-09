@@ -42,7 +42,7 @@ jobs:
       tools: ${{ steps.cfg.outputs.tools }}
       aks-resource-group: ${{ steps.cfg.outputs.aks-resource-group }}
       aks-cluster-name: ${{ steps.cfg.outputs.aks-cluster-name }}
-      platform-app-id: ${{ steps.cfg.outputs.platform-app-id }}
+      platform-client-id: ${{ steps.cfg.outputs.platform-client-id }}
       tfstate-resource-group: ${{ steps.cfg.outputs.tfstate-resource-group }}
       tfstate-storage-account: ${{ steps.cfg.outputs.tfstate-storage-account }}
       tfstate-container: ${{ steps.cfg.outputs.tfstate-container }}
@@ -52,6 +52,7 @@ jobs:
         env:
           ENVIRONMENT: ${{ inputs.environment }}
           TOOLS: ${{ inputs.tools }}
+          PLATFORM_APP_CLIENT_ID: ${{ vars.PLATFORM_APP_CLIENT_ID || '' }}
           PLATFORM_APP_ID: ${{ vars.PLATFORM_APP_ID || '' }}
           TFSTATE_RG: ${{ vars.TFSTATE_RESOURCE_GROUP || '' }}
           TFSTATE_SA: ${{ vars.TFSTATE_STORAGE_ACCOUNT || '' }}
@@ -66,7 +67,11 @@ jobs:
           AKS_TOOLS: ${{ vars.AKS_CLUSTER_NAME_TOOLS || 'aks-platform-tools' }}
         run: |
           set -euo pipefail
-          [[ "$PLATFORM_APP_ID" =~ ^[0-9]+$ ]] || { echo "::error::Falta la variable PLATFORM_APP_ID (numérica)"; exit 1; }
+          # Client ID (Iv…) de la App; el App ID numérico (PLATFORM_APP_ID) solo se acepta como fallback temporal
+          CLIENT_ID="${PLATFORM_APP_CLIENT_ID:-$PLATFORM_APP_ID}"
+          [[ -n "$CLIENT_ID" ]] || { echo "::error::Falta la variable de organización PLATFORM_APP_CLIENT_ID (Client ID de la GitHub App de plataforma)"; exit 1; }
+          [[ "$CLIENT_ID" =~ ^(Iv[0-9A-Za-z.]{6,40}|[0-9]{1,12})$ ]] || { echo "::error::PLATFORM_APP_CLIENT_ID debe ser el Client ID de la GitHub App (Settings → Developer settings → GitHub Apps → Client ID, empieza con Iv); el valor actual (${#CLIENT_ID} caracteres) no tiene ese formato: revisa espacios, comillas o saltos de línea"; exit 1; }
+          [[ -n "$PLATFORM_APP_CLIENT_ID" ]] || echo "::warning::PLATFORM_APP_CLIENT_ID no está definida: se usa PLATFORM_APP_ID (obsoleto). Crea la variable con el Client ID de la App"
           [[ -n "$TFSTATE_RG" && -n "$TFSTATE_SA" ]] || { echo "::error::Faltan las variables TFSTATE_RESOURCE_GROUP y TFSTATE_STORAGE_ACCOUNT"; exit 1; }
           LIST=$(tr -s ', ' '\n' <<<"$TOOLS" | sed '/^$/d' | awk '!seen[$0]++')
           N=$(grep -c . <<<"$LIST" || true)
@@ -81,7 +86,7 @@ jobs:
           esac
           {
             echo "tools=$(jq -R -s -c 'split("\n") | map(select(. != ""))' <<<"$LIST")"
-            echo "aks-resource-group=$RG"; echo "aks-cluster-name=$AKS"; echo "platform-app-id=$PLATFORM_APP_ID"
+            echo "aks-resource-group=$RG"; echo "aks-cluster-name=$AKS"; echo "platform-client-id=$CLIENT_ID"
             echo "tfstate-resource-group=$TFSTATE_RG"; echo "tfstate-storage-account=$TFSTATE_SA"; echo "tfstate-container=$TFSTATE_CT"
           } >> "$GITHUB_OUTPUT"
 
@@ -103,7 +108,7 @@ jobs:
       command: ${{ inputs.command }}
       aks-resource-group: ${{ needs.resolve.outputs.aks-resource-group }}
       aks-cluster-name: ${{ needs.resolve.outputs.aks-cluster-name }}
-      platform-app-id: ${{ needs.resolve.outputs.platform-app-id }}
+      platform-client-id: ${{ needs.resolve.outputs.platform-client-id }}
       charts-ref: ${{ inputs.charts-ref }}
       tfstate-resource-group: ${{ needs.resolve.outputs.tfstate-resource-group }}
       tfstate-storage-account: ${{ needs.resolve.outputs.tfstate-storage-account }}

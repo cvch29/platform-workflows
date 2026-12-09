@@ -1,5 +1,6 @@
 name: mobile-test
 
+# LEGADO · solo lo usan los pipeline-* legado: usar mobile-{android|ios|react-native}-test.
 # [mobile] Calidad de apps móviles: lint, pruebas unitarias con cobertura y SonarQube (Quality Gate).
 #   android       -> Android Lint + JUnit (JVM) + JaCoCo            (ubuntu)
 #   ios           -> xcodebuild test en simulador + xccov            (macOS)

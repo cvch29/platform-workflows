@@ -1,5 +1,6 @@
 name: pipeline-fn-dev
 
+# LEGADO · ya no se genera ni se mantiene: usar workflow-backend-fun-dev.yml. Se conserva solo para callers aún no migrados.
 # ORQUESTADOR · backend-fun (Azure Functions · Python) · integración + DESARROLLO.
 #   validation (ejecutor, vX.Y.Z-dev.N, environment dev) ─ build (zip Run-From-Package) ─ deploy func-<servicio>-dev (+smoke) ─ APIM dev ─ regresión dev
 #   TBD: cherry-pick en paralelo del fix fusionado (label cherry-pick*) a las ramas release/* (shared-cherry-pick)

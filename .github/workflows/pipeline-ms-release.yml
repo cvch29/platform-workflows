@@ -1,5 +1,6 @@
 name: pipeline-ms-release
 
+# LEGADO · ya no se genera ni se mantiene: usar workflow-backend-ms-aks-release.yml. Se conserva solo para callers aún no migrados.
 # ORQUESTADOR · backend-ms · rama de estabilización -> QA (y prod en TBD).
 #   TBD: release/X.Y.Z (promote-to-prod) · GitFlow: release/X.Y.Z | hotfix/X.Y.Z
 #   validation (ejecutor, vX.Y.Z-rc.N, environments qa/release) ─ build (runtime ─ IaC values-qa/prod ─ imagen + Trivy + SBOM + firma)

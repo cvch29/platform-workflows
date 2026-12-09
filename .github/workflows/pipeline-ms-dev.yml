@@ -1,5 +1,6 @@
 name: pipeline-ms-dev
 
+# LEGADO · ya no se genera ni se mantiene: usar workflow-backend-ms-aks-dev.yml. Se conserva solo para callers aún no migrados.
 # ORQUESTADOR · backend-ms (Java | Node.js | Go en AKS) · integración + DESARROLLO.
 #   TBD: push a main · GitFlow: push a develop.
 #   validation (ejecutor, vX.Y.Z-dev.N, environment dev) ─ build (runtime ─ IaC values-dev ─ imagen + Trivy + SBOM + firma)

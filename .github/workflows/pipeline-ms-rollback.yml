@@ -1,5 +1,6 @@
 name: pipeline-ms-rollback
 
+# LEGADO · ya no se genera ni se mantiene: usar workflow-backend-ms-aks-rollback.yml. Se conserva solo para callers aún no migrados.
 # ORQUESTADOR · backend-ms · ROLLBACK GitOps.
 #   Solo a versiones ya desplegadas en el ambiente (historial de platform-charts); por defecto la anterior MENOR.
 #   Argo Rollouts aplica rollbackWindow (sin repetir canary). prod exige la aprobación del environment.

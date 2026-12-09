@@ -1,0 +1,79 @@
+name: workflow-backend-ms-ocp-rollback
+
+# ORQUESTADOR · backend-ms en OpenShift · ROLLBACK a un tag indicado. prod exige la aprobación del environment.
+#   ESQUELETO: el despliegue en OCP (backend-ms-ocp-deploy) falla a propósito hasta definir el mecanismo.
+#
+# Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
+# configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
+# El servicio solo declara qué es.
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: "Ambiente a revertir (dev | qa | prod)."
+        type: string
+        required: true
+      target-version:
+        description: "Tag destino ya desplegado antes (vX.Y.Z o rc/dev)."
+        type: string
+        required: true
+      reason:
+        description: "Motivo del rollback (incidente / ticket)."
+        type: string
+        required: true
+      service-name:
+        description: "Nombre del servicio (vacío = repositorio)."
+        type: string
+        required: false
+        default: ""
+      namespace:
+        description: "Proyecto (namespace) en OCP."
+        type: string
+        required: true
+      service-port:
+        description: "Puerto del Service."
+        type: number
+        required: false
+        default: 8080
+      test-suite:
+        description: "Suite Karate (vacío = service-name)."
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  validation:
+    name: Validate
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
+    with:
+      stage: rollback
+      family: ms
+      service-name: ${{ inputs.service-name }}
+      environment: ${{ inputs.environment }}
+      reason: ${{ inputs.reason }}
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
+
+  rollback:
+    name: Rollback ${{ inputs.environment }}
+    needs: validation
+    permissions:
+      contents: read
+    uses: cvch29/platform-workflows/.github/workflows/backend-ms-ocp-deploy.yml@main
+    with:
+      environment: ${{ inputs.environment }}
+      change-type: rollback
+      service-name: ${{ needs.validation.outputs.service-name }}
+      namespace: ${{ inputs.namespace }}
+      service-port: ${{ inputs.service-port }}
+      image-tag: ${{ inputs.target-version }}
+      registry: ${{ needs.validation.outputs.registry }}
+      test-suite: ${{ inputs.test-suite }}
+    secrets:
+      OCP_TOKEN: ${{ secrets.OCP_TOKEN }}

@@ -1,0 +1,129 @@
+name: security-mobile-react-native
+
+# [security] Seguridad del código de una app React Native (Expo):
+#   SAST CodeQL javascript-typescript (capa JS/TS) · [android-native] CodeQL java-kotlin sobre el proyecto Android
+#   generado (expo prebuild + Gradle) · mobsfscan (OWASP MASVS) · SCA (Dependency Review + Trivy fs).
+on:
+  workflow_call:
+    inputs:
+      android-native:
+        description: "Analizar también el código Android nativo (expo prebuild + Gradle + CodeQL java-kotlin)."
+        type: boolean
+        required: false
+        default: true
+      gradle-task:
+        description: "Tarea Gradle que compila para CodeQL (ej. assembleDebug, :app:compileDebugKotlin)."
+        type: string
+        required: false
+        default: "assembleDebug"
+      java-version:
+        description: "JDK para AGP (17 | 21)."
+        type: string
+        required: false
+        default: "21"
+      severity:
+        description: "Severidades bloqueantes de SCA (CRITICAL | CRITICAL,HIGH | CRITICAL,HIGH,MEDIUM)."
+        type: string
+        required: false
+        default: "CRITICAL,HIGH"
+
+permissions:
+  contents: read
+
+jobs:
+  sast:
+    name: SAST · js-ts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: CodeQL
+        uses: cvch29/platform-actions/security/codeql-stack@main
+        with:
+          stack: react-native
+          queries: security-extended
+
+  sast-android:
+    name: SAST · android nativo
+    if: inputs.android-native
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - name: Validate inputs
+        env:
+          TASK: ${{ inputs.gradle-task }}
+        run: |
+          [[ "$TASK" =~ ^[A-Za-z0-9:_-]{1,80}$ ]] || { echo "::error::gradle-task inválido"; exit 1; }
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: RN prebuild
+        uses: cvch29/platform-actions/domains/mobile/react-native/setup@main
+        with:
+          prebuild-platform: android
+      - name: Setup Android
+        id: android
+        uses: cvch29/platform-actions/domains/mobile/android/setup@main
+        with:
+          java-version: ${{ inputs.java-version }}
+          working-directory: android
+      # CodeQL java-kotlin necesita compilar: el análisis cubre el código Android nativo (Kotlin/Java)
+      - name: CodeQL
+        uses: cvch29/platform-actions/security/codeql-scan@main
+        with:
+          language: java-kotlin
+          build-mode: manual
+          build-command: cd android && ${{ steps.android.outputs.gradle }} --no-daemon ${{ inputs.gradle-task }}
+          queries: security-extended
+
+  mobile-sast:
+    name: Mobile SAST
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: mobsfscan
+        uses: cvch29/platform-actions/security/mobile-sast@main
+
+  sca:
+    name: SCA
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Dependency review
+        if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          deny-licenses: AGPL-1.0, AGPL-3.0, GPL-2.0, GPL-3.0, SSPL-1.0
+          comment-summary-in-pr: on-failure
+      - name: Trivy
+        uses: cvch29/platform-actions/security/sca-scan@main
+        with:
+          severity: ${{ inputs.severity }}

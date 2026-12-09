@@ -1,0 +1,210 @@
+name: workflow-backend-ms-ocp-release
+
+# ORQUESTADOR · backend-ms en OpenShift · rama de estabilización -> QA (y prod en TBD).
+#   validation (vX.Y.Z-rc.N) ─ build (imagen + SBOM + firma) ─ tag rc ─ deploy qa (OCP) ─ DAST ─ gates ─ [TBD] prod
+#   Pendiente en OCP: regresión, k6 y chaos (hoy dependen de AKS).
+#   ESQUELETO: el despliegue en OCP (backend-ms-ocp-deploy) falla a propósito hasta definir el mecanismo.
+#
+# Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
+# configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
+# El servicio solo declara qué es.
+on:
+  workflow_call:
+    inputs:
+      stack:
+        description: "Stack del microservicio (java | nodejs | golang)."
+        type: string
+        required: true
+      branching-strategy:
+        description: "Estrategia de ramas del repositorio (tbd | gitflow)."
+        type: string
+        required: true
+      service-name:
+        description: "Nombre del servicio (vacío = nombre del repositorio)."
+        type: string
+        required: false
+        default: ""
+      namespace:
+        description: "Proyecto (namespace) del servicio en OCP."
+        type: string
+        required: true
+      service-port:
+        description: "Puerto del Service (1-65535)."
+        type: number
+        required: false
+        default: 8080
+      test-suite:
+        description: "Carpeta de features Karate (vacío = service-name)."
+        type: string
+        required: false
+        default: ""
+      openapi-path:
+        description: "Contrato OpenAPI a publicar en APIM (vacío = no se publica)."
+        type: string
+        required: false
+        default: ""
+      api-path:
+        description: "Sufijo público en APIM (ej. orders)."
+        type: string
+        required: false
+        default: ""
+      promote-to-prod:
+        description: "TBD: liberar y desplegar a prod en este mismo run tras los gates (con aprobación)."
+        type: boolean
+        required: false
+        default: false
+      qa-base-url:
+        description: "URL https del servicio en qa (DAST)."
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  validation:
+    name: Validate
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
+    with:
+      stage: release
+      family: ms
+      stack: ${{ inputs.stack }}
+      branching-strategy: ${{ inputs.branching-strategy }}
+      service-name: ${{ inputs.service-name }}
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
+
+  build:
+    name: Build
+    needs: [validation]
+    permissions:
+      contents: read
+      pull-requests: read
+      security-events: write
+      id-token: write
+    uses: cvch29/platform-workflows/.github/workflows/backend-ms-ocp-build.yml@main
+    with:
+      stack: ${{ inputs.stack }}
+      service-name: ${{ needs.validation.outputs.service-name }}
+      mode: package
+      version: ${{ needs.validation.outputs.tag }}
+      publish: true
+      environments: qa prod
+      runner: ${{ needs.validation.outputs.runner }}
+      registry-url: ${{ inputs.stack == 'java' && needs.validation.outputs.nexus-maven-url || (inputs.stack == 'nodejs' && needs.validation.outputs.nexus-npm-url || needs.validation.outputs.nexus-goproxy-url) }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id || vars.PLATFORM_APP_CLIENT_ID || vars.PLATFORM_APP_ID }}
+      platform-charts-ref: ${{ needs.validation.outputs.platform-charts-ref }}
+      registry: ${{ needs.validation.outputs.registry }}
+      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
+    secrets:
+      NEXUS_USERNAME: ${{ secrets.NEXUS_USERNAME }}
+      NEXUS_PASSWORD: ${{ secrets.NEXUS_PASSWORD }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_CI }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
+      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
+      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
+
+  tag-rc:
+    name: Tag RC
+    needs: [validation, build]
+    permissions:
+      contents: write
+      actions: read # assets del run
+    uses: cvch29/platform-workflows/.github/workflows/platform-release-rc.yml@main
+    with:
+      tag: ${{ needs.validation.outputs.tag }}
+
+  deploy-qa:
+    name: Deploy qa
+    needs: [validation, tag-rc]
+    permissions:
+      contents: read
+    uses: cvch29/platform-workflows/.github/workflows/backend-ms-ocp-deploy.yml@main
+    with:
+      environment: qa
+      change-type: deploy
+      service-name: ${{ needs.validation.outputs.service-name }}
+      namespace: ${{ inputs.namespace }}
+      service-port: ${{ inputs.service-port }}
+      image-tag: ${{ needs.validation.outputs.tag }}
+      registry: ${{ needs.validation.outputs.registry }}
+      test-suite: ${{ inputs.test-suite }}
+    secrets:
+      OCP_TOKEN: ${{ secrets.OCP_TOKEN }}
+
+  dast-qa:
+    name: DAST qa
+    needs: deploy-qa
+    permissions:
+      contents: read
+    uses: cvch29/platform-workflows/.github/workflows/security-dast.yml@main
+    with:
+      target-url: ${{ inputs.qa-base-url }}
+      scan-type: api
+
+  gates:
+    name: QA gates
+    if: always() && needs.deploy-qa.result == 'success'
+    needs: [validation, deploy-qa, dast-qa]
+    runs-on: ${{ needs.validation.outputs.runner }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      passed: ${{ steps.eval.outputs.passed }}
+    steps:
+      # skipped solo se permite en pruebas opcionales de hotfix
+      - name: Evaluate gates
+        id: eval
+        env:
+          DAST_QA: ${{ needs.dast-qa.result }}
+        run: |
+          set -euo pipefail
+          PASSED=true
+          GATES=("dast-qa=$DAST_QA")
+          for kv in "${GATES[@]}"; do
+            k="${kv%%=*}"; v="${kv#*=}"
+            echo "| $k | $v |" >> "$GITHUB_STEP_SUMMARY"
+            [[ "$v" == "success" || ( "$v" == "skipped" && "$k" =~ ^(performance-qa|chaos-qa)$ ) ]] || PASSED=false
+          done
+          echo "passed=$PASSED" >> "$GITHUB_OUTPUT"
+          [[ "$PASSED" == "true" ]] || { echo "::error::Gates de qa no aprobados: el rc no puede liberarse"; exit 1; }
+      # TEMPORAL: Port deshabilitado
+      # - name: Port · gates
+      #   if: always() && needs.validation.outputs.port-enabled == 'true'
+      #   uses: cvch29/platform-actions/platform-engineering/port-report@main
+      #   with:
+      #     client-id: ${{ secrets.PORT_CLIENT_ID }}
+      #     client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
+      #     blueprint: release
+      #     identifier: ${{ needs.validation.outputs.service-name }}-${{ needs.validation.outputs.tag }}
+      #     title: ${{ needs.validation.outputs.service-name }} ${{ needs.validation.outputs.tag }}
+      #     properties: '{"dast": "${{ needs.dast-qa.result }}"}'
+      #     relations: '{"service": "${{ needs.validation.outputs.service-name }}"}'
+
+  prod:
+    name: Production
+    needs: [validation, gates]
+    if: inputs.promote-to-prod && needs.gates.outputs.passed == 'true'
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: read
+      id-token: write
+    uses: cvch29/platform-workflows/.github/workflows/workflow-backend-ms-ocp-prod.yml@main
+    with:
+      rc-tag: ${{ needs.validation.outputs.tag }}
+      service-name: ${{ inputs.service-name }}
+      stack: ${{ inputs.stack }}
+      namespace: ${{ inputs.namespace }}
+      service-port: ${{ inputs.service-port }}
+      test-suite: ${{ inputs.test-suite }}
+      # gates verificados en este mismo run; TBD no integra release/* a main
+      gates-workflow: ""
+      require-merged-to: ""
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)

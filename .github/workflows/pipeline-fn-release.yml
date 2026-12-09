@@ -1,5 +1,6 @@
 name: pipeline-fn-release
 
+# LEGADO · ya no se genera ni se mantiene: usar workflow-backend-fun-release.yml. Se conserva solo para callers aún no migrados.
 # ORQUESTADOR · backend-fun · rama de estabilización -> QA (y prod en TBD).
 #   validation (ejecutor, vX.Y.Z-rc.N, environments qa/release) ─ build (zip) ─ tag rc (pre-release con el zip) ─ deploy qa (+smoke) ─ APIM qa
 #   ─ regresión ─ k6 (k6-operator en AKS qa contra la Function) ─ DAST ─ gates ─ [TBD] pipeline-fn-prod

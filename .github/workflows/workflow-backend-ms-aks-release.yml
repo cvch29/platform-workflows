@@ -1,0 +1,344 @@
+name: workflow-backend-ms-aks-release
+
+# ORQUESTADOR · backend-ms · rama de estabilización -> QA (y prod en TBD).
+#   TBD: release/X.Y.Z (promote-to-prod) · GitFlow: release/X.Y.Z | hotfix/X.Y.Z
+#   validation (ejecutor, vX.Y.Z-rc.N, environments qa/release) ─ build (runtime ─ IaC values-qa/prod ─ imagen + Trivy + SBOM + firma)
+#   ─ tag rc ─ deploy qa (+smoke) ─ APIM qa
+#     ─ regresión ─ k6 ─ chaos (Litmus) ─┐
+#     ─ DAST ────────────────────────────┴─ gates (Port) ─ [TBD] workflow-backend-ms-aks-prod
+#   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks: en workflow-<familia>-pr (los fixes llegan a release/* por PR).
+#
+# Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
+# configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
+# El servicio solo declara qué es.
+on:
+  workflow_call:
+    inputs:
+      stack:
+        description: "Stack del microservicio (java | nodejs | golang)."
+        type: string
+        required: true
+      branching-strategy:
+        description: "Estrategia de ramas del repositorio (tbd | gitflow)."
+        type: string
+        required: true
+      service-name:
+        description: "Nombre del servicio (vacío = nombre del repositorio)."
+        type: string
+        required: false
+        default: ""
+      namespace:
+        description: "Namespace del servicio en AKS."
+        type: string
+        required: true
+      service-port:
+        description: "Puerto del Service (1-65535)."
+        type: number
+        required: false
+        default: 8080
+      test-suite:
+        description: "Carpeta de features Karate (vacío = service-name)."
+        type: string
+        required: false
+        default: ""
+      openapi-path:
+        description: "Contrato OpenAPI a publicar en APIM (vacío = no se publica)."
+        type: string
+        required: false
+        default: ""
+      api-path:
+        description: "Sufijo público en APIM (ej. orders)."
+        type: string
+        required: false
+        default: ""
+      k6-script:
+        description: "Script k6 en platform-testing-automation."
+        type: string
+        required: true
+      k6-profile:
+        description: "Perfil de carga (smoke | load | stress | spike)."
+        type: string
+        required: false
+        default: "load"
+      run-performance-on-hotfix:
+        description: "Ejecutar pruebas de carga/caos también en hotfix/*."
+        type: boolean
+        required: false
+        default: false
+      promote-to-prod:
+        description: "TBD: liberar y desplegar a prod en este mismo run tras los gates (con aprobación)."
+        type: boolean
+        required: false
+        default: false
+      qa-base-url:
+        description: "URL https del servicio en qa (DAST)."
+        type: string
+        required: true
+      chaos-probe-path:
+        description: "Endpoint de negocio a mantener durante el caos."
+        type: string
+        required: false
+        default: "/actuator/health/readiness"
+      chaos-experiments:
+        description: "Lista JSON de plantillas Litmus."
+        type: string
+        required: false
+        default: '["experiments/web-api/pod-delete.yaml","experiments/web-api/pod-cpu-hog.yaml","experiments/web-api/pod-network-latency.yaml"]'
+
+permissions:
+  contents: read
+
+jobs:
+  validation:
+    name: Validate
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
+    with:
+      stage: release
+      family: ms
+      stack: ${{ inputs.stack }}
+      branching-strategy: ${{ inputs.branching-strategy }}
+      service-name: ${{ inputs.service-name }}
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
+
+  build:
+    name: Build
+    needs: [validation]
+    permissions:
+      contents: read
+      pull-requests: read
+      security-events: write
+      id-token: write
+    uses: cvch29/platform-workflows/.github/workflows/backend-ms-aks-build.yml@main
+    with:
+      stack: ${{ inputs.stack }}
+      service-name: ${{ needs.validation.outputs.service-name }}
+      mode: package
+      version: ${{ needs.validation.outputs.tag }}
+      publish: true
+      environments: qa prod
+      runner: ${{ needs.validation.outputs.runner }}
+      registry-url: ${{ inputs.stack == 'java' && needs.validation.outputs.nexus-maven-url || (inputs.stack == 'nodejs' && needs.validation.outputs.nexus-npm-url || needs.validation.outputs.nexus-goproxy-url) }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id || vars.PLATFORM_APP_CLIENT_ID || vars.PLATFORM_APP_ID }}
+      platform-charts-ref: ${{ needs.validation.outputs.platform-charts-ref }}
+      registry: ${{ needs.validation.outputs.registry }}
+      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
+    secrets:
+      NEXUS_USERNAME: ${{ secrets.NEXUS_USERNAME }}
+      NEXUS_PASSWORD: ${{ secrets.NEXUS_PASSWORD }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_CI }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
+      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
+      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
+
+  tag-rc:
+    name: Tag RC
+    needs: [validation, build]
+    permissions:
+      contents: write
+      actions: read # assets del run
+    uses: cvch29/platform-workflows/.github/workflows/platform-release-rc.yml@main
+    with:
+      tag: ${{ needs.validation.outputs.tag }}
+
+  deploy-qa:
+    name: Deploy qa
+    needs: [validation, tag-rc]
+    permissions:
+      contents: read
+      id-token: write
+    uses: cvch29/platform-workflows/.github/workflows/backend-ms-aks-deploy.yml@main
+    with:
+      environment: qa
+      service-name: ${{ needs.validation.outputs.service-name }}
+      namespace: ${{ inputs.namespace }}
+      service-port: ${{ inputs.service-port }}
+      image-tag: ${{ needs.validation.outputs.tag }}
+      test-suite: ${{ inputs.test-suite }}
+      aks-resource-group: ${{ needs.validation.outputs.aks-resource-group-qa }}
+      aks-cluster-name: ${{ needs.validation.outputs.aks-cluster-name-qa }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id || vars.PLATFORM_APP_CLIENT_ID || vars.PLATFORM_APP_ID }}
+      testing-ref: ${{ needs.validation.outputs.testing-ref }}
+      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
+    secrets:
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_QA }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
+      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
+
+  # TEMPORAL · APIM desactivado (APIM_ENABLED = False en el generador)
+  # api-qa:
+  #   name: APIM qa
+  #   needs: [validation, deploy-qa]
+  #   if: inputs.openapi-path != ''
+  #   permissions:
+  #     contents: read
+  #     id-token: write
+  #   uses: cvch29/platform-workflows/.github/workflows/backend-api-publish.yml@main
+  #   with:
+  #     environment: qa
+  #     spec-path: ${{ inputs.openapi-path }}
+  #     api-id: ${{ needs.validation.outputs.service-name }}
+  #     api-path: ${{ inputs.api-path }}
+  #     service-url: http://${{ needs.validation.outputs.service-name }}.${{ inputs.namespace }}.svc.cluster.local:${{ inputs.service-port }}
+  #     version-label: ${{ needs.validation.outputs.tag }}
+  #     apim-resource-group: ${{ needs.validation.outputs.apim-resource-group }}
+  #     apim-name-prefix: ${{ needs.validation.outputs.apim-name-prefix }}
+  #   secrets:
+  #     AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_QA }}
+  #     AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+  #     AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
+
+  regression-qa:
+    name: Regression qa
+    needs: [validation, deploy-qa]
+    permissions:
+      contents: read
+      id-token: write
+    uses: cvch29/platform-workflows/.github/workflows/testing-regression.yml@main
+    with:
+      environment: qa
+      service-name: ${{ needs.validation.outputs.service-name }}
+      namespace: ${{ inputs.namespace }}
+      service-port: ${{ inputs.service-port }}
+      test-suite: ${{ inputs.test-suite }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id || vars.PLATFORM_APP_CLIENT_ID || vars.PLATFORM_APP_ID }}
+      testing-ref: ${{ needs.validation.outputs.testing-ref }}
+      aks-resource-group: ${{ needs.validation.outputs.aks-resource-group-qa }}
+      aks-cluster-name: ${{ needs.validation.outputs.aks-cluster-name-qa }}
+    secrets:
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_QA }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+
+  performance-qa:
+    name: Performance qa
+    needs: [validation, regression-qa]
+    if: needs.validation.outputs.hotfix != 'true' || inputs.run-performance-on-hotfix
+    permissions:
+      contents: read
+      id-token: write
+    uses: cvch29/platform-workflows/.github/workflows/testing-performance.yml@main
+    with:
+      service-name: ${{ needs.validation.outputs.service-name }}
+      namespace: ${{ inputs.namespace }}
+      service-port: ${{ inputs.service-port }}
+      script: ${{ inputs.k6-script }}
+      profile: ${{ inputs.k6-profile }}
+      aks-resource-group: ${{ needs.validation.outputs.aks-resource-group-qa }}
+      aks-cluster-name: ${{ needs.validation.outputs.aks-cluster-name-qa }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id || vars.PLATFORM_APP_CLIENT_ID || vars.PLATFORM_APP_ID }}
+      testing-ref: ${{ needs.validation.outputs.testing-ref }}
+    secrets:
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_QA }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+
+  chaos-qa:
+    name: Chaos qa
+    needs: [validation, performance-qa] # en serie: no mezclar carga y caos; en hotfix se omite junto con k6
+    permissions:
+      contents: read
+      id-token: write
+    uses: cvch29/platform-workflows/.github/workflows/chaos-litmus.yml@main
+    with:
+      experiments: ${{ inputs.chaos-experiments }}
+      service-name: ${{ needs.validation.outputs.service-name }}
+      service-port: ${{ inputs.service-port }}
+      probe-path: ${{ inputs.chaos-probe-path }}
+      target-namespace: ${{ inputs.namespace }}
+      aks-resource-group: ${{ needs.validation.outputs.aks-resource-group-qa }}
+      aks-cluster-name: ${{ needs.validation.outputs.aks-cluster-name-qa }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id || vars.PLATFORM_APP_CLIENT_ID || vars.PLATFORM_APP_ID }}
+      chaos-ref: ${{ needs.validation.outputs.chaos-ref }}
+    secrets:
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_QA }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+
+  dast-qa:
+    name: DAST qa
+    needs: deploy-qa
+    permissions:
+      contents: read
+    uses: cvch29/platform-workflows/.github/workflows/security-dast.yml@main
+    with:
+      target-url: ${{ inputs.qa-base-url }}
+      scan-type: api
+
+  gates:
+    name: QA gates
+    if: always() && needs.deploy-qa.result == 'success'
+    needs: [validation, deploy-qa, regression-qa, performance-qa, chaos-qa, dast-qa]
+    runs-on: ${{ needs.validation.outputs.runner }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      passed: ${{ steps.eval.outputs.passed }}
+    steps:
+      # skipped solo se permite en pruebas opcionales de hotfix
+      - name: Evaluate gates
+        id: eval
+        env:
+          REGRESSION_QA: ${{ needs.regression-qa.result }}
+          PERFORMANCE_QA: ${{ needs.performance-qa.result }}
+          CHAOS_QA: ${{ needs.chaos-qa.result }}
+          DAST_QA: ${{ needs.dast-qa.result }}
+        run: |
+          set -euo pipefail
+          PASSED=true
+          GATES=("regression-qa=$REGRESSION_QA" "performance-qa=$PERFORMANCE_QA" "chaos-qa=$CHAOS_QA" "dast-qa=$DAST_QA")
+          for kv in "${GATES[@]}"; do
+            k="${kv%%=*}"; v="${kv#*=}"
+            echo "| $k | $v |" >> "$GITHUB_STEP_SUMMARY"
+            [[ "$v" == "success" || ( "$v" == "skipped" && "$k" =~ ^(performance-qa|chaos-qa)$ ) ]] || PASSED=false
+          done
+          echo "passed=$PASSED" >> "$GITHUB_OUTPUT"
+          [[ "$PASSED" == "true" ]] || { echo "::error::Gates de qa no aprobados: el rc no puede liberarse"; exit 1; }
+      # TEMPORAL: Port deshabilitado
+      # - name: Port · gates
+      #   if: always() && needs.validation.outputs.port-enabled == 'true'
+      #   uses: cvch29/platform-actions/platform-engineering/port-report@main
+      #   with:
+      #     client-id: ${{ secrets.PORT_CLIENT_ID }}
+      #     client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
+      #     blueprint: release
+      #     identifier: ${{ needs.validation.outputs.service-name }}-${{ needs.validation.outputs.tag }}
+      #     title: ${{ needs.validation.outputs.service-name }} ${{ needs.validation.outputs.tag }}
+      #     properties: '{"regression": "${{ needs.regression-qa.result }}", "performance": "${{ needs.performance-qa.result }}", "chaos": "${{ needs.chaos-qa.result }}", "dast": "${{ needs.dast-qa.result }}"}'
+      #     relations: '{"service": "${{ needs.validation.outputs.service-name }}"}'
+
+  prod:
+    name: Production
+    needs: [validation, gates]
+    if: inputs.promote-to-prod && needs.gates.outputs.passed == 'true'
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: read
+      id-token: write
+    uses: cvch29/platform-workflows/.github/workflows/workflow-backend-ms-aks-prod.yml@main
+    with:
+      rc-tag: ${{ needs.validation.outputs.tag }}
+      service-name: ${{ inputs.service-name }}
+      stack: ${{ inputs.stack }}
+      namespace: ${{ inputs.namespace }}
+      service-port: ${{ inputs.service-port }}
+      test-suite: ${{ inputs.test-suite }}
+      openapi-path: ${{ inputs.openapi-path }}
+      api-path: ${{ inputs.api-path }}
+      # gates verificados en este mismo run; TBD no integra release/* a main
+      gates-workflow: ""
+      require-merged-to: ""
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)

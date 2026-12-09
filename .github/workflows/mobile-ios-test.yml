@@ -1,0 +1,54 @@
+name: mobile-ios-test
+
+# [mobile · ios] Calidad: xcodebuild test en simulador + xccov, cobertura y SonarQube (Quality Gate).
+on:
+  workflow_call:
+    inputs:
+      ios-scheme:
+        description: "Scheme de Xcode con las pruebas."
+        type: string
+        required: false
+        default: "App"
+      macos-runner:
+        description: "Label del runner macOS."
+        type: string
+        required: false
+        default: "macos-15"
+      sonar-host-url:
+        description: "URL https de SonarQube."
+        type: string
+        required: true
+      sonar-project-key:
+        description: "Clave del proyecto en SonarQube."
+        type: string
+        required: true
+    secrets:
+      SONAR_TOKEN:
+        description: "Token de SonarQube."
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test
+    runs-on: ${{ inputs.macos-runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test and Sonar
+        uses: cvch29/platform-actions/domains/mobile/test@main
+        with:
+          stack: ios
+          ios-scheme: ${{ inputs.ios-scheme }}
+          sonar-host-url: ${{ inputs.sonar-host-url }}
+          sonar-token: ${{ secrets.SONAR_TOKEN }}
+          sonar-project-key: ${{ inputs.sonar-project-key }}

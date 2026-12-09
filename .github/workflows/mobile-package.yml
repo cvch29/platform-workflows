@@ -1,5 +1,6 @@
 name: mobile-package
 
+# LEGADO · solo lo usan los pipeline-* legado: usar mobile-{android|ios}-package.
 # [mobile] Binarios firmados para una plataforma (android | ios), nativa o React Native (expo prebuild).
 #   android -> AAB (stores) + APK (Firebase / Kobiton), firmados con el upload keystore
 #   ios     -> IPA app-store-connect (TestFlight / App Store) y, si hay perfil ad hoc, IPA release-testing (Firebase / Kobiton)

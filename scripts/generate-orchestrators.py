@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Genera los orquestadores pipeline-*.yml de platform-workflows.
-Uso: python3 scripts/generate-orchestrators.py && actionlint .github/workflows/pipeline-*.yml
-Editar aquí (no a mano en los YAML) para mantener las 13 variantes consistentes."""
+"""Genera los orquestadores workflow-*.yml de platform-workflows (uno por plataforma y etapa).
+Uso: python3 scripts/generate-orchestrators.py && actionlint .github/workflows/workflow-*.yml
+Editar aquí (no a mano en los YAML) para mantener las variantes consistentes.
+Los pipeline-*.yml son LEGADO: ya no se generan (quedan congelados hasta retirarlos)."""
 import os
 
 A = 'main'   # platform-actions
@@ -10,6 +11,9 @@ OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '.github', 
 E = lambda x: '${{ ' + x + ' }}'   # expresión GitHub
 C = lambda k: E(f'needs.validation.outputs.{k}')
 MS = '["java","nodejs","golang"]'
+# Prefijo de cada orquestador: <prefijo>-<etapa>.yml (etapas: pr, dev, release, prod, rollback)
+NAMES = {'aks': 'workflow-backend-ms-aks', 'ocp': 'workflow-backend-ms-ocp', 'fn': 'workflow-backend-fun',
+         'android': 'workflow-mobile-android', 'ios': 'workflow-mobile-ios', 'react-native': 'workflow-mobile-react-native'}
 MOBILE = '["android","ios","react-native"]'
 
 
@@ -53,7 +57,8 @@ jobs:
 
 def validation_job(stage, family, stack=True, strategy=True, extra=''):
     """Job ÚNICO de validación: contexto + configuración + ejecutor + environments + versión (+ readiness en prod)."""
-    s = f"\n      stack: {E('inputs.stack')}" if stack else ''
+    # stack: True = input del orquestador · str = fijo (orquestadores por plataforma) · False = sin stack
+    s = f"\n      stack: {E('inputs.stack')}" if stack is True else (f"\n      stack: {stack}" if stack else '')
     b = f"\n      branching-strategy: {E('inputs.branching-strategy')}" if strategy else ''
     return f"""  validation:
     name: Validate
@@ -83,7 +88,8 @@ SONAR = [('SONAR_TOKEN', 'SONAR_TOKEN')]
 APP_CHANGED = "needs.validation.outputs.app == 'true'"
 # El App ID no es secreto, pero GitHub descarta un output de job si su valor coincide con algún secret disponible
 # (validation recibe secrets: inherit). Si se descarta, se toma la variable de org directamente.
-APP_ID = E("needs.validation.outputs.platform-app-id || vars.PLATFORM_APP_ID")
+# Client ID de la GitHub App de plataforma (fallback temporal al App ID numérico: GitHub acepta ambos en el JWT)
+CLIENT_ID = E("needs.validation.outputs.platform-client-id || vars.PLATFORM_APP_CLIENT_ID || vars.PLATFORM_APP_ID")
 
 # TBD: cherry-pick automático del fix recién fusionado en main a las ramas release/* (label cherry-pick*).
 # Job aparte y en paralelo: no bloquea build/deploy de dev; con conflictos abre un PR en borrador para resolverlos.
@@ -98,7 +104,7 @@ CHERRY_PICK_JOB = f"""
     with:
       commit-sha: {E('github.sha')}
       only-labeled: true
-      platform-app-id: {APP_ID}
+      platform-client-id: {CLIENT_ID}
     secrets:
       PLATFORM_APP_PRIVATE_KEY: {E('secrets.PLATFORM_APP_PRIVATE_KEY')}
 """
@@ -122,11 +128,28 @@ def security_code_job(needs='[validation]'):
 """
 
 
+def security_job(wfname, with_lines=''):
+    """PR: SAST CodeQL + SCA (+ mobsfscan en mobile) con el reusable de la plataforma (security-<plataforma>)."""
+    w = f"    with:\n{with_lines}" if with_lines else ''
+    return f"""
+  security:
+    name: Security
+    needs: validation
+    if: {APP_CHANGED}
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+      pull-requests: write
+    uses: {wf(wfname)}
+{w}"""
+
+
 # ============================================================ MS helpers
 REGISTRY_EXPR = E("inputs.stack == 'java' && needs.validation.outputs.nexus-maven-url || (inputs.stack == 'nodejs' && needs.validation.outputs.nexus-npm-url || needs.validation.outputs.nexus-goproxy-url)")
 
 
-def ms_build_job(version_expr, needs='[validation]', mode='verify', environments='dev qa prod', cond=None):
+def ms_build_job(version_expr, needs='[validation]', mode='verify', environments='dev qa prod', cond=None, target='aks'):
     """Job ÚNICO: build (verify: + pruebas + Sonar) → IaC (Helm por ambiente + Kyverno + Hadolint) → imagen (Trivy).
     package (dev / release) además publica la imagen en ACR con SBOM + firma y la registra en Port."""
     publish = mode == 'package'
@@ -148,7 +171,7 @@ def ms_build_job(version_expr, needs='[validation]', mode='verify', environments
       pull-requests: read
       security-events: write
       id-token: write
-    uses: {wf('backend-ms-build')}
+    uses: {wf(f'backend-ms-{target}-build')}
     with:
       stack: {E('inputs.stack')}
       service-name: {C('service-name')}
@@ -158,7 +181,7 @@ def ms_build_job(version_expr, needs='[validation]', mode='verify', environments
       environments: {environments}
       runner: {C('runner')}{sonar}
       registry-url: {REGISTRY_EXPR}
-      platform-app-id: {APP_ID}
+      platform-client-id: {CLIENT_ID}
       platform-charts-ref: {C('platform-charts-ref')}{pub}
 {secrets_block(sec)}"""
 
@@ -174,7 +197,7 @@ def ms_deploy_job(jid, name, env, needs, tag_expr, client, cond=None, release_ta
     permissions:
       contents: read
       id-token: write
-    uses: {wf('platform-deploy')}
+    uses: {wf('backend-ms-aks-deploy')}
     with:
       environment: {env}
       service-name: {C('service-name')}
@@ -184,7 +207,7 @@ def ms_deploy_job(jid, name, env, needs, tag_expr, client, cond=None, release_ta
       test-suite: {E('inputs.test-suite')}
       aks-resource-group: {C('aks-resource-group-' + env)}
       aks-cluster-name: {C('aks-cluster-name-' + env)}
-      platform-app-id: {APP_ID}
+      platform-client-id: {CLIENT_ID}
       testing-ref: {C('testing-ref')}{rel}
       port-enabled: {E("needs.validation.outputs.port-enabled == 'true'")}
 {secrets_block(sec)}"""
@@ -251,7 +274,7 @@ def regression_job(jid, name, env, needs, client, mode='port-forward', base_url=
       namespace: {'functions' if mode == 'url' else E('inputs.namespace')}
       service-port: {8080 if mode == 'url' else E('inputs.service-port')}
       test-suite: {E('inputs.test-suite')}
-      platform-app-id: {APP_ID}
+      platform-client-id: {CLIENT_ID}
       testing-ref: {C('testing-ref')}{extra}
 {secrets_block(sec)}"""
 
@@ -275,7 +298,7 @@ def perf_job(needs, target_url=''):
       profile: {E('inputs.k6-profile')}{t}
       aks-resource-group: {C('aks-resource-group-qa')}
       aks-cluster-name: {C('aks-cluster-name-qa')}
-      platform-app-id: {APP_ID}
+      platform-client-id: {CLIENT_ID}
       testing-ref: {C('testing-ref')}
 {secrets_block(AZ_NONPROD('AZURE_CLIENT_ID_QA') + PLAT)}"""
 
@@ -317,7 +340,8 @@ def gates_job(needs, results, tag='needs.validation.outputs.tag', anchor='deploy
 {env_lines}        run: |
           set -euo pipefail
           PASSED=true
-          for kv in {keys}; do
+          GATES=({keys})
+          for kv in "${{GATES[@]}}"; do
             k="${{kv%%=*}}"; v="${{kv#*=}}"
             echo "| $k | $v |" >> "$GITHUB_STEP_SUMMARY"
             [[ "$v" == "success" || ( "$v" == "skipped" && "$k" =~ ^(performance-qa|chaos-qa)$ ) ]] || PASSED=false
@@ -365,7 +389,7 @@ def prod_nested_job(family, extra_with):
       pull-requests: write
       actions: read
       id-token: write
-    uses: {wf('pipeline-' + family + '-prod')}
+    uses: {wf(family + '-prod')}
     with:
       rc-tag: {E('needs.validation.outputs.tag')}
       service-name: {E('inputs.service-name')}
@@ -462,16 +486,20 @@ PR_TAIL = (
     "# \"PR gate\" consolida el resultado: único check requerido en branch protection.")
 
 # ---- backend-ms
-ms_pr = header('pipeline-ms-pr',
-               "# ORQUESTADOR · Verificación de código de backend-ms (java | nodejs | golang).\n" + PR_HEAD
+ms_pr = header(f"{NAMES['aks']}-pr",
+               "# ORQUESTADOR · Verificación de código de backend-ms (java | nodejs | golang) · AKS.\n" + PR_HEAD
                + "#   build .............. build + pruebas + Sonar + IaC (values dev/qa/prod + Kyverno) + imagen local con Trivy\n"
-               + "#   security-code ...... CodeQL + SCA · api-contract: OpenAPI (si aplica)\n" + PR_TAIL,
+               + "#   security ........... CodeQL + SCA (security-backend-ms) · api-contract: OpenAPI (si aplica)\n" + PR_TAIL,
                inp('stack', 'Stack del microservicio (java | nodejs | golang).') + PR_COMMON_IN + OPENAPI_IN) \
     + validation_job('pr', 'ms') + PR_LINT_JOB \
     + ms_build_job(C('label'), cond=APP_CHANGED) \
-    + pr_security_job() + API_CONTRACT_JOB \
-    + pr_gate_job(['validation', 'pr-lint', 'build', 'security-code', 'api-contract'])
-open(f'{OUT}/pipeline-ms-pr.yml', 'w').write(ms_pr)
+    + security_job('security-backend-ms', f"      stack: {E('inputs.stack')}\n") + API_CONTRACT_JOB \
+    + pr_gate_job(['validation', 'pr-lint', 'build', 'security', 'api-contract'])
+open(f"{OUT}/{NAMES['aks']}-pr.yml", 'w').write(ms_pr)
+# backend-ms en OCP: la verificación del PR es idéntica (no despliega); cambia solo el nombre
+open(f"{OUT}/{NAMES['ocp']}-pr.yml", 'w').write(ms_pr.replace(f"name: {NAMES['aks']}-pr", f"name: {NAMES['ocp']}-pr", 1)
+                                                .replace("golang) · AKS.", "golang) · OpenShift (OCP).", 1)
+                                                .replace(wf('backend-ms-aks-build'), wf('backend-ms-ocp-build'), 1))
 
 # ---- backend-fun
 FN_PR_BUILD = f"""
@@ -490,61 +518,24 @@ FN_PR_BUILD = f"""
       sonar-project-key: {C('sonar-project-key')}
       pip-index-url: {C('nexus-pypi-url')}
 {secrets_block(SONAR)}"""
-fn_pr = header('pipeline-fn-pr',
+fn_pr = header(f"{NAMES['fn']}-pr",
                "# ORQUESTADOR · Verificación de código de backend-fun (python).\n" + PR_HEAD
                + "#   build .............. lint + pruebas + pip-audit + Sonar\n"
-               + "#   security-code ...... CodeQL + SCA · api-contract: OpenAPI (si aplica)\n" + PR_TAIL,
+               + "#   security ........... CodeQL + SCA (security-backend-fun) · api-contract: OpenAPI (si aplica)\n" + PR_TAIL,
                inp('stack', 'Stack de la Function (python).') + PR_COMMON_IN + OPENAPI_IN) \
     + validation_job('pr', 'fn') + PR_LINT_JOB + FN_PR_BUILD \
-    + pr_security_job() + API_CONTRACT_JOB \
-    + pr_gate_job(['validation', 'pr-lint', 'build', 'security-code', 'api-contract'])
-open(f'{OUT}/pipeline-fn-pr.yml', 'w').write(fn_pr)
+    + security_job('security-backend-fun') + API_CONTRACT_JOB \
+    + pr_gate_job(['validation', 'pr-lint', 'build', 'security', 'api-contract'])
+open(f"{OUT}/{NAMES['fn']}-pr.yml", 'w').write(fn_pr)
 
-# ---- mobile
-MOBILE_PR_BUILD = f"""
-  build:
-    name: Build
-    needs: validation
-    if: {APP_CHANGED}
-    permissions:
-      contents: read
-      pull-requests: read
-    uses: {wf('mobile-test')}
-    with:
-      stack: {E('inputs.stack')}
-      ios-scheme: {E('inputs.ios-scheme')}
-      macos-runner: {C('macos-runner')}
-      sonar-host-url: {C('sonar-host-url')}
-      sonar-project-key: {C('sonar-project-key')}
-{secrets_block(SONAR)}"""
-MOBILE_SAST_JOB = f"""
-  security-mobile:
-    name: Mobile security
-    needs: validation
-    if: {APP_CHANGED}
-    permissions:
-      contents: read
-      security-events: write
-    uses: {wf('security-mobile')}
-"""
-mobile_pr = header('pipeline-mobile-pr',
-                   "# ORQUESTADOR · Verificación de código de mobile (android | ios | react-native).\n" + PR_HEAD
-                   + "#   build .............. pruebas + cobertura + Sonar\n"
-                   + "#   security-code ...... CodeQL + SCA · security-mobile: mobsfscan (OWASP MASVS)\n" + PR_TAIL,
-                   inp('stack', 'Stack móvil (android | ios | react-native).') + PR_COMMON_IN
-                   + inp('ios-scheme', 'Scheme de Xcode con pruebas (ios).', req=False, default='App')) \
-    + validation_job('pr', 'mobile') + PR_LINT_JOB + MOBILE_PR_BUILD \
-    + pr_security_job(ios_scheme=True) + MOBILE_SAST_JOB \
-    + pr_gate_job(['validation', 'pr-lint', 'build', 'security-code', 'security-mobile'])
-open(f'{OUT}/pipeline-mobile-pr.yml', 'w').write(mobile_pr)
 
 # ============================================================ MS DEV
-ms_dev = header('pipeline-ms-dev', """# ORQUESTADOR · backend-ms (Java | Node.js | Go en AKS) · integración + DESARROLLO.
+ms_dev = header(f"{NAMES['aks']}-dev", """# ORQUESTADOR · backend-ms (Java | Node.js | Go en AKS) · integración + DESARROLLO.
 #   TBD: push a main · GitFlow: push a develop.
 #   validation (ejecutor, vX.Y.Z-dev.N, environment dev) ─ build (runtime ─ IaC values-dev ─ imagen + Trivy + SBOM + firma)
 #   ─ deploy dev (+smoke) ─ APIM dev ─ regresión dev
 #   TBD: cherry-pick en paralelo del fix fusionado (label cherry-pick*) a las ramas release/* (shared-cherry-pick)
-#   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks corren en pipeline-<familia>-pr (PR al día con la rama base + nocturno),
+#   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks corren en workflow-<familia>-pr (PR al día con la rama base + nocturno),
 #   no aquí: este pipeline solo empaqueta lo ya verificado.""",
                 MS_IN) + validation_job('dev', 'ms') \
     + ms_build_job(E('needs.validation.outputs.tag'), mode='package', environments='dev', cond=APP_CHANGED) \
@@ -552,7 +543,7 @@ ms_dev = header('pipeline-ms-dev', """# ORQUESTADOR · backend-ms (Java | Node.j
     + api_publish_job('api-dev', 'dev', '[validation, deploy-dev]', f"http://{C('service-name')}.{E('inputs.namespace')}.svc.cluster.local:{E('inputs.service-port')}", E('needs.validation.outputs.tag'), 'AZURE_CLIENT_ID_DEV') \
     + regression_job('regression-dev', 'Regression dev', 'dev', '[validation, deploy-dev]', 'AZURE_CLIENT_ID_DEV') \
     + CHERRY_PICK_JOB
-open(f'{OUT}/pipeline-ms-dev.yml', 'w').write(ms_dev)
+open(f"{OUT}/{NAMES['aks']}-dev.yml", 'w').write(ms_dev)
 
 # ============================================================ MS RELEASE
 REL_EXTRA = (inp('k6-script', 'Script k6 en platform-testing-automation.')
@@ -562,13 +553,13 @@ REL_EXTRA = (inp('k6-script', 'Script k6 en platform-testing-automation.')
 ms_rel_in = MS_IN + REL_EXTRA + inp('qa-base-url', 'URL https del servicio en qa (DAST).') \
     + inp('chaos-probe-path', 'Endpoint de negocio a mantener durante el caos.', req=False, default='/actuator/health/readiness') \
     + inp('chaos-experiments', 'Lista JSON de plantillas Litmus.', req=False, default='["experiments/web-api/pod-delete.yaml","experiments/web-api/pod-cpu-hog.yaml","experiments/web-api/pod-network-latency.yaml"]')
-ms_rel = header('pipeline-ms-release', """# ORQUESTADOR · backend-ms · rama de estabilización -> QA (y prod en TBD).
+ms_rel = header(f"{NAMES['aks']}-release", """# ORQUESTADOR · backend-ms · rama de estabilización -> QA (y prod en TBD).
 #   TBD: release/X.Y.Z (promote-to-prod) · GitFlow: release/X.Y.Z | hotfix/X.Y.Z
 #   validation (ejecutor, vX.Y.Z-rc.N, environments qa/release) ─ build (runtime ─ IaC values-qa/prod ─ imagen + Trivy + SBOM + firma)
 #   ─ tag rc ─ deploy qa (+smoke) ─ APIM qa
 #     ─ regresión ─ k6 ─ chaos (Litmus) ─┐
-#     ─ DAST ────────────────────────────┴─ gates (Port) ─ [TBD] pipeline-ms-prod
-#   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks: en pipeline-<familia>-pr (los fixes llegan a release/* por PR).""", ms_rel_in) \
+#     ─ DAST ────────────────────────────┴─ gates (Port) ─ [TBD] workflow-backend-ms-aks-prod
+#   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks: en workflow-<familia>-pr (los fixes llegan a release/* por PR).""", ms_rel_in) \
     + validation_job('release', 'ms') \
     + ms_build_job(E('needs.validation.outputs.tag'), mode='package', environments='qa prod') \
     + tag_rc_job('[validation, build]') \
@@ -591,19 +582,19 @@ ms_rel = header('pipeline-ms-release', """# ORQUESTADOR · backend-ms · rama de
       target-namespace: {E('inputs.namespace')}
       aks-resource-group: {C('aks-resource-group-qa')}
       aks-cluster-name: {C('aks-cluster-name-qa')}
-      platform-app-id: {APP_ID}
+      platform-client-id: {CLIENT_ID}
       chaos-ref: {C('chaos-ref')}
 {secrets_block(AZ_NONPROD('AZURE_CLIENT_ID_QA') + PLAT)}""" \
     + dast_job('deploy-qa', E('inputs.qa-base-url')) \
     + gates_job('[validation, deploy-qa, regression-qa, performance-qa, chaos-qa, dast-qa]', ['regression-qa', 'performance-qa', 'chaos-qa', 'dast-qa']) \
-    + prod_nested_job('ms', f"""      stack: {E('inputs.stack')}
+    + prod_nested_job(NAMES['aks'], f"""      stack: {E('inputs.stack')}
       namespace: {E('inputs.namespace')}
       service-port: {E('inputs.service-port')}
       test-suite: {E('inputs.test-suite')}
       openapi-path: {E('inputs.openapi-path')}
       api-path: {E('inputs.api-path')}
 """)
-open(f'{OUT}/pipeline-ms-release.yml', 'w').write(ms_rel)
+open(f"{OUT}/{NAMES['aks']}-release.yml", 'w').write(ms_rel)
 
 # ============================================================ PROD helpers (ms / fn / mobile)
 PROD_COMMON_IN = (inp('rc-tag', 'rc a liberar (vX.Y.Z-rc.N). Vacío = el tag desde el que se ejecutó el workflow.', req=False, default='')
@@ -697,7 +688,7 @@ def backmerge_job(needs):
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: {APP_ID}
+          client-id: {CLIENT_ID}
           private-key: {E('secrets.PLATFORM_APP_PRIVATE_KEY')}
           owner: {E('github.repository_owner')}
           repositories: {E('github.event.repository.name')}
@@ -720,7 +711,7 @@ PROD_HEADER = """#   GitFlow : prod.yml manual (workflow_dispatch) desde el tag 
 ms_prod_in = inp('stack', 'java | nodejs | golang.') + PROD_COMMON_IN + inp('namespace', 'Namespace del servicio en AKS.') \
     + inp('service-port', 'Puerto del Service.', 'number', False, '8080') + inp('test-suite', 'Suite Karate (vacío = service-name).', req=False, default='') \
     + inp('openapi-path', 'Contrato OpenAPI (vacío = sin APIM).', req=False, default='') + inp('api-path', 'Sufijo público en APIM.', req=False, default='')
-ms_prod = header('pipeline-ms-prod', "# ORQUESTADOR · backend-ms · PRODUCCIÓN de un rc validado.\n" + PROD_HEADER
+ms_prod = header(f"{NAMES['aks']}-prod", "# ORQUESTADOR · backend-ms · PRODUCCIÓN de un rc validado.\n" + PROD_HEADER
                  + "\n#   validation (ejecutor del squad, readiness del rc) ─ sign-off release (MISMA imagen, mismo digest) ─ deploy prod (aprobación"
                  + "\n#   -> tag vX.Y.Z + Release pre-release -> canary + smoke) ─ APIM prod ─ publicar Release (Latest) + Port released ─ back-merge",
                  ms_prod_in) + prod_validation('ms') + release_final_job('image') \
@@ -728,14 +719,14 @@ ms_prod = header('pipeline-ms-prod', "# ORQUESTADOR · backend-ms · PRODUCCIÓN
     + api_publish_job('api-prod', 'prod', '[validation, deploy-prod]', f"http://{C('service-name')}.{E('inputs.namespace')}.svc.cluster.local:{E('inputs.service-port')}", E('needs.validation.outputs.final-tag'), None) \
     + publish_job('image', PUBLISH_NEEDS_BACKEND, PUBLISH_IF_BACKEND) \
     + backmerge_job('[validation, deploy-prod]')
-open(f'{OUT}/pipeline-ms-prod.yml', 'w').write(ms_prod)
+open(f"{OUT}/{NAMES['aks']}-prod.yml", 'w').write(ms_prod)
 
 # ============================================================ MS ROLLBACK
 ms_rb_in = (inp('environment', 'Ambiente a revertir (dev | qa | prod).') + inp('target-version', 'Tag destino (vacío = versión anterior menor desplegada).', req=False, default='')
             + inp('reason', 'Motivo del rollback (incidente / ticket).') + inp('service-name', 'Nombre del servicio (vacío = repositorio).', req=False, default='')
             + inp('namespace', 'Namespace en AKS.') + inp('service-port', 'Puerto del Service.', 'number', False, '8080')
             + inp('test-suite', 'Suite Karate (vacío = service-name).', req=False, default=''))
-ms_rb = header('pipeline-ms-rollback', """# ORQUESTADOR · backend-ms · ROLLBACK GitOps.
+ms_rb = header(f"{NAMES['aks']}-rollback", """# ORQUESTADOR · backend-ms · ROLLBACK GitOps.
 #   Solo a versiones ya desplegadas en el ambiente (historial de platform-charts); por defecto la anterior MENOR.
 #   Argo Rollouts aplica rollbackWindow (sin repetir canary). prod exige la aprobación del environment.""", ms_rb_in) + rollback_validation('ms') + f"""
   resolve:
@@ -753,7 +744,7 @@ ms_rb = header('pipeline-ms-rollback', """# ORQUESTADOR · backend-ms · ROLLBAC
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: {APP_ID}
+          client-id: {CLIENT_ID}
           private-key: {E('secrets.PLATFORM_APP_PRIVATE_KEY')}
           owner: {E('github.repository_owner')}
           repositories: platform-charts
@@ -782,7 +773,7 @@ ms_rb = header('pipeline-ms-rollback', """# ORQUESTADOR · backend-ms · ROLLBAC
     permissions:
       contents: read
       id-token: write
-    uses: {wf('platform-deploy')}
+    uses: {wf('backend-ms-aks-deploy')}
     with:
       environment: {E('inputs.environment')}
       change-type: rollback
@@ -794,7 +785,7 @@ ms_rb = header('pipeline-ms-rollback', """# ORQUESTADOR · backend-ms · ROLLBAC
       test-suite: {E('inputs.test-suite')}
       aks-resource-group: {C('aks-resource-group')}
       aks-cluster-name: {C('aks-cluster-name')}
-      platform-app-id: {APP_ID}
+      platform-client-id: {CLIENT_ID}
       testing-ref: {C('testing-ref')}
       port-enabled: {E("needs.validation.outputs.port-enabled == 'true'")}
     secrets:
@@ -806,7 +797,83 @@ ms_rb = header('pipeline-ms-rollback', """# ORQUESTADOR · backend-ms · ROLLBAC
       PORT_CLIENT_ID: {E('secrets.PORT_CLIENT_ID')}
       PORT_CLIENT_SECRET: {E('secrets.PORT_CLIENT_SECRET')}
 """
-open(f'{OUT}/pipeline-ms-rollback.yml', 'w').write(ms_rb)
+open(f"{OUT}/{NAMES['aks']}-rollback.yml", 'w').write(ms_rb)
+
+
+# ============================================================ MS · OpenShift (OCP) · ESQUELETO
+# Mismo build/imagen/seguridad que AKS; el despliegue (backend-ms-ocp-deploy) es un esqueleto que falla con un
+# mensaje claro hasta definir el mecanismo. Sin regresión/k6/chaos (port-forward y Litmus son de AKS) ni APIM.
+def ocp_deploy_job(jid, env, needs, tag_expr, change='deploy', release_tag=False, cond=None):
+    c = f'\n    if: {cond}' if cond else ''
+    rel = RELEASE_TAG_WITH if release_tag else ''
+    return f"""
+  {jid}:
+    name: {'Rollback' if change == 'rollback' else 'Deploy'} {env}
+    needs: {needs}{c}
+    permissions:
+      contents: read
+    uses: {wf('backend-ms-ocp-deploy')}
+    with:
+      environment: {env}
+      change-type: {change}
+      service-name: {C('service-name')}
+      namespace: {E('inputs.namespace')}
+      service-port: {E('inputs.service-port')}
+      image-tag: {tag_expr}
+      registry: {C('registry')}
+      test-suite: {E('inputs.test-suite')}{rel}
+    secrets:
+      OCP_TOKEN: {E('secrets.OCP_TOKEN')}
+"""
+
+
+OCP_NOTE = "\n#   ESQUELETO: el despliegue en OCP (backend-ms-ocp-deploy) falla a propósito hasta definir el mecanismo."
+OCP_IN = MS_IN.replace('Namespace del servicio en AKS.', 'Proyecto (namespace) del servicio en OCP.')
+ocp_dev = header(f"{NAMES['ocp']}-dev", """# ORQUESTADOR · backend-ms (Java | Node.js | Go en OpenShift) · integración + DESARROLLO.
+#   validation (ejecutor, vX.Y.Z-dev.N, environment dev) ─ build (runtime ─ IaC values-dev ─ imagen + Trivy + SBOM + firma) ─ deploy dev (OCP)
+#   TBD: cherry-pick en paralelo del fix fusionado (label cherry-pick*) a las ramas release/* (shared-cherry-pick)""" + OCP_NOTE, OCP_IN) \
+    + validation_job('dev', 'ms') \
+    + ms_build_job(E('needs.validation.outputs.tag'), mode='package', environments='dev', cond=APP_CHANGED, target='ocp') \
+    + ocp_deploy_job('deploy-dev', 'dev', '[validation, build]', E('needs.validation.outputs.tag')) \
+    + CHERRY_PICK_JOB
+open(f"{OUT}/{NAMES['ocp']}-dev.yml", 'w').write(ocp_dev)
+
+ocp_rel_in = OCP_IN + inp('promote-to-prod', 'TBD: liberar y desplegar a prod en este mismo run tras los gates (con aprobación).', 'boolean', False, 'false') \
+    + inp('qa-base-url', 'URL https del servicio en qa (DAST).')
+ocp_rel = header(f"{NAMES['ocp']}-release", """# ORQUESTADOR · backend-ms en OpenShift · rama de estabilización -> QA (y prod en TBD).
+#   validation (vX.Y.Z-rc.N) ─ build (imagen + SBOM + firma) ─ tag rc ─ deploy qa (OCP) ─ DAST ─ gates ─ [TBD] prod
+#   Pendiente en OCP: regresión, k6 y chaos (hoy dependen de AKS).""" + OCP_NOTE, ocp_rel_in) \
+    + validation_job('release', 'ms') \
+    + ms_build_job(E('needs.validation.outputs.tag'), mode='package', environments='qa prod', target='ocp') \
+    + tag_rc_job('[validation, build]') \
+    + ocp_deploy_job('deploy-qa', 'qa', '[validation, tag-rc]', E('needs.validation.outputs.tag')) \
+    + dast_job('deploy-qa', E('inputs.qa-base-url')) \
+    + gates_job('[validation, deploy-qa, dast-qa]', ['dast-qa']) \
+    + prod_nested_job(NAMES['ocp'], f"""      stack: {E('inputs.stack')}
+      namespace: {E('inputs.namespace')}
+      service-port: {E('inputs.service-port')}
+      test-suite: {E('inputs.test-suite')}
+""")
+open(f"{OUT}/{NAMES['ocp']}-release.yml", 'w').write(ocp_rel)
+
+ocp_prod_in = inp('stack', 'java | nodejs | golang.') + PROD_COMMON_IN + inp('namespace', 'Proyecto (namespace) del servicio en OCP.') \
+    + inp('service-port', 'Puerto del Service.', 'number', False, '8080') + inp('test-suite', 'Suite Karate (vacío = service-name).', req=False, default='')
+ocp_prod = header(f"{NAMES['ocp']}-prod", "# ORQUESTADOR · backend-ms en OpenShift · PRODUCCIÓN de un rc validado.\n" + PROD_HEADER
+                  + "\n#   validation (readiness del rc) ─ sign-off release (MISMA imagen) ─ deploy prod (OCP, aprobación) ─ publicar Release ─ back-merge"
+                  + OCP_NOTE, ocp_prod_in) + prod_validation('ms') + release_final_job('image') \
+    + ocp_deploy_job('deploy-prod', 'prod', '[validation, release]', E('needs.validation.outputs.final-tag'), release_tag=True) \
+    + publish_job('image', '[validation, deploy-prod]', "needs.deploy-prod.result == 'success'") \
+    + backmerge_job('[validation, deploy-prod]')
+open(f"{OUT}/{NAMES['ocp']}-prod.yml", 'w').write(ocp_prod)
+
+ocp_rb_in = (inp('environment', 'Ambiente a revertir (dev | qa | prod).') + inp('target-version', 'Tag destino ya desplegado antes (vX.Y.Z o rc/dev).')
+             + inp('reason', 'Motivo del rollback (incidente / ticket).') + inp('service-name', 'Nombre del servicio (vacío = repositorio).', req=False, default='')
+             + inp('namespace', 'Proyecto (namespace) en OCP.') + inp('service-port', 'Puerto del Service.', 'number', False, '8080')
+             + inp('test-suite', 'Suite Karate (vacío = service-name).', req=False, default=''))
+ocp_rb = header(f"{NAMES['ocp']}-rollback", """# ORQUESTADOR · backend-ms en OpenShift · ROLLBACK a un tag indicado. prod exige la aprobación del environment.""" + OCP_NOTE,
+                ocp_rb_in) + rollback_validation('ms') \
+    + ocp_deploy_job('rollback', E('inputs.environment'), 'validation', E('inputs.target-version'), change='rollback')
+open(f"{OUT}/{NAMES['ocp']}-rollback.yml", 'w').write(ocp_rb)
 
 
 # ============================================================ FN (Azure Functions · Python)
@@ -830,7 +897,7 @@ def fn_deploy_job(jid, env, needs, version_expr, source, client, change='deploy'
       change-type: {change}
       resource-group: {C('func-resource-group-' + env) if env != E('inputs.environment') else C('func-resource-group')}
       test-suite: {E('inputs.test-suite')}
-      platform-app-id: {APP_ID}
+      platform-client-id: {CLIENT_ID}
       testing-ref: {C('testing-ref')}{rel}
       port-enabled: {E("needs.validation.outputs.port-enabled == 'true'")}
 {secrets_block(sec)}"""
@@ -844,7 +911,7 @@ FN_IN = (inp('stack', 'Stack de la función (python).', req=False, default='pyth
 
 
 def fn_build_job(version_expr, cond=None):
-    """Solo paquete: pruebas, Sonar y pip-audit ya corrieron en pipeline-fn-pr."""
+    """Solo paquete: pruebas, Sonar y pip-audit ya corrieron en workflow-backend-fun-pr."""
     c = f'\n    if: {cond}' if cond else ''
     return f"""
   build:
@@ -863,24 +930,24 @@ def fn_build_job(version_expr, cond=None):
 """
 
 
-fn_dev = header('pipeline-fn-dev', """# ORQUESTADOR · backend-fun (Azure Functions · Python) · integración + DESARROLLO.
+fn_dev = header(f"{NAMES['fn']}-dev", """# ORQUESTADOR · backend-fun (Azure Functions · Python) · integración + DESARROLLO.
 #   validation (ejecutor, vX.Y.Z-dev.N, environment dev) ─ build (zip Run-From-Package) ─ deploy func-<servicio>-dev (+smoke) ─ APIM dev ─ regresión dev
 #   TBD: cherry-pick en paralelo del fix fusionado (label cherry-pick*) a las ramas release/* (shared-cherry-pick)
-#   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks: en pipeline-<familia>-pr (PR al día con la rama base + nocturno), no aquí.""", FN_IN) \
+#   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks: en workflow-<familia>-pr (PR al día con la rama base + nocturno), no aquí.""", FN_IN) \
     + validation_job('dev', 'fn') \
     + fn_build_job(E('needs.validation.outputs.tag'), cond=APP_CHANGED) \
     + fn_deploy_job('deploy-dev', 'dev', '[validation, build]', E('needs.validation.outputs.tag'), 'artifact', 'AZURE_CLIENT_ID_DEV') \
     + api_publish_job('api-dev', 'dev', '[validation, deploy-dev]', E('needs.deploy-dev.outputs.url'), E('needs.validation.outputs.tag'), 'AZURE_CLIENT_ID_DEV') \
     + regression_job('regression-dev', 'Regression dev', 'dev', '[validation, deploy-dev]', 'AZURE_CLIENT_ID_DEV', 'url', E('needs.deploy-dev.outputs.url'), function_app=True) \
     + CHERRY_PICK_JOB
-open(f'{OUT}/pipeline-fn-dev.yml', 'w').write(fn_dev)
+open(f"{OUT}/{NAMES['fn']}-dev.yml", 'w').write(fn_dev)
 
 fn_rel_in = FN_IN + REL_EXTRA
-fn_rel = header('pipeline-fn-release', """# ORQUESTADOR · backend-fun · rama de estabilización -> QA (y prod en TBD).
+fn_rel = header(f"{NAMES['fn']}-release", """# ORQUESTADOR · backend-fun · rama de estabilización -> QA (y prod en TBD).
 #   validation (ejecutor, vX.Y.Z-rc.N, environments qa/release) ─ build (zip) ─ tag rc (pre-release con el zip) ─ deploy qa (+smoke) ─ APIM qa
-#   ─ regresión ─ k6 (k6-operator en AKS qa contra la Function) ─ DAST ─ gates ─ [TBD] pipeline-fn-prod
+#   ─ regresión ─ k6 (k6-operator en AKS qa contra la Function) ─ DAST ─ gates ─ [TBD] workflow-backend-fun-prod
 #   (Chaos Litmus no aplica a PaaS; resiliencia de Functions: Azure Chaos Studio, fuera de este pipeline)
-#   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks: en pipeline-<familia>-pr (PR al día con la rama base + nocturno), no aquí.""", fn_rel_in) \
+#   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks: en workflow-<familia>-pr (PR al día con la rama base + nocturno), no aquí.""", fn_rel_in) \
     + validation_job('release', 'fn') \
     + fn_build_job(E('needs.validation.outputs.tag')) \
     + tag_rc_job('[validation, build]', 'function-package', 'assets') \
@@ -890,15 +957,15 @@ fn_rel = header('pipeline-fn-release', """# ORQUESTADOR · backend-fun · rama d
     + perf_job('[validation, deploy-qa, regression-qa]', E('needs.deploy-qa.outputs.url')) \
     + dast_job('deploy-qa', E('needs.deploy-qa.outputs.url')) \
     + gates_job('[validation, deploy-qa, regression-qa, performance-qa, dast-qa]', ['regression-qa', 'performance-qa', 'dast-qa']) \
-    + prod_nested_job('fn', f"""      test-suite: {E('inputs.test-suite')}
+    + prod_nested_job(NAMES['fn'], f"""      test-suite: {E('inputs.test-suite')}
       openapi-path: {E('inputs.openapi-path')}
       api-path: {E('inputs.api-path')}
 """)
-open(f'{OUT}/pipeline-fn-release.yml', 'w').write(fn_rel)
+open(f"{OUT}/{NAMES['fn']}-release.yml", 'w').write(fn_rel)
 
 fn_prod_in = PROD_COMMON_IN + inp('test-suite', 'Suite Karate (vacío = service-name).', req=False, default='') \
     + inp('openapi-path', 'Contrato OpenAPI (vacío = sin APIM).', req=False, default='') + inp('api-path', 'Sufijo público en APIM.', req=False, default='')
-fn_prod = header('pipeline-fn-prod', "# ORQUESTADOR · backend-fun · PRODUCCIÓN de un rc validado.\n" + PROD_HEADER
+fn_prod = header(f"{NAMES['fn']}-prod", "# ORQUESTADOR · backend-fun · PRODUCCIÓN de un rc validado.\n" + PROD_HEADER
                  + "\n#   validation (ejecutor del squad, readiness del rc) ─ sign-off release ─ deploy prod (aprobación -> tag vX.Y.Z + Release pre-release con el MISMO zip"
                  + "\n#   del rc, sha256 verificado -> slot staging + smoke -> swap) ─ APIM ─ publicar Release (Latest) + Port released ─ back-merge",
                  fn_prod_in) + prod_validation('fn', stack=False) + release_final_job('assets') \
@@ -906,12 +973,12 @@ fn_prod = header('pipeline-fn-prod', "# ORQUESTADOR · backend-fun · PRODUCCIÓ
     + api_publish_job('api-prod', 'prod', '[validation, deploy-prod]', E('needs.deploy-prod.outputs.url'), E('needs.validation.outputs.final-tag'), None) \
     + publish_job('assets', PUBLISH_NEEDS_BACKEND, PUBLISH_IF_BACKEND) \
     + backmerge_job('[validation, deploy-prod]')
-open(f'{OUT}/pipeline-fn-prod.yml', 'w').write(fn_prod)
+open(f"{OUT}/{NAMES['fn']}-prod.yml", 'w').write(fn_prod)
 
 fn_rb_in = (inp('environment', 'Ambiente a revertir (dev | qa | prod).') + inp('target-version', 'Tag liberado a redesplegar (vacío en prod = swap inmediato a la versión anterior).', req=False, default='')
             + inp('reason', 'Motivo del rollback (incidente / ticket).') + inp('service-name', 'Nombre del servicio (vacío = repositorio).', req=False, default='')
             + inp('test-suite', 'Suite Karate (vacío = service-name).', req=False, default=''))
-fn_rb = header('pipeline-fn-rollback', """# ORQUESTADOR · backend-fun · ROLLBACK.
+fn_rb = header(f"{NAMES['fn']}-rollback", """# ORQUESTADOR · backend-fun · ROLLBACK.
 #   prod sin versión -> swap inverso de slots (inmediato: la versión anterior quedó en staging).
 #   con versión      -> redeploy del zip del GitHub Release de ese tag (rc en dev/qa, final en prod).""", fn_rb_in) + rollback_validation('fn') + f"""
   resolve:
@@ -951,124 +1018,169 @@ fn_rb = header('pipeline-fn-rollback', """# ORQUESTADOR · backend-fun · ROLLBA
       AZURE_CLIENT_ID: {E("inputs.environment == 'qa' && secrets.AZURE_CLIENT_ID_QA || (inputs.environment == 'dev' && secrets.AZURE_CLIENT_ID_DEV || '')")}
       AZURE_SUBSCRIPTION_ID: {E("inputs.environment != 'prod' && secrets.AZURE_SUBSCRIPTION_ID_NONPROD || ''")}
       AZURE_TENANT_ID""")
-open(f'{OUT}/pipeline-fn-rollback.yml', 'w').write(fn_rb)
+open(f"{OUT}/{NAMES['fn']}-rollback.yml", 'w').write(fn_rb)
 
-# ============================================================ MOBILE
-MOB_IN = (inp('stack', 'Stack móvil (android | ios | react-native).') + COMMON_SVC_IN
-          + inp('android-package', 'applicationId Android (android | react-native).', req=False, default='')
-          + inp('ios-bundle-id', 'Bundle identifier iOS (ios | react-native).', req=False, default='')
-          + inp('apple-team-id', 'Apple Team ID (ios | react-native).', req=False, default='')
-          + inp('ios-scheme', 'Scheme de Xcode.', req=False, default='App')
-          + inp('firebase-app-id-android', 'Firebase App ID Android.', req=False, default='')
-          + inp('firebase-app-id-ios', 'Firebase App ID iOS.', req=False, default=''))
-HAS_ANDROID = "contains(fromJSON('[\"android\",\"react-native\"]'), inputs.stack)"
-HAS_IOS = "contains(fromJSON('[\"ios\",\"react-native\"]'), inputs.stack)"
-SIGN_SECRETS = ['ANDROID_KEYSTORE_BASE64', 'ANDROID_KEYSTORE_PASSWORD', 'ANDROID_KEY_ALIAS', 'ANDROID_KEY_PASSWORD',
-                'IOS_DIST_CERT_P12_BASE64', 'IOS_DIST_CERT_PASSWORD', 'IOS_APPSTORE_PROFILE_BASE64', 'IOS_ADHOC_PROFILE_BASE64']
-STORE_SECRETS = ['PLAY_SERVICE_ACCOUNT_JSON', 'APPSTORE_API_KEY_ID', 'APPSTORE_API_ISSUER_ID', 'APPSTORE_API_KEY_P8_BASE64']
+# ============================================================ MOBILE (un orquestador por plataforma)
+SIGN_SECRETS = {'android': ['ANDROID_KEYSTORE_BASE64', 'ANDROID_KEYSTORE_PASSWORD', 'ANDROID_KEY_ALIAS', 'ANDROID_KEY_PASSWORD'],
+                'ios': ['IOS_DIST_CERT_P12_BASE64', 'IOS_DIST_CERT_PASSWORD', 'IOS_APPSTORE_PROFILE_BASE64', 'IOS_ADHOC_PROFILE_BASE64']}
+STORE_SECRETS = {'android': ['PLAY_SERVICE_ACCOUNT_JSON'],
+                 'ios': ['APPSTORE_API_KEY_ID', 'APPSTORE_API_ISSUER_ID', 'APPSTORE_API_KEY_P8_BASE64']}
+MOBILE_PLATFORMS = {'android': ['android'], 'ios': ['ios'], 'react-native': ['android', 'ios']}
+BUNDLE = {'android': 'inputs.android-package', 'ios': 'inputs.ios-bundle-id'}
 
 
-def mobile_build_job(platform, extra_cond=None):
-    cond = HAS_ANDROID if platform == 'android' else HAS_IOS
-    if extra_cond:
-        cond = f'{extra_cond} && {cond}'
-    bid = E('inputs.android-package') if platform == 'android' else E('inputs.ios-bundle-id')
+def mob_in(plats):
+    s = COMMON_SVC_IN
+    if 'android' in plats:
+        s += inp('android-package', 'applicationId Android.', req=False, default='') \
+            + inp('firebase-app-id-android', 'Firebase App ID Android.', req=False, default='')
+    if 'ios' in plats:
+        s += inp('ios-bundle-id', 'Bundle identifier iOS.', req=False, default='') \
+            + inp('apple-team-id', 'Apple Team ID.', req=False, default='') \
+            + inp('ios-scheme', 'Scheme de Xcode.', req=False, default='App') \
+            + inp('firebase-app-id-ios', 'Firebase App ID iOS.', req=False, default='')
+    return s
+
+
+def mobile_build_job(platform, framework, cond=None):
+    c = f'\n    if: {cond}' if cond else ''
+    ios = f"\n      apple-team-id: {E('inputs.apple-team-id')}\n      ios-scheme: {E('inputs.ios-scheme')}\n      macos-runner: {C('macos-runner')}" if platform == 'ios' else ''
     return f"""
   build-{platform}:
     name: Build {platform}
-    needs: validation
-    if: {cond}
+    needs: validation{c}
     permissions:
       contents: read
-    uses: {wf('mobile-package')}
+    uses: {wf(f'mobile-{platform}-package')}
     with:
-      platform: {platform}
-      framework: {E("inputs.stack == 'react-native' && 'react-native' || 'native'")}
+      framework: {framework}
       version-name: {E('needs.validation.outputs.version')}
       build-number: {E('needs.validation.outputs.build-number')}
-      bundle-id: {bid}
-      apple-team-id: {E('inputs.apple-team-id')}
-      ios-scheme: {E('inputs.ios-scheme')}
-      macos-runner: {C('macos-runner')}
-{secrets_block([(s, s) for s in SIGN_SECRETS])}"""
+      bundle-id: {E(BUNDLE[platform])}{ios}
+{secrets_block([(s, s) for s in SIGN_SECRETS[platform]])}"""
 
 
-def mobile_distribute_job(platform, stage, needs, build_expr="needs.validation.outputs.build-number", version_expr='needs.validation.outputs.version', binaries=True, firebase=True, release_tag=False):
-    rel = f"\n      platform-app-id: {APP_ID}{RELEASE_TAG_WITH}" if release_tag else ''
-    cond = HAS_ANDROID if platform == 'android' else HAS_IOS
-    bid = E('inputs.android-package') if platform == 'android' else E('inputs.ios-bundle-id')
-    fb = E('inputs.firebase-app-id-android') if platform == 'android' else E('inputs.firebase-app-id-ios')
+def mobile_distribute_job(platform, stage, needs, build_expr="needs.validation.outputs.build-number", version_expr='needs.validation.outputs.version', binaries=True, firebase=True, release_tag=False, extra=''):
+    rel = f"\n      platform-client-id: {CLIENT_ID}{RELEASE_TAG_WITH}" if release_tag else ''
+    fb = E(f'inputs.firebase-app-id-{platform}')
     b = f"\n      binaries-artifact: mobile-{platform}" if binaries else ''
     fbl = f"\n      firebase-app-id: {fb}\n      gcp-wif-provider: {C('gcp-wif-provider')}\n      gcp-service-account: {C('gcp-service-account')}" if firebase else ''
     return f"""
   {stage}-{platform}:
     name: Distribute {stage} {platform}
     needs: {needs}
-    if: {cond}
     permissions:
       contents: read
       id-token: write
       actions: read
-    uses: {wf('mobile-distribute')}
+    uses: {wf(f'mobile-{platform}-distribute')}
     with:
       stage: {stage}
-      platform: {platform}
       service-name: {C('service-name')}
-      bundle-id: {bid}
+      bundle-id: {E(BUNDLE[platform])}
       version-name: {E(version_expr)}
-      build-number: {E(build_expr)}{b}{fbl}{rel}
+      build-number: {E(build_expr)}{b}{fbl}{rel}{extra}
       port-enabled: {E("needs.validation.outputs.port-enabled == 'true'")}
-{secrets_block([(s, s) for s in STORE_SECRETS] + (PLAT if release_tag else []) + PORT)}"""
-
-
-mob_dev = header('pipeline-mobile-dev', """# ORQUESTADOR · mobile (Android nativo | iOS nativo | React Native) · integración + DESARROLLO.
-#   validation (ejecutor, X.Y.Z + build number, environment dev) ─ build firmado por plataforma ─ Firebase App Distribution (dev-team)
-#   TBD: cherry-pick en paralelo del fix fusionado (label cherry-pick*) a las ramas release/* (shared-cherry-pick)
-#   Pruebas, cobertura, SonarQube, CodeQL/SCA, mobsfscan y gitleaks: en pipeline-<familia>-pr (PR al día con la rama base + nocturno), no aquí.""", MOB_IN) \
-    + validation_job('dev', 'mobile') \
-    + mobile_build_job('android', APP_CHANGED) + mobile_build_job('ios', APP_CHANGED) \
-    + mobile_distribute_job('android', 'dev', '[validation, build-android]') \
-    + mobile_distribute_job('ios', 'dev', '[validation, build-ios]') \
-    + CHERRY_PICK_JOB
-open(f'{OUT}/pipeline-mobile-dev.yml', 'w').write(mob_dev)
-
-mob_rel_in = MOB_IN + inp('kobiton-suite', 'Suite E2E en platform-testing-automation/mobile.') \
-    + inp('run-performance-on-hotfix', 'No aplica a móvil (compatibilidad de interfaz).', 'boolean', False, 'false') \
-    + inp('promote-to-prod', 'TBD: promover a stores en este mismo run tras los gates (con aprobación).', 'boolean', False, 'false') \
-    + inp('play-rollout', 'Fracción inicial del rollout en Google Play (0.01-1.0).', req=False, default='0.1')
+{secrets_block([(s, s) for s in STORE_SECRETS[platform]] + (PLAT if release_tag else []) + PORT)}"""
 
 
 def kobiton_job(platform):
-    cond = HAS_ANDROID if platform == 'android' else HAS_IOS
     return f"""
   e2e-{platform}:
     name: E2E {platform}
     needs: [validation, build-{platform}]
-    if: {cond}
     permissions:
       contents: read
       actions: read
-    uses: {wf('testing-mobile')}
+    uses: {wf(f'testing-mobile-{platform}')}
     with:
-      platform: {platform}
       binaries-artifact: mobile-{platform}
       suite: {E('inputs.kobiton-suite')}
-      platform-app-id: {APP_ID}
+      platform-client-id: {CLIENT_ID}
       testing-ref: {C('testing-ref')}
 {secrets_block([('KOBITON_USERNAME', 'KOBITON_USERNAME'), ('KOBITON_API_KEY', 'KOBITON_API_KEY')] + PLAT)}"""
 
 
-mob_gate_results = ['qa-android', 'qa-ios', 'e2e-android', 'e2e-ios']
-mob_rel = header('pipeline-mobile-release', """# ORQUESTADOR · mobile · rama de estabilización -> QA (y stores en TBD).
-#   validation (ejecutor, rc + build number, environments qa/release) ─ builds firmados (AAB/APK · IPA app-store/ad hoc) ─ tag rc (pre-release con binarios)
-#   ─ Play internal + TestFlight + Firebase qa-team ─ E2E Kobiton en dispositivos reales ─ gates ─ [TBD] pipeline-mobile-prod
-#   Pruebas, cobertura, SonarQube, CodeQL/SCA, mobsfscan y gitleaks: en pipeline-<familia>-pr (los fixes llegan a release/* por PR).""", mob_rel_in) \
-    + validation_job('release', 'mobile') \
-    + mobile_build_job('android') + mobile_build_job('ios') + f"""
+def halt_job(platform, multi):
+    """Rollback móvil: un job por plataforma (uses no puede ser dinámico); en react-native solo corre el de inputs.platform."""
+    cond = f"\n    if: inputs.platform == '{platform}'" if multi else ''
+    return f"""
+  halt-{platform}:
+    name: Halt rollout {platform}
+    needs: [validation, resolve]{cond}
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    uses: {wf(f'mobile-{platform}-distribute')}
+    with:
+      stage: halt
+      service-name: {C('service-name')}
+      bundle-id: {E(BUNDLE[platform])}
+      version-name: {E('inputs.version')}
+      build-number: {E('needs.resolve.outputs.build-number')}
+      port-enabled: {E("needs.validation.outputs.port-enabled == 'true'")}
+{secrets_block([(s, s) for s in STORE_SECRETS[platform]] + PORT)}"""
+
+
+def gen_mobile(stack):
+    N, plats = NAMES[stack], MOBILE_PLATFORMS[stack]
+    framework = 'react-native' if stack == 'react-native' else 'native'
+    label = {'android': 'Android nativo', 'ios': 'iOS nativo', 'react-native': 'React Native (Android + iOS)'}[stack]
+    has_android, has_ios = 'android' in plats, 'ios' in plats
+    IN = mob_in(plats)
+
+    # ---- PR
+    ios_test = f"\n      ios-scheme: {E('inputs.ios-scheme')}\n      macos-runner: {C('macos-runner')}" if stack == 'ios' else ''
+    sec_with = f"      ios-scheme: {E('inputs.ios-scheme')}\n      macos-runner: {C('macos-runner')}\n" if stack == 'ios' else ''
+    pr_in = PR_COMMON_IN + (inp('ios-scheme', 'Scheme de Xcode con pruebas.', req=False, default='App') if stack == 'ios' else '')
+    pr = header(f'{N}-pr', f"# ORQUESTADOR · Verificación de código de mobile · {label}.\n" + PR_HEAD
+                + "#   build .............. pruebas + cobertura + Sonar\n"
+                + f"#   security ........... CodeQL (compilando el proyecto nativo) + mobsfscan + SCA (security-mobile-{stack})\n" + PR_TAIL, pr_in) \
+        + validation_job('pr', 'mobile', stack=stack) + PR_LINT_JOB + f"""
+  build:
+    name: Build
+    needs: validation
+    if: {APP_CHANGED}
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: {wf(f'mobile-{stack}-test')}
+    with:{ios_test}
+      sonar-host-url: {C('sonar-host-url')}
+      sonar-project-key: {C('sonar-project-key')}
+{secrets_block(SONAR)}""" + security_job(f'security-mobile-{stack}', sec_with) \
+        + pr_gate_job(['validation', 'pr-lint', 'build', 'security'])
+    open(f'{OUT}/{N}-pr.yml', 'w').write(pr)
+
+    # ---- DEV
+    dev = header(f'{N}-dev', f"""# ORQUESTADOR · mobile · {label} · integración + DESARROLLO.
+#   validation (ejecutor, X.Y.Z + build number, environment dev) ─ build firmado ─ Firebase App Distribution (dev-team)
+#   TBD: cherry-pick en paralelo del fix fusionado (label cherry-pick*) a las ramas release/* (shared-cherry-pick)
+#   Pruebas, cobertura, SonarQube, CodeQL/SCA, mobsfscan y gitleaks: en {N}-pr, no aquí.""", IN) \
+        + validation_job('dev', 'mobile', stack=stack) \
+        + ''.join(mobile_build_job(p, framework, APP_CHANGED) for p in plats) \
+        + ''.join(mobile_distribute_job(p, 'dev', f'[validation, build-{p}]') for p in plats) \
+        + CHERRY_PICK_JOB
+    open(f'{OUT}/{N}-dev.yml', 'w').write(dev)
+
+    # ---- RELEASE
+    rel_in = IN + inp('kobiton-suite', 'Suite E2E en platform-testing-automation/mobile.') \
+        + inp('run-performance-on-hotfix', 'No aplica a móvil (compatibilidad de interfaz).', 'boolean', False, 'false') \
+        + inp('promote-to-prod', 'TBD: promover a stores en este mismo run tras los gates (con aprobación).', 'boolean', False, 'false') \
+        + (inp('play-rollout', 'Fracción inicial del rollout en Google Play (0.01-1.0).', req=False, default='0.1') if has_android else '')
+    builds = ', '.join(f'build-{p}' for p in plats)
+    gate_needs = ', '.join(['validation', 'tag-rc'] + [f'qa-{p}' for p in plats] + [f'e2e-{p}' for p in plats])
+    nested = (f"      android-package: {E('inputs.android-package')}\n      play-rollout: {E('inputs.play-rollout')}\n" if has_android else '') \
+        + (f"      ios-bundle-id: {E('inputs.ios-bundle-id')}\n" if has_ios else '')
+    rel = header(f'{N}-release', f"""# ORQUESTADOR · mobile · {label} · rama de estabilización -> QA (y stores en TBD).
+#   validation (rc + build number, environments qa/release) ─ build firmado ─ tag rc (pre-release con binarios)
+#   ─ {' + '.join(['Play internal' if p == 'android' else 'TestFlight' for p in plats])} + Firebase qa-team ─ E2E Kobiton ─ gates ─ [TBD] {N}-prod""", rel_in) \
+        + validation_job('release', 'mobile', stack=stack) \
+        + ''.join(mobile_build_job(p, framework) for p in plats) + f"""
   tag-rc:
     name: Tag RC
-    needs: [validation, build-android, build-ios]
-    if: always() && needs.validation.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    needs: [validation, {builds}]
     permissions:
       contents: write
       actions: read # binarios del run
@@ -1076,13 +1188,12 @@ mob_rel = header('pipeline-mobile-release', """# ORQUESTADOR · mobile · rama d
     with:
       tag: {E('needs.validation.outputs.tag')}
       assets-artifact: mobile-*
-""" + mobile_distribute_job('android', 'qa', '[validation, tag-rc]') \
-    + mobile_distribute_job('ios', 'qa', '[validation, tag-rc]') \
-    + kobiton_job('android') + kobiton_job('ios') + f"""
+""" + ''.join(mobile_distribute_job(p, 'qa', '[validation, tag-rc]') for p in plats) \
+        + ''.join(kobiton_job(p) for p in plats) + f"""
   gates:
     name: QA gates
     if: always() && needs.tag-rc.result == 'success'
-    needs: [validation, tag-rc, qa-android, qa-ios, e2e-android, e2e-ios]
+    needs: [{gate_needs}]
     runs-on: {C('runner')}
     timeout-minutes: 5
     permissions:
@@ -1090,7 +1201,6 @@ mob_rel = header('pipeline-mobile-release', """# ORQUESTADOR · mobile · rama d
     outputs:
       passed: {E('steps.eval.outputs.passed')}
     steps:
-      # skipped = plataforma que el stack no tiene
       - name: Evaluate gates
         id: eval
         env:
@@ -1098,36 +1208,25 @@ mob_rel = header('pipeline-mobile-release', """# ORQUESTADOR · mobile · rama d
         run: |
           set -euo pipefail
           echo "$NEEDS" | jq -r 'to_entries[] | "| \\(.key) | \\(.value.result) |"' >> "$GITHUB_STEP_SUMMARY"
-          if echo "$NEEDS" | jq -e '[.[].result] | all(. == "success" or . == "skipped")' >/dev/null; then P=true; else P=false; fi
+          if echo "$NEEDS" | jq -e '[.[].result] | all(. == "success")' >/dev/null; then P=true; else P=false; fi
           echo "passed=$P" >> "$GITHUB_OUTPUT"
           [[ "$P" == "true" ]] || {{ echo "::error::Gates de qa no aprobados"; exit 1; }}
-      # TEMPORAL: Port deshabilitado
-      # - name: Port · gates
-      #   if: always() && needs.validation.outputs.port-enabled == 'true'
-      #   uses: {act('platform-engineering/port-report')}
-      #   with:
-      #     client-id: {E('secrets.PORT_CLIENT_ID')}
-      #     client-secret: {E('secrets.PORT_CLIENT_SECRET')}
-      #     blueprint: release
-      #     identifier: {C('service-name')}-{E('needs.validation.outputs.tag')}
-      #     title: {C('service-name')} {E('needs.validation.outputs.tag')}
-      #     properties: >-
-      #       {{"regression": "{E("(needs.e2e-android.result == 'failure' || needs.e2e-ios.result == 'failure') && 'failure' || 'success'")}", "status": "built"}}
-      #     relations: '{{"service": "{C('service-name')}"}}'
-""" + prod_nested_job('mobile', f"""      stack: {E('inputs.stack')}
-      android-package: {E('inputs.android-package')}
-      ios-bundle-id: {E('inputs.ios-bundle-id')}
-      play-rollout: {E('inputs.play-rollout')}
-""")
-open(f'{OUT}/pipeline-mobile-release.yml', 'w').write(mob_rel)
+""" + prod_nested_job(N, nested)
+    open(f'{OUT}/{N}-release.yml', 'w').write(rel)
 
-mob_prod_in = inp('stack', 'android | ios | react-native.') + PROD_COMMON_IN \
-    + inp('android-package', 'applicationId Android.', req=False, default='') + inp('ios-bundle-id', 'Bundle identifier iOS.', req=False, default='') \
-    + inp('play-rollout', 'Fracción inicial del rollout en Google Play (0.01-1.0).', req=False, default='0.1')
-mob_prod = header('pipeline-mobile-prod', "# ORQUESTADOR · mobile · PRODUCCIÓN (stores) de un rc validado: se promueve el MISMO build, no se recompila.\n" + PROD_HEADER
-                  + "\n#   validation (ejecutor del squad, readiness del rc) ─ sign-off release ─ Play: internal -> production (rollout escalonado) · App Store: revisión + phased release"
-                  + "\n#   (cada uno, tras la aprobación de prod, crea el tag vX.Y.Z + Release pre-release con los assets del rc) ─ publicar Release (Latest) + Port released ─ back-merge",
-                  mob_prod_in) + prod_validation('mobile') + release_final_job('assets') + f"""
+    # ---- PROD
+    prod_in = PROD_COMMON_IN \
+        + (inp('android-package', 'applicationId Android.', req=False, default='')
+           + inp('play-rollout', 'Fracción inicial del rollout en Google Play (0.01-1.0).', req=False, default='0.1') if has_android else '') \
+        + (inp('ios-bundle-id', 'Bundle identifier iOS.', req=False, default='') if has_ios else '')
+    prod_jobs = ', '.join(f'prod-{p}' for p in plats)
+    publish_if = PUBLISH_IF_MOBILE if len(plats) > 1 else f"needs.prod-{plats[0]}.result == 'success'"
+    bi_out = ''.join(f"\n      {p}: {E(f'steps.bi.outputs.{p}')}" for p in plats)
+    prod = header(f'{N}-prod', f"# ORQUESTADOR · mobile · {label} · PRODUCCIÓN (stores) de un rc validado: se promueve el MISMO build.\n" + PROD_HEADER
+                  + "\n#   validation (readiness del rc) ─ sign-off release ─ "
+                  + ' · '.join(['Play: internal -> production (rollout escalonado)' if p == 'android' else 'App Store: revisión + phased release' for p in plats])
+                  + "\n#   (tras la aprobación de prod: tag vX.Y.Z + Release pre-release con los assets del rc) ─ publicar Release (Latest) ─ back-merge",
+                  prod_in) + prod_validation('mobile', stack=stack) + release_final_job('assets') + f"""
   build-info:
     name: Read RC builds
     needs: validation
@@ -1135,9 +1234,7 @@ mob_prod = header('pipeline-mobile-prod', "# ORQUESTADOR · mobile · PRODUCCIÓ
     timeout-minutes: 3
     permissions:
       contents: read
-    outputs:
-      android: {E('steps.bi.outputs.android')}
-      ios: {E('steps.bi.outputs.ios')}
+    outputs:{bi_out}
     steps:
       - name: Read RC build info
         id: bi
@@ -1148,23 +1245,30 @@ mob_prod = header('pipeline-mobile-prod', "# ORQUESTADOR · mobile · PRODUCCIÓ
         run: |
           set -euo pipefail
           gh release download "$RC" --repo "$REPO" --pattern 'build-info-*.json' --dir bi
-          for p in android ios; do
-            [[ -f "bi/build-info-$p.json" ]] && echo "$p=$(jq -r .buildNumber "bi/build-info-$p.json")" >> "$GITHUB_OUTPUT" || echo "$p=" >> "$GITHUB_OUTPUT"
+          for p in {' '.join(plats)}; do
+            [[ -f "bi/build-info-$p.json" ]] || {{ echo "::error::El rc $RC no tiene build-info-$p.json"; exit 1; }}
+            echo "$p=$(jq -r .buildNumber "bi/build-info-$p.json")" >> "$GITHUB_OUTPUT"
           done
-""" + mobile_distribute_job('android', 'prod', '[validation, release, build-info]', 'needs.build-info.outputs.android', 'needs.validation.outputs.version', False, False, release_tag=True).replace(
-    "      port-enabled", f"      play-rollout: {E('inputs.play-rollout')}\n      port-enabled") \
-    + mobile_distribute_job('ios', 'prod', '[validation, release, build-info]', 'needs.build-info.outputs.ios', 'needs.validation.outputs.version', False, False, release_tag=True) \
-    + publish_job('assets', '[validation, prod-android, prod-ios]', PUBLISH_IF_MOBILE) \
-    + backmerge_job('[validation, prod-android, prod-ios]').replace("    if: inputs.backmerge-to != ''", "    if: always() && inputs.backmerge-to != '' && !contains(needs.*.result, 'failure')")
-open(f'{OUT}/pipeline-mobile-prod.yml', 'w').write(mob_prod)
+""" + ''.join(mobile_distribute_job(p, 'prod', '[validation, release, build-info]', f'needs.build-info.outputs.{p}', 'needs.validation.outputs.version',
+                                    False, False, release_tag=True, extra=(f"\n      play-rollout: {E('inputs.play-rollout')}" if p == 'android' else ''))
+              for p in plats) \
+        + publish_job('assets', f'[validation, {prod_jobs}]', publish_if) \
+        + backmerge_job(f'[validation, {prod_jobs}]').replace("    if: inputs.backmerge-to != ''",
+                                                             "    if: always() && inputs.backmerge-to != '' && !contains(needs.*.result, 'failure')")
+    open(f'{OUT}/{N}-prod.yml', 'w').write(prod)
 
-mob_rb_in = (inp('platform', 'Plataforma (android | ios).') + inp('version', 'Versión en producción a detener (X.Y.Z).')
-             + inp('reason', 'Motivo (incidente / ticket).') + inp('service-name', 'Nombre de la app (vacío = repositorio).', req=False, default='')
-             + inp('android-package', 'applicationId Android.', req=False, default='') + inp('ios-bundle-id', 'Bundle identifier iOS.', req=False, default=''))
-mob_rb = header('pipeline-mobile-rollback', """# ORQUESTADOR · mobile · "ROLLBACK" en stores.
+    # ---- ROLLBACK (halt del rollout en la store)
+    multi = len(plats) > 1
+    plat_expr = E('inputs.platform') if multi else plats[0]
+    rb_in = (inp('platform', 'Plataforma (android | ios).') if multi else '') + inp('version', 'Versión en producción a detener (X.Y.Z).') \
+        + inp('reason', 'Motivo (incidente / ticket).') + inp('service-name', 'Nombre de la app (vacío = repositorio).', req=False, default='') \
+        + (inp('android-package', 'applicationId Android.', req=False, default='') if has_android else '') \
+        + (inp('ios-bundle-id', 'Bundle identifier iOS.', req=False, default='') if has_ios else '')
+    rb = header(f'{N}-rollback', f"""# ORQUESTADOR · mobile · {label} · "ROLLBACK" en stores.
 #   Las apps instaladas no se pueden revertir: se DETIENE la exposición de la versión defectuosa
 #   (Play: halt del rollout escalonado · App Store: pausa del phased release) y se corrige con un hotfix (nuevo build).
-#   Mitigación inmediata recomendada: feature flags / remote config para apagar la funcionalidad afectada.""", mob_rb_in) + rollback_validation('mobile', 'prod') + f"""
+#   Mitigación inmediata recomendada: feature flags / remote config para apagar la funcionalidad afectada.""", rb_in) \
+        + rollback_validation('mobile', 'prod') + f"""
   resolve:
     name: Resolve prod build
     needs: validation
@@ -1180,7 +1284,7 @@ mob_rb = header('pipeline-mobile-rollback', """# ORQUESTADOR · mobile · "ROLLB
         env:
           GH_TOKEN: {E('github.token')}
           VERSION: {E('inputs.version')}
-          PLATFORM: {E('inputs.platform')}
+          PLATFORM: {plat_expr}
           REPO: {E('github.repository')}
         run: |
           set -euo pipefail
@@ -1189,23 +1293,10 @@ mob_rb = header('pipeline-mobile-rollback', """# ORQUESTADOR · mobile · "ROLLB
           gh release download "v$VERSION" --repo "$REPO" --pattern "build-info-$PLATFORM.json" --dir bi
           echo "build=$(jq -r .buildNumber "bi/build-info-$PLATFORM.json")" >> "$GITHUB_OUTPUT"
           echo "### Halt $PLATFORM v$VERSION" >> "$GITHUB_STEP_SUMMARY"
+""" + ''.join(halt_job(p, multi) for p in plats)
+    open(f'{OUT}/{N}-rollback.yml', 'w').write(rb)
 
-  halt:
-    name: Halt rollout {E('inputs.platform')}
-    needs: [validation, resolve]
-    permissions:
-      contents: read
-      id-token: write
-      actions: read
-    uses: {wf('mobile-distribute')}
-    with:
-      stage: halt
-      platform: {E('inputs.platform')}
-      service-name: {C('service-name')}
-      bundle-id: {E("inputs.platform == 'android' && inputs.android-package || inputs.ios-bundle-id")}
-      version-name: {E('inputs.version')}
-      build-number: {E('needs.resolve.outputs.build-number')}
-      port-enabled: {E("needs.validation.outputs.port-enabled == 'true'")}
-{secrets_block([(s, s) for s in STORE_SECRETS] + PORT)}"""
-open(f'{OUT}/pipeline-mobile-rollback.yml', 'w').write(mob_rb)
+
+for _stack in MOBILE_PLATFORMS:
+    gen_mobile(_stack)
 print('ok')

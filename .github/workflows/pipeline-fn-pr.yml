@@ -1,5 +1,6 @@
 name: pipeline-fn-pr
 
+# LEGADO · ya no se genera ni se mantiene: usar workflow-backend-fun-pr.yml. Se conserva solo para callers aún no migrados.
 # ORQUESTADOR · Verificación de código de backend-fun (python).
 #   pull_request ....... sobre el PR · schedule: nocturno sobre la rama por defecto (baseline Sonar/CodeQL,
 #                        CVEs nuevos, historial completo de secretos) · workflow_dispatch: manual, cualquier rama

@@ -1,0 +1,122 @@
+name: workflow-mobile-ios-dev
+
+# ORQUESTADOR · mobile · iOS nativo · integración + DESARROLLO.
+#   validation (ejecutor, X.Y.Z + build number, environment dev) ─ build firmado ─ Firebase App Distribution (dev-team)
+#   TBD: cherry-pick en paralelo del fix fusionado (label cherry-pick*) a las ramas release/* (shared-cherry-pick)
+#   Pruebas, cobertura, SonarQube, CodeQL/SCA, mobsfscan y gitleaks: en workflow-mobile-ios-pr, no aquí.
+#
+# Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
+# configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
+# El servicio solo declara qué es.
+on:
+  workflow_call:
+    inputs:
+      branching-strategy:
+        description: "Estrategia de ramas del repositorio (tbd | gitflow)."
+        type: string
+        required: true
+      service-name:
+        description: "Nombre del servicio (vacío = nombre del repositorio)."
+        type: string
+        required: false
+        default: ""
+      ios-bundle-id:
+        description: "Bundle identifier iOS."
+        type: string
+        required: false
+        default: ""
+      apple-team-id:
+        description: "Apple Team ID."
+        type: string
+        required: false
+        default: ""
+      ios-scheme:
+        description: "Scheme de Xcode."
+        type: string
+        required: false
+        default: "App"
+      firebase-app-id-ios:
+        description: "Firebase App ID iOS."
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  validation:
+    name: Validate
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
+    with:
+      stage: dev
+      family: mobile
+      stack: ios
+      branching-strategy: ${{ inputs.branching-strategy }}
+      service-name: ${{ inputs.service-name }}
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
+
+  build-ios:
+    name: Build ios
+    needs: validation
+    if: needs.validation.outputs.app == 'true'
+    permissions:
+      contents: read
+    uses: cvch29/platform-workflows/.github/workflows/mobile-ios-package.yml@main
+    with:
+      framework: native
+      version-name: ${{ needs.validation.outputs.version }}
+      build-number: ${{ needs.validation.outputs.build-number }}
+      bundle-id: ${{ inputs.ios-bundle-id }}
+      apple-team-id: ${{ inputs.apple-team-id }}
+      ios-scheme: ${{ inputs.ios-scheme }}
+      macos-runner: ${{ needs.validation.outputs.macos-runner }}
+    secrets:
+      IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+      IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+      IOS_APPSTORE_PROFILE_BASE64: ${{ secrets.IOS_APPSTORE_PROFILE_BASE64 }}
+      IOS_ADHOC_PROFILE_BASE64: ${{ secrets.IOS_ADHOC_PROFILE_BASE64 }}
+
+  dev-ios:
+    name: Distribute dev ios
+    needs: [validation, build-ios]
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    uses: cvch29/platform-workflows/.github/workflows/mobile-ios-distribute.yml@main
+    with:
+      stage: dev
+      service-name: ${{ needs.validation.outputs.service-name }}
+      bundle-id: ${{ inputs.ios-bundle-id }}
+      version-name: ${{ needs.validation.outputs.version }}
+      build-number: ${{ needs.validation.outputs.build-number }}
+      binaries-artifact: mobile-ios
+      firebase-app-id: ${{ inputs.firebase-app-id-ios }}
+      gcp-wif-provider: ${{ needs.validation.outputs.gcp-wif-provider }}
+      gcp-service-account: ${{ needs.validation.outputs.gcp-service-account }}
+      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
+    secrets:
+      APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
+      APPSTORE_API_ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+      APPSTORE_API_KEY_P8_BASE64: ${{ secrets.APPSTORE_API_KEY_P8_BASE64 }}
+      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
+      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
+
+  cherry-pick:
+    name: Cherry-pick
+    needs: validation
+    if: github.event_name == 'push' && inputs.branching-strategy == 'tbd'
+    permissions:
+      contents: read
+    uses: cvch29/platform-workflows/.github/workflows/shared-cherry-pick.yml@main
+    with:
+      commit-sha: ${{ github.sha }}
+      only-labeled: true
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id || vars.PLATFORM_APP_CLIENT_ID || vars.PLATFORM_APP_ID }}
+    secrets:
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}

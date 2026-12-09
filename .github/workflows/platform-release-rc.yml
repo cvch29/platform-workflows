@@ -1,6 +1,6 @@
 name: platform-release-rc
 
-# [platform-engineering] Tag de release candidate creado SOLO por el pipeline (orquestadores pipeline-*-release).
+# [platform-engineering] Tag de release candidate creado SOLO por el pipeline (orquestadores workflow-*-release).
 #   Crea vX.Y.Z-rc.N sobre el commit construido y, con assets (zip de Function, AAB/IPA, build-info), el pre-release.
 #   Un solo job (antes: platform-release mode=rc, que dibujaba los 4 jobs de modo en el grafo).
 on:

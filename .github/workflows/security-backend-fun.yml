@@ -1,0 +1,60 @@
+name: security-backend-fun
+
+# [security] Seguridad del código de backend-fun (Azure Functions · python):
+#   SAST CodeQL python · SCA (Dependency Review + Trivy fs).
+on:
+  workflow_call:
+    inputs:
+      severity:
+        description: "Severidades bloqueantes de SCA (CRITICAL | CRITICAL,HIGH | CRITICAL,HIGH,MEDIUM)."
+        type: string
+        required: false
+        default: "CRITICAL,HIGH"
+
+permissions:
+  contents: read
+
+jobs:
+  sast:
+    name: SAST · python
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: CodeQL
+        uses: cvch29/platform-actions/security/codeql-stack@main
+        with:
+          stack: python
+          queries: security-extended
+
+  sca:
+    name: SCA
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Dependency review
+        if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          deny-licenses: AGPL-1.0, AGPL-3.0, GPL-2.0, GPL-3.0, SSPL-1.0
+          comment-summary-in-pr: on-failure
+      - name: Trivy
+        uses: cvch29/platform-actions/security/sca-scan@main
+        with:
+          severity: ${{ inputs.severity }}

@@ -1,5 +1,6 @@
 name: pipeline-fn-rollback
 
+# LEGADO · ya no se genera ni se mantiene: usar workflow-backend-fun-rollback.yml. Se conserva solo para callers aún no migrados.
 # ORQUESTADOR · backend-fun · ROLLBACK.
 #   prod sin versión -> swap inverso de slots (inmediato: la versión anterior quedó en staging).
 #   con versión      -> redeploy del zip del GitHub Release de ese tag (rc en dev/qa, final en prod).

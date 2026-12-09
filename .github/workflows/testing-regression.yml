@@ -57,10 +57,16 @@ on:
         type: string
         required: false
         default: ""
-      platform-app-id:
-        description: "App ID de la GitHub App de plataforma."
+      platform-client-id:
+        description: "Client ID de la GitHub App de plataforma (variable PLATFORM_APP_CLIENT_ID)."
         type: string
-        required: true
+        required: false
+        default: ""
+      platform-app-id:
+        description: "Obsoleto: App ID numérico (callers legado). Usar platform-client-id."
+        type: string
+        required: false
+        default: ""
       testing-ref:
         description: "Tag inmutable de platform-testing-automation."
         type: string
@@ -100,7 +106,7 @@ jobs:
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: ${{ inputs.platform-app-id }}
+          client-id: ${{ inputs.platform-client-id || inputs.platform-app-id }}
           private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: platform-testing-automation

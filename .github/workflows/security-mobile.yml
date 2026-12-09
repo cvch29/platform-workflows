@@ -1,6 +1,7 @@
 name: security-mobile
 
-# [security] SAST móvil OWASP MASVS (mobsfscan) para android | ios | react-native. Solo lo llama pipeline-mobile-pr.
+# LEGADO · solo lo usan los pipeline-* legado: usar security-mobile-{android|ios|react-native}.
+# [security] SAST móvil OWASP MASVS (mobsfscan) para android | ios | react-native. Lo llamaban los pipeline-mobile-pr (legado); los workflow-mobile-* usan security-mobile-<plataforma>.
 on:
   workflow_call:
 

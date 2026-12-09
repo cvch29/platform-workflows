@@ -1,5 +1,6 @@
 name: pipeline-mobile-release
 
+# LEGADO · ya no se genera ni se mantiene: usar workflow-mobile-{android|ios|react-native}-release.yml. Se conserva solo para callers aún no migrados.
 # ORQUESTADOR · mobile · rama de estabilización -> QA (y stores en TBD).
 #   validation (ejecutor, rc + build number, environments qa/release) ─ builds firmados (AAB/APK · IPA app-store/ad hoc) ─ tag rc (pre-release con binarios)
 #   ─ Play internal + TestFlight + Firebase qa-team ─ E2E Kobiton en dispositivos reales ─ gates ─ [TBD] pipeline-mobile-prod

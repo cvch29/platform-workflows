@@ -1,5 +1,6 @@
 name: pipeline-mobile-prod
 
+# LEGADO · ya no se genera ni se mantiene: usar workflow-mobile-{android|ios|react-native}-prod.yml. Se conserva solo para callers aún no migrados.
 # ORQUESTADOR · mobile · PRODUCCIÓN (stores) de un rc validado: se promueve el MISMO build, no se recompila.
 #   GitFlow : prod.yml manual (workflow_dispatch) desde el tag del rc o indicando rc-tag; exige rc integrado
 #             en main (PR release/* -> main completado) y release.yml en verde para ese commit.

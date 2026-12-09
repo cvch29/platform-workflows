@@ -1,5 +1,6 @@
 name: pipeline-fn-prod
 
+# LEGADO · ya no se genera ni se mantiene: usar workflow-backend-fun-prod.yml. Se conserva solo para callers aún no migrados.
 # ORQUESTADOR · backend-fun · PRODUCCIÓN de un rc validado.
 #   GitFlow : prod.yml manual (workflow_dispatch) desde el tag del rc o indicando rc-tag; exige rc integrado
 #             en main (PR release/* -> main completado) y release.yml en verde para ese commit.

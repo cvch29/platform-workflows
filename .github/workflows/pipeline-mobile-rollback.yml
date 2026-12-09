@@ -1,5 +1,6 @@
 name: pipeline-mobile-rollback
 
+# LEGADO · ya no se genera ni se mantiene: usar workflow-mobile-{android|ios|react-native}-rollback.yml. Se conserva solo para callers aún no migrados.
 # ORQUESTADOR · mobile · "ROLLBACK" en stores.
 #   Las apps instaladas no se pueden revertir: se DETIENE la exposición de la versión defectuosa
 #   (Play: halt del rollout escalonado · App Store: pausa del phased release) y se corrige con un hotfix (nuevo build).

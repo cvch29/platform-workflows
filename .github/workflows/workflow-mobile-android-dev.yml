@@ -1,0 +1,107 @@
+name: workflow-mobile-android-dev
+
+# ORQUESTADOR · mobile · Android nativo · integración + DESARROLLO.
+#   validation (ejecutor, X.Y.Z + build number, environment dev) ─ build firmado ─ Firebase App Distribution (dev-team)
+#   TBD: cherry-pick en paralelo del fix fusionado (label cherry-pick*) a las ramas release/* (shared-cherry-pick)
+#   Pruebas, cobertura, SonarQube, CodeQL/SCA, mobsfscan y gitleaks: en workflow-mobile-android-pr, no aquí.
+#
+# Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
+# configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
+# El servicio solo declara qué es.
+on:
+  workflow_call:
+    inputs:
+      branching-strategy:
+        description: "Estrategia de ramas del repositorio (tbd | gitflow)."
+        type: string
+        required: true
+      service-name:
+        description: "Nombre del servicio (vacío = nombre del repositorio)."
+        type: string
+        required: false
+        default: ""
+      android-package:
+        description: "applicationId Android."
+        type: string
+        required: false
+        default: ""
+      firebase-app-id-android:
+        description: "Firebase App ID Android."
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  validation:
+    name: Validate
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
+    with:
+      stage: dev
+      family: mobile
+      stack: android
+      branching-strategy: ${{ inputs.branching-strategy }}
+      service-name: ${{ inputs.service-name }}
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
+
+  build-android:
+    name: Build android
+    needs: validation
+    if: needs.validation.outputs.app == 'true'
+    permissions:
+      contents: read
+    uses: cvch29/platform-workflows/.github/workflows/mobile-android-package.yml@main
+    with:
+      framework: native
+      version-name: ${{ needs.validation.outputs.version }}
+      build-number: ${{ needs.validation.outputs.build-number }}
+      bundle-id: ${{ inputs.android-package }}
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+  dev-android:
+    name: Distribute dev android
+    needs: [validation, build-android]
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    uses: cvch29/platform-workflows/.github/workflows/mobile-android-distribute.yml@main
+    with:
+      stage: dev
+      service-name: ${{ needs.validation.outputs.service-name }}
+      bundle-id: ${{ inputs.android-package }}
+      version-name: ${{ needs.validation.outputs.version }}
+      build-number: ${{ needs.validation.outputs.build-number }}
+      binaries-artifact: mobile-android
+      firebase-app-id: ${{ inputs.firebase-app-id-android }}
+      gcp-wif-provider: ${{ needs.validation.outputs.gcp-wif-provider }}
+      gcp-service-account: ${{ needs.validation.outputs.gcp-service-account }}
+      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
+    secrets:
+      PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
+      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
+
+  cherry-pick:
+    name: Cherry-pick
+    needs: validation
+    if: github.event_name == 'push' && inputs.branching-strategy == 'tbd'
+    permissions:
+      contents: read
+    uses: cvch29/platform-workflows/.github/workflows/shared-cherry-pick.yml@main
+    with:
+      commit-sha: ${{ github.sha }}
+      only-labeled: true
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id || vars.PLATFORM_APP_CLIENT_ID || vars.PLATFORM_APP_ID }}
+    secrets:
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}

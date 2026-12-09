@@ -1,0 +1,115 @@
+name: mobile-android-package
+
+# [mobile · android] AAB (stores) + APK (Firebase / Kobiton) firmados con el upload keystore, nativo o React Native.
+# Publica build-info-android.json (versionName / versionCode) para promover el MISMO build a producción.
+on:
+  workflow_call:
+    inputs:
+      framework:
+        description: "native | react-native (react-native: expo prebuild y proyecto nativo en android/ o ios/)."
+        type: string
+        required: false
+        default: "native"
+      version-name:
+        description: "Versión visible (X.Y.Z)."
+        type: string
+        required: true
+      build-number:
+        description: "versionCode."
+        type: string
+        required: true
+      bundle-id:
+        description: "applicationId."
+        type: string
+        required: true
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        description: "Upload keystore."
+        required: true
+      ANDROID_KEYSTORE_PASSWORD:
+        description: "Password del keystore."
+        required: true
+      ANDROID_KEY_ALIAS:
+        description: "Alias de la llave."
+        required: true
+      ANDROID_KEY_PASSWORD:
+        description: "Password de la llave."
+        required: true
+    outputs:
+      artifact:
+        description: "Artifact con AAB, APK y build-info-android.json."
+        value: ${{ jobs.package.outputs.artifact }}
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Signed build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      WORKDIR: ${{ inputs.framework == 'react-native' && 'android' || '.' }}
+    outputs:
+      artifact: mobile-android
+    steps:
+      - name: Validate inputs
+        env:
+          FRAMEWORK: ${{ inputs.framework }}
+          VN: ${{ inputs.version-name }}
+          BN: ${{ inputs.build-number }}
+        run: |
+          set -euo pipefail
+          [[ "$FRAMEWORK" =~ ^(native|react-native)$ ]] || { echo "::error::framework inválido"; exit 1; }
+          [[ "$VN" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version-name debe ser X.Y.Z"; exit 1; }
+          [[ "$BN" =~ ^[0-9]+$ ]] || { echo "::error::build-number debe ser entero"; exit 1; }
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: RN prebuild
+        if: inputs.framework == 'react-native'
+        uses: cvch29/platform-actions/domains/mobile/react-native/setup@main
+        with:
+          prebuild-platform: android
+      - name: Setup Android
+        id: android
+        uses: cvch29/platform-actions/domains/mobile/android/setup@main
+        with:
+          working-directory: ${{ env.WORKDIR }}
+      - name: Build AAB and APK
+        id: aab
+        uses: cvch29/platform-actions/domains/mobile/android/build-release@main
+        with:
+          gradle: ${{ steps.android.outputs.gradle }}
+          working-directory: ${{ env.WORKDIR }}
+          version-name: ${{ inputs.version-name }}
+          version-code: ${{ inputs.build-number }}
+          keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          keystore-password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          key-alias: ${{ secrets.ANDROID_KEY_ALIAS }}
+          key-password: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          artifact-name: android-binaries
+      - name: Package binaries
+        env:
+          VN: ${{ inputs.version-name }}
+          BN: ${{ inputs.build-number }}
+          BID: ${{ inputs.bundle-id }}
+          AAB: ${{ steps.aab.outputs.aab-path }}
+          APK: ${{ steps.aab.outputs.apk-path }}
+        run: |
+          set -euo pipefail
+          mkdir -p .mobile-dist
+          cp "$AAB" .mobile-dist/app-release.aab; cp "$APK" .mobile-dist/app-release.apk
+          jq -n --arg v "$VN" --arg b "$BN" --arg id "$BID" --arg sha "$GITHUB_SHA" \
+            '{platform:"android", versionName:$v, buildNumber:$b, bundleId:$id, commit:$sha}' > .mobile-dist/build-info-android.json
+          (cd .mobile-dist && shasum -a 256 -- * > SHA256SUMS-android)
+      - name: Upload binaries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mobile-android
+          path: .mobile-dist/
+          retention-days: 30
+          if-no-files-found: error
