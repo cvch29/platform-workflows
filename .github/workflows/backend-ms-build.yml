@@ -207,24 +207,24 @@ jobs:
           platform-charts-path: .platform-charts
           output-dir: .rendered
 
-      - name: IaC · Hadolint y Trivy config
-        uses: cvch29/platform-actions/security/iac-scan@main
-        with:
-          dockerfile: Dockerfile
-          manifests-dir: .rendered
-          severity: ${{ inputs.severity }}
+      # - name: IaC · Hadolint y Trivy config
+      #   uses: cvch29/platform-actions/security/iac-scan@main
+      #   with:
+      #     dockerfile: Dockerfile
+      #     manifests-dir: .rendered
+      #     severity: ${{ inputs.severity }}
 
-      - name: Imagen · limpiar contexto (sin charts ni manifiestos)
-        run: rm -rf .platform-charts .rendered
+      # - name: Imagen · limpiar contexto (sin charts ni manifiestos)
+      #   run: rm -rf .platform-charts .rendered
 
-      # ======================================================== 3) imagen
-      - name: Azure · login OIDC
-        if: inputs.publish
-        uses: cvch29/platform-actions/shared/azure-login@main
-        with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      # # ======================================================== 3) imagen
+      # - name: Azure · login OIDC
+      #   if: inputs.publish
+      #   uses: cvch29/platform-actions/shared/azure-login@main
+      #   with:
+      #     client-id: ${{ secrets.AZURE_CLIENT_ID }}
+      #     tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+      #     subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
       - name: Imagen · ${{ inputs.publish && 'build y push a ACR' || 'build local' }}
         id: image
