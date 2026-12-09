@@ -490,7 +490,7 @@ jobs:
             if OUT=$(gh api "repos/$REPO/environments/$e" 2>&1); then
               echo "Environment $e: OK"
             elif grep -q 'Not Found' <<<"$OUT"; then
-              echo "::error::El repo no tiene el GitHub Environment '$e' (crear dev, qa, release y prod con platform-selfservice o en Settings → Environments)"; exit 1
+              echo "::error::El repo no tiene el GitHub Environment '$e' (créalos con platform-selfservice → Actions → github-repo-environments, repository: ${REPO#*/}; o en Settings → Environments)"; exit 1
             else
               echo "::warning::No se pudo verificar el environment '$e' (permisos del token)"
             fi
