@@ -36,7 +36,8 @@ jobs:
         uses: cvch29/platform-actions/security/codeql-stack@main
         with:
           stack: ${{ inputs.stack == 'maven' && 'java' || (inputs.stack == 'npm' && 'nodejs' || inputs.stack) }}
-          queries: security-extended
+          domain: library
+          tech: ${{ inputs.stack }}
 
   sca:
     name: SCA

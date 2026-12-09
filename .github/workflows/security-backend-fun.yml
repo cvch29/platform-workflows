@@ -32,7 +32,7 @@ jobs:
         uses: cvch29/platform-actions/security/codeql-stack@main
         with:
           stack: python
-          queries: security-extended
+          domain: backend-fun
 
   sca:
     name: SCA

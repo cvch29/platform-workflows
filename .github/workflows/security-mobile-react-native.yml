@@ -48,7 +48,7 @@ jobs:
         uses: cvch29/platform-actions/security/codeql-stack@main
         with:
           stack: react-native
-          queries: security-extended
+          domain: mobile
 
   sast-android:
     name: SAST · android nativo
@@ -86,7 +86,7 @@ jobs:
           language: java-kotlin
           build-mode: manual
           build-command: cd android && ${{ steps.android.outputs.gradle }} --no-daemon ${{ inputs.gradle-task }}
-          queries: security-extended
+          config: mobile/react-native
 
   mobile-sast:
     name: Mobile SAST

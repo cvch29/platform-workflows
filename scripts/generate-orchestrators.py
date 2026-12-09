@@ -127,16 +127,18 @@ def security_code_job(needs='[validation]'):
 """
 
 
-def security_job(wfname, with_lines=''):
-    """PR: SAST CodeQL + SCA (+ mobsfscan en mobile) con el reusable de la plataforma (security-<plataforma>)."""
+def security_job(wfname, with_lines='', contents='read'):
+    """PR: SAST CodeQL + SCA (+ mobsfscan en mobile) con el reusable de la plataforma (security-<plataforma>).
+    contents='write' cuando el reusable envía el árbol de dependencias al Dependency Graph (Gradle / Android)."""
     w = f"    with:\n{with_lines}" if with_lines else ''
+    c = 'write # dependency-submission (árbol de dependencias de Gradle)' if contents == 'write' else 'read'
     return f"""
   security:
     name: Security
     needs: validation
     if: {APP_CHANGED}
     permissions:
-      contents: read
+      contents: {c}
       security-events: write
       actions: read
       pull-requests: write
@@ -1175,7 +1177,7 @@ def gen_mobile(stack):
     with:{ios_test}
       sonar-host-url: {C('sonar-host-url')}
       sonar-project-key: {C('sonar-project-key')}
-{secrets_block(SONAR)}""" + security_job(f'security-mobile-{stack}', sec_with) \
+{secrets_block(SONAR)}""" + security_job(f'security-mobile-{stack}', sec_with, 'write' if stack == 'android' else 'read') \
         + pr_gate_job(['validation', 'pr-lint', 'quality', 'security'])
     open(f'{OUT}/{N}-pr.yml', 'w').write(pr)
 

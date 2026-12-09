@@ -2,7 +2,8 @@ name: security-mobile-android
 
 # [security] Seguridad del código de una app Android nativa:
 #   SAST CodeQL java-kotlin COMPILANDO el proyecto (JDK + Android SDK + Gradle gradle-task) · mobsfscan (OWASP MASVS)
-#   · SCA (Dependency Review + Trivy fs).
+#   · SCA: árbol de dependencias de Gradle enviado al Dependency Graph (gradle/actions/dependency-submission: GitHub no
+#   lee build.gradle) → Dependency Review en el PR (compara con el snapshot de la rama base, que envía el nocturno) + Trivy fs.
 on:
   workflow_call:
     inputs:
@@ -57,7 +58,7 @@ jobs:
           language: java-kotlin
           build-mode: manual
           build-command: cd . && ${{ steps.android.outputs.gradle }} --no-daemon ${{ inputs.gradle-task }}
-          queries: security-extended
+          config: mobile/android
 
   mobile-sast:
     name: Mobile SAST
@@ -77,9 +78,9 @@ jobs:
   sca:
     name: SCA
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
-      contents: read
+      contents: write # dependency-submission: POST del snapshot al Dependency Graph
       security-events: write
       pull-requests: write
     steps:
@@ -87,10 +88,27 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Setup Android
+        id: android
+        uses: cvch29/platform-actions/domains/mobile/android/setup@main
+        with:
+          java-version: ${{ inputs.java-version }}
+          working-directory: .
+      # Árbol de dependencias resuelto con gradlew (todas las configuraciones de todos los módulos, incluido AGP) y
+      # enviado como snapshot del commit. En PR lo usa Dependency Review; en el nocturno queda como baseline de main.
+      - name: Dependency graph (Gradle)
+        uses: gradle/actions/dependency-submission@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          build-root-directory: .
+          dependency-graph: generate-and-submit
+          dependency-graph-continue-on-failure: false
       - name: Dependency review
         if: github.event_name == 'pull_request'
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
+          # Espera a que el snapshot de Gradle de este commit esté procesado antes de comparar
+          retry-on-snapshot-warnings: true
+          retry-on-snapshot-warnings-timeout: 180
           fail-on-severity: high
           deny-licenses: AGPL-1.0, AGPL-3.0, GPL-2.0, GPL-3.0, SSPL-1.0
           comment-summary-in-pr: on-failure

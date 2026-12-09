@@ -95,7 +95,7 @@ jobs:
     needs: validation
     if: needs.validation.outputs.app == 'true'
     permissions:
-      contents: read
+      contents: write # dependency-submission (árbol de dependencias de Gradle)
       security-events: write
       actions: read
       pull-requests: write

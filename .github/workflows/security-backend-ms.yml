@@ -36,7 +36,8 @@ jobs:
         uses: cvch29/platform-actions/security/codeql-stack@main
         with:
           stack: ${{ inputs.stack }}
-          queries: security-extended
+          # Archivo de análisis de plataforma: codeql-config/backend-ms/<stack>/pr.yml (PR) | analysis.yml (nocturno)
+          domain: backend-ms
 
   sca:
     name: SCA

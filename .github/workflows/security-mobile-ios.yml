@@ -43,7 +43,7 @@ jobs:
         with:
           stack: ios
           ios-scheme: ${{ inputs.ios-scheme }}
-          queries: security-extended
+          domain: mobile
 
   mobile-sast:
     name: Mobile SAST
