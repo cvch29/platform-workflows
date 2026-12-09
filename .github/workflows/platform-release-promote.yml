@@ -71,30 +71,30 @@ jobs:
           [[ "$KIND" != "image" || -n "$REGISTRY" ]] || { echo "::error::registry requerido para artifact-kind image"; exit 1; }
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$RC" == "$TAG"-rc.* ]] || { echo "::error::tag final o source-rc-tag inválido"; exit 1; }
 
-      - name: Azure login
-        if: inputs.artifact-kind == 'image'
-        uses: cvch29/platform-actions/shared/azure-login@main
-        with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      # - name: Azure login
+      #   if: inputs.artifact-kind == 'image'
+      #   uses: cvch29/platform-actions/shared/azure-login@main
+      #   with:
+      #     client-id: ${{ secrets.AZURE_CLIENT_ID }}
+      #     tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+      #     subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Promote image
-        id: promote
-        if: inputs.artifact-kind == 'image'
-        uses: cvch29/platform-actions/platform-engineering/image-promote@main
-        with:
-          registry: ${{ inputs.registry }}
-          image-name: ${{ inputs.service-name }}
-          source-tag: ${{ inputs.source-rc-tag }}
-          target-tag: ${{ inputs.tag }}
+      # - name: Promote image
+      #   id: promote
+      #   if: inputs.artifact-kind == 'image'
+      #   uses: cvch29/platform-actions/platform-engineering/image-promote@main
+      #   with:
+      #     registry: ${{ inputs.registry }}
+      #     image-name: ${{ inputs.service-name }}
+      #     source-tag: ${{ inputs.source-rc-tag }}
+      #     target-tag: ${{ inputs.tag }}
 
-      - name: Summary
-        env:
-          TAG: ${{ inputs.tag }}
-          RC: ${{ inputs.source-rc-tag }}
-        run: |
-          {
-            echo "### Sign-off de \`$RC\` ✔"
-            echo "El tag \`$TAG\` y su Release (pre-release) se crean en el deploy de prod, después de la aprobación del environment **prod**."
-          } >> "$GITHUB_STEP_SUMMARY"
+      # - name: Summary
+      #   env:
+      #     TAG: ${{ inputs.tag }}
+      #     RC: ${{ inputs.source-rc-tag }}
+      #   run: |
+      #     {
+      #       echo "### Sign-off de \`$RC\` ✔"
+      #       echo "El tag \`$TAG\` y su Release (pre-release) se crean en el deploy de prod, después de la aprobación del environment **prod**."
+      #     } >> "$GITHUB_STEP_SUMMARY"
