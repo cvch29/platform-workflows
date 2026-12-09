@@ -1,0 +1,100 @@
+name: platform-release-promote
+
+# [platform-engineering] Producción · paso 1 de 3 (orquestadores pipeline-*-prod): sign-off de QA (environment release)
+# y, para imágenes, promoción de la MISMA imagen del rc a vX.Y.Z (mismo digest). NO crea tag ni Release: el tag vX.Y.Z
+# y el Release (pre-release) los crea el deploy de prod DESPUÉS de la aprobación del environment prod (paso 2);
+# platform-release-publish lo publica tras verificar prod (paso 3).
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: "Tag final (vX.Y.Z)."
+        type: string
+        required: true
+      source-rc-tag:
+        description: "rc que se promueve (vX.Y.Z-rc.N)."
+        type: string
+        required: true
+      service-name:
+        description: "Nombre del servicio / imagen."
+        type: string
+        required: true
+      registry:
+        description: "Login server de ACR (solo si artifact-kind es image)."
+        type: string
+        required: false
+        default: ""
+      artifact-kind:
+        description: "image (ACR, microservicios) | assets (Function / móvil: solo sign-off)."
+        type: string
+        required: false
+        default: "image"
+    secrets:
+      AZURE_CLIENT_ID:
+        description: "Client ID con permisos de import en ACR (artifact-kind image)."
+        required: false
+      AZURE_TENANT_ID:
+        description: "Tenant ID."
+        required: false
+      AZURE_SUBSCRIPTION_ID:
+        description: "Subscription ID."
+        required: false
+    outputs:
+      digest:
+        description: "Digest de la imagen promovida (vacío si artifact-kind es assets)."
+        value: ${{ jobs.promote.outputs.digest }}
+
+permissions:
+  contents: read
+
+jobs:
+  promote:
+    name: Sign-off release · ${{ inputs.tag }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release # sign-off de QA (reviewers opcionales)
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      digest: ${{ steps.promote.outputs.digest }}
+    steps:
+      - name: Validar inputs
+        env:
+          TAG: ${{ inputs.tag }}
+          RC: ${{ inputs.source-rc-tag }}
+          KIND: ${{ inputs.artifact-kind }}
+          REGISTRY: ${{ inputs.registry }}
+        run: |
+          set -euo pipefail
+          [[ "$KIND" =~ ^(image|assets)$ ]] || { echo "::error::artifact-kind debe ser image|assets"; exit 1; }
+          [[ "$KIND" != "image" || -n "$REGISTRY" ]] || { echo "::error::registry requerido para artifact-kind image"; exit 1; }
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$RC" == "$TAG"-rc.* ]] || { echo "::error::tag final o source-rc-tag inválido"; exit 1; }
+
+      - name: Azure · login OIDC
+        if: inputs.artifact-kind == 'image'
+        uses: cvch29/platform-actions/shared/azure-login@main
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Imagen · promover rc → final (mismo digest)
+        id: promote
+        if: inputs.artifact-kind == 'image'
+        uses: cvch29/platform-actions/platform-engineering/image-promote@main
+        with:
+          registry: ${{ inputs.registry }}
+          image-name: ${{ inputs.service-name }}
+          source-tag: ${{ inputs.source-rc-tag }}
+          target-tag: ${{ inputs.tag }}
+
+      - name: Resumen
+        env:
+          TAG: ${{ inputs.tag }}
+          RC: ${{ inputs.source-rc-tag }}
+        run: |
+          {
+            echo "### Sign-off de \`$RC\` ✔"
+            echo "El tag \`$TAG\` y su Release (pre-release) se crean en el deploy de prod, después de la aprobación del environment **prod**."
+          } >> "$GITHUB_STEP_SUMMARY"

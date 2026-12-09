@@ -1,6 +1,8 @@
 name: platform-release
 
-# [platform-engineering] Tags de versión creados SOLO por el pipeline.
+# [platform-engineering] LEGADO (compatibilidad): los orquestadores usan platform-release-rc / -promote / -publish, un
+# workflow por modo (este, con sus 4 jobs condicionados por mode, los dibujaba todos en el grafo de cada run).
+# Tags de versión creados SOLO por el pipeline.
 #   mode=rc      -> tag vX.Y.Z-rc.N sobre el commit construido (+ pre-release con assets).
 #   Producción (orquestadores pipeline-*-prod), en tres pasos:
 #   mode=promote -> sign-off de QA (environment release) + promueve la MISMA imagen del rc a vX.Y.Z (mismo digest).
@@ -251,17 +253,17 @@ jobs:
           source-rc-tag: ${{ inputs.source-rc-tag }}
           assets-dir: ${{ inputs.artifact-kind == 'assets' && '.release-assets' || '' }}
 
-      - name: Port · registrar release
-        if: inputs.port-enabled
-        uses: cvch29/platform-actions/platform-engineering/port-report@main
-        with:
-          client-id: ${{ secrets.PORT_CLIENT_ID }}
-          client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
-          blueprint: release
-          identifier: ${{ inputs.service-name }}-${{ inputs.tag }}
-          title: ${{ inputs.service-name }} ${{ inputs.tag }}
-          properties: >-
-            {"version": "${{ inputs.tag }}", "status": "released", "promotedFrom": "${{ inputs.source-rc-tag }}", "artifactKind": "${{ inputs.artifact-kind }}",
-             "image": "${{ inputs.artifact-kind == 'image' && format('{0}/{1}@{2}', inputs.registry, inputs.service-name, steps.promote.outputs.digest) || 'github-release-assets' }}",
-             "releaseUrl": "${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ inputs.tag }}"}
-          relations: '{"service": "${{ inputs.service-name }}"}'
+      # - name: Port · registrar release
+      #   if: inputs.port-enabled
+      #   uses: cvch29/platform-actions/platform-engineering/port-report@main
+      #   with:
+      #     client-id: ${{ secrets.PORT_CLIENT_ID }}
+      #     client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
+      #     blueprint: release
+      #     identifier: ${{ inputs.service-name }}-${{ inputs.tag }}
+      #     title: ${{ inputs.service-name }} ${{ inputs.tag }}
+      #     properties: >-
+      #       {"version": "${{ inputs.tag }}", "status": "released", "promotedFrom": "${{ inputs.source-rc-tag }}", "artifactKind": "${{ inputs.artifact-kind }}",
+      #        "image": "${{ inputs.artifact-kind == 'image' && format('{0}/{1}@{2}', inputs.registry, inputs.service-name, steps.promote.outputs.digest) || 'github-release-assets' }}",
+      #        "releaseUrl": "${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ inputs.tag }}"}
+      #     relations: '{"service": "${{ inputs.service-name }}"}'

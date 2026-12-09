@@ -303,20 +303,17 @@ def gates_job(needs, results, tag='needs.validation.outputs.tag', anchor='deploy
 
 
 def tag_rc_job(needs, assets_artifact='', kind='image'):
-    a = f"\n      artifact-kind: {kind}\n      assets-artifact: {assets_artifact}" if kind == 'assets' else f"\n      registry: {C('registry')}"
+    a = f"\n      assets-artifact: {assets_artifact}" if kind == 'assets' else ''
     return f"""
   tag-rc:
     name: Tag rc
     needs: {needs}
     permissions:
       contents: write
-      actions: read
-      id-token: write # techo: platform-release valida también el job final (OIDC) aunque mode=rc lo salte
-    uses: {wf('platform-release')}
+      actions: read # assets del run
+    uses: {wf('platform-release-rc')}
     with:
-      mode: rc
-      tag: {E('needs.validation.outputs.tag')}
-      service-name: {C('service-name')}{a}
+      tag: {E('needs.validation.outputs.tag')}{a}
 """
 
 
@@ -607,12 +604,10 @@ def release_final_job(kind):
     name: Sign-off release
     needs: [validation]
     permissions:
-      contents: write # techo: GitHub valida todos los jobs de platform-release aunque mode los salte
-      actions: read
-      id-token: write
-    uses: {wf('platform-release')}
+      contents: read
+      id-token: write # OIDC Azure (promoción de imagen)
+    uses: {wf('platform-release-promote')}
     with:
-      mode: promote
       tag: {E('needs.validation.outputs.final-tag')}
       source-rc-tag: {E('needs.validation.outputs.rc-tag')}
       service-name: {C('service-name')}
@@ -629,12 +624,9 @@ def publish_job(kind, needs, cond):
     needs: {needs}
     if: {cond}
     permissions:
-      contents: write
-      actions: read # techo: GitHub valida todos los jobs de platform-release aunque mode los salte
-      id-token: write
-    uses: {wf('platform-release')}
+      contents: write # Release pre-release -> Latest
+    uses: {wf('platform-release-publish')}
     with:
-      mode: publish
       tag: {E('needs.validation.outputs.final-tag')}
       source-rc-tag: {E('needs.validation.outputs.rc-tag')}
       service-name: {C('service-name')}
@@ -1034,14 +1026,10 @@ mob_rel = header('pipeline-mobile-release', """# ORQUESTADOR · mobile · rama d
     if: always() && needs.validation.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     permissions:
       contents: write
-      actions: read
-      id-token: write # techo: platform-release valida también el job final (OIDC) aunque mode=rc lo salte
-    uses: {wf('platform-release')}
+      actions: read # binarios del run
+    uses: {wf('platform-release-rc')}
     with:
-      mode: rc
       tag: {E('needs.validation.outputs.tag')}
-      service-name: {C('service-name')}
-      artifact-kind: assets
       assets-artifact: mobile-*
 """ + mobile_distribute_job('android', 'qa', '[validation, tag-rc]') \
     + mobile_distribute_job('ios', 'qa', '[validation, tag-rc]') \

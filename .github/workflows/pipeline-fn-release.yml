@@ -104,14 +104,10 @@ jobs:
     needs: [validation, build]
     permissions:
       contents: write
-      actions: read
-      id-token: write # techo: platform-release valida también el job final (OIDC) aunque mode=rc lo salte
-    uses: cvch29/platform-workflows/.github/workflows/platform-release.yml@main
+      actions: read # assets del run
+    uses: cvch29/platform-workflows/.github/workflows/platform-release-rc.yml@main
     with:
-      mode: rc
       tag: ${{ needs.validation.outputs.tag }}
-      service-name: ${{ needs.validation.outputs.service-name }}
-      artifact-kind: assets
       assets-artifact: function-package
 
   deploy-qa:

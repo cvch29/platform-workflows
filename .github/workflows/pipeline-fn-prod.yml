@@ -78,12 +78,10 @@ jobs:
     name: Sign-off release
     needs: [validation]
     permissions:
-      contents: write # techo: GitHub valida todos los jobs de platform-release aunque mode los salte
-      actions: read
-      id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/platform-release.yml@main
+      contents: read
+      id-token: write # OIDC Azure (promoción de imagen)
+    uses: cvch29/platform-workflows/.github/workflows/platform-release-promote.yml@main
     with:
-      mode: promote
       tag: ${{ needs.validation.outputs.final-tag }}
       source-rc-tag: ${{ needs.validation.outputs.rc-tag }}
       service-name: ${{ needs.validation.outputs.service-name }}
@@ -142,12 +140,9 @@ jobs:
     needs: [validation, deploy-prod, api-prod]
     if: always() && needs.deploy-prod.result == 'success' && needs.api-prod.result != 'failure' && needs.api-prod.result != 'cancelled'
     permissions:
-      contents: write
-      actions: read # techo: GitHub valida todos los jobs de platform-release aunque mode los salte
-      id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/platform-release.yml@main
+      contents: write # Release pre-release -> Latest
+    uses: cvch29/platform-workflows/.github/workflows/platform-release-publish.yml@main
     with:
-      mode: publish
       tag: ${{ needs.validation.outputs.final-tag }}
       source-rc-tag: ${{ needs.validation.outputs.rc-tag }}
       service-name: ${{ needs.validation.outputs.service-name }}

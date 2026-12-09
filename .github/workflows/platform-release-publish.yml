@@ -1,0 +1,82 @@
+name: platform-release-publish
+
+# [platform-engineering] Producción · paso 3 de 3 (orquestadores pipeline-*-prod): tras deploy + verificación + smoke en
+# prod, publica el GitHub Release vX.Y.Z como "Latest" (deja de ser pre-release) y lo registra en Port como released.
+# Si prod falla, el orquestador no lo llama y el Release queda en pre-release (reintento con la misma versión).
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: "Tag final (vX.Y.Z)."
+        type: string
+        required: true
+      source-rc-tag:
+        description: "rc del que proviene (vX.Y.Z-rc.N)."
+        type: string
+        required: true
+      service-name:
+        description: "Nombre del servicio / imagen."
+        type: string
+        required: true
+      registry:
+        description: "Login server de ACR (solo si artifact-kind es image)."
+        type: string
+        required: false
+        default: ""
+      artifact-kind:
+        description: "image | assets."
+        type: string
+        required: false
+        default: "image"
+      port-enabled:
+        description: "Registrar el release en Port."
+        type: boolean
+        required: false
+        default: false
+    secrets:
+      PORT_CLIENT_ID:
+        description: "Client ID de Port."
+        required: false
+      PORT_CLIENT_SECRET:
+        description: "Client secret de Port."
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publicar release · ${{ inputs.tag }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Validar inputs
+        env:
+          TAG: ${{ inputs.tag }}
+          RC: ${{ inputs.source-rc-tag }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$RC" == "$TAG"-rc.* ]] || { echo "::error::tag final o source-rc-tag inválido"; exit 1; }
+
+      - name: GitHub Release · publicar (Latest)
+        id: publish
+        uses: cvch29/platform-actions/shared/release-publish@main
+        with:
+          github-token: ${{ github.token }}
+          tag: ${{ inputs.tag }}
+
+      - name: Port · registrar release
+        if: inputs.port-enabled
+        uses: cvch29/platform-actions/platform-engineering/port-report@main
+        with:
+          client-id: ${{ secrets.PORT_CLIENT_ID }}
+          client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
+          blueprint: release
+          identifier: ${{ inputs.service-name }}-${{ inputs.tag }}
+          title: ${{ inputs.service-name }} ${{ inputs.tag }}
+          properties: >-
+            {"version": "${{ inputs.tag }}", "status": "released", "promotedFrom": "${{ inputs.source-rc-tag }}", "artifactKind": "${{ inputs.artifact-kind }}",
+             "image": "${{ inputs.artifact-kind == 'image' && format('{0}/{1}:{2}', inputs.registry, inputs.service-name, inputs.tag) || 'github-release-assets' }}",
+             "releaseUrl": "${{ steps.publish.outputs.url }}"}
+          relations: '{"service": "${{ inputs.service-name }}"}'

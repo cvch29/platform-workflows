@@ -89,7 +89,7 @@ Los fixes a `release/*` o `hotfix/*` entran por PR, así que también pasan por 
 | mobile | `mobile-test.yml` · `mobile-package.yml` · `mobile-distribute.yml` | Tests + Sonar (solo en PR) · binarios firmados + `build-info.json` · Firebase / Play / App Store (`dev | qa | prod | halt`) |
 | testing | `testing-regression.yml` · `testing-performance.yml` · `testing-mobile.yml` | Karate · k6-operator · Kobiton |
 | chaos | `chaos-litmus.yml` | Experimentos Litmus en serie (solo AKS) |
-| platform | `platform-release.yml` · `platform-deploy.yml` | Tag rc · sign-off + promoción de imagen · publicación del Release final (`mode: rc \| promote \| publish`, `final` por compatibilidad) · GitOps + Argo + smoke (y, en prod, tag final tras la aprobación) |
+| platform | `platform-release-rc.yml` · `platform-release-promote.yml` · `platform-release-publish.yml` · `platform-deploy.yml` | Tag rc (+ pre-release con assets) · sign-off de QA + promoción de imagen · publicación del Release final (Latest + Port) · GitOps + Argo + smoke (y, en prod, tag final tras la aprobación). `platform-release.yml` (un job por `mode`) queda solo por compatibilidad |
 | | `platform-tools-install.yml` · `platform-tools-terraform.yml` | Manual: instala / actualiza / desinstala herramientas (SonarQube, Nexus, k6-operator, Litmus…) en el AKS de un ambiente con Terraform · reutilizable por herramienta (chart `platform-charts/tools/<tool>`, state `platform-tools/<env>/<tool>.tfstate`) |
 
 ### Tag final y GitHub Release en producción
@@ -97,9 +97,9 @@ Los fixes a `release/*` o `hotfix/*` entran por PR, así que también pasan por 
 El tag `vX.Y.Z` se crea **después de la aprobación de prod** y el Release se marca **Latest** solo **después de verificar prod**:
 
 1. `validation`: release readiness del rc (último rc, gates en verde y, en GitFlow, integrado en `main`).
-2. `release` (`platform-release` `mode: promote`, environment `release`): sign-off de QA y, en backend-ms, copia la imagen del rc a `vX.Y.Z` con el mismo digest. No crea tag.
+2. `release` (`platform-release-promote`, environment `release`): sign-off de QA y, en backend-ms, copia la imagen del rc a `vX.Y.Z` con el mismo digest. No crea tag.
 3. Deploy de prod (`platform-deploy` · `backend-fun-deploy` · `mobile-distribute` con `release-tag` / `release-source-rc`). Dentro del job ya aprobado por el environment **prod**, `shared/release-tag` crea el tag sobre el commit del rc y el Release como **pre-release**, con el token de la App de plataforma. Functions y mobile copian los assets del rc verificando el sha256. Después vienen el despliegue, la verificación y el smoke.
-4. `publish` (`platform-release` `mode: publish`): solo si el deploy pasó, `shared/release-publish` marca el Release como **Latest** y registra en Port `released`.
+4. `publish` (`platform-release-publish`): solo si el deploy pasó, `shared/release-publish` marca el Release como **Latest** y registra en Port `released`.
 
 Si prod falla, el Release queda en pre-release. Para reintentar, se vuelve a ejecutar el pipeline de prod con el mismo rc. `release-readiness` acepta el tag ya existente si está sobre el mismo commit y su Release no está publicado. La imagen y el tag se reutilizan, porque `image-promote` y `release-tag` son idempotentes. Si hace falta un cambio de código, sale como `vX.Y.(Z+1)`.
 
