@@ -1,10 +1,10 @@
 name: workflow-backend-ms-ocp-prod
 
-# ORQUESTADOR · backend-ms en OpenShift · PRODUCCIÓN de un rc validado.
-#   GitFlow : prod.yml manual (workflow_dispatch) desde el tag del rc o indicando rc-tag; exige rc integrado
-#             en main (PR release/* -> main completado) y release.yml en verde para ese commit.
-#   TBD     : lo invoca el orquestador de release en el mismo run tras los gates.
-#   validation (readiness del rc) ─ sign-off release (MISMA imagen) ─ deploy prod (OCP, aprobación) ─ publicar Release ─ back-merge
+# ORQUESTADOR · backend-ms en OpenShift · PRODUCCIÓN de una versión certificada por QA (vX.Y.Z).
+#   Mismo modelo en TBD y GitFlow: prod.yml manual (workflow_dispatch) con release-tag vX.Y.Z o desde ese tag.
+#   vX.Y.Z lo crea SOLO el sign-off de QA del pipeline de release (gates en verde + aprobación del environment release).
+#   GitFlow además exige el commit integrado en main (PR release/* | hotfix/* -> main completado) y hace back-merge.
+#   validation (readiness de vX.Y.Z) ─ deploy prod (OCP, aprobación) ─ publicar Release ─ back-merge
 #   ESQUELETO: el despliegue en OCP (backend-ms-ocp-deploy) falla a propósito hasta definir el mecanismo.
 #
 # Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
@@ -17,8 +17,8 @@ on:
         description: "java | nodejs | golang."
         type: string
         required: true
-      rc-tag:
-        description: "rc a liberar (vX.Y.Z-rc.N). Vacío = el tag desde el que se ejecutó el workflow."
+      release-tag:
+        description: "Versión certificada por QA a desplegar (vX.Y.Z, creada por el sign-off de release). Vacío = el tag desde el que se ejecutó el workflow."
         type: string
         required: false
         default: ""
@@ -28,12 +28,7 @@ on:
         required: false
         default: ""
       require-merged-to:
-        description: "Rama que debe contener el rc (GitFlow: main). Vacío = no validar."
-        type: string
-        required: false
-        default: ""
-      gates-workflow:
-        description: "Workflow cuyos gates deben estar en verde para el rc (GitFlow: release.yml)."
+        description: "Rama que debe contener el commit de la versión (GitFlow: main). Vacío = no validar."
         type: string
         required: false
         default: ""
@@ -73,32 +68,13 @@ jobs:
       family: ms
       stack: ${{ inputs.stack }}
       service-name: ${{ inputs.service-name }}
-      rc-tag: ${{ inputs.rc-tag }}
+      release-tag: ${{ inputs.release-tag }}
       require-merged-to: ${{ inputs.require-merged-to }}
-      gates-workflow: ${{ inputs.gates-workflow }}
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
-
-  release:
-    name: Release sign-off
-    needs: [validation]
-    permissions:
-      contents: read
-      id-token: write # OIDC Azure (promoción de imagen)
-    uses: cvch29/platform-workflows/.github/workflows/platform-release-promote.yml@main
-    with:
-      tag: ${{ needs.validation.outputs.final-tag }}
-      source-rc-tag: ${{ needs.validation.outputs.rc-tag }}
-      service-name: ${{ needs.validation.outputs.service-name }}
-      artifact-kind: image
-      registry: ${{ needs.validation.outputs.registry }}
-    secrets:
-      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_CI }}
-      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
 
   deploy-prod:
     name: Deploy prod
-    needs: [validation, release]
+    needs: [validation]
     permissions:
       contents: read
     uses: cvch29/platform-workflows/.github/workflows/backend-ms-ocp-deploy.yml@main
@@ -111,8 +87,6 @@ jobs:
       image-tag: ${{ needs.validation.outputs.final-tag }}
       registry: ${{ needs.validation.outputs.registry }}
       test-suite: ${{ inputs.test-suite }}
-      release-tag: ${{ needs.validation.outputs.final-tag }}
-      release-source-rc: ${{ needs.validation.outputs.rc-tag }}
     secrets:
       OCP_TOKEN: ${{ secrets.OCP_TOKEN }}
 

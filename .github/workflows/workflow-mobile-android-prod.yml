@@ -1,11 +1,10 @@
 name: workflow-mobile-android-prod
 
-# ORQUESTADOR · mobile · Android nativo · PRODUCCIÓN (stores) de un rc validado: se promueve el MISMO build.
-#   GitFlow : prod.yml manual (workflow_dispatch) desde el tag del rc o indicando rc-tag; exige rc integrado
-#             en main (PR release/* -> main completado) y release.yml en verde para ese commit.
-#   TBD     : lo invoca el orquestador de release en el mismo run tras los gates.
-#   validation (readiness del rc) ─ sign-off release ─ Play: internal -> production (rollout escalonado)
-#   (tras la aprobación de prod: tag vX.Y.Z + Release pre-release con los assets del rc) ─ publicar Release (Latest) ─ back-merge
+# ORQUESTADOR · mobile · Android nativo · PRODUCCIÓN (stores) de una versión certificada por QA: se promueve el MISMO build del rc.
+#   Mismo modelo en TBD y GitFlow: prod.yml manual (workflow_dispatch) con release-tag vX.Y.Z o desde ese tag.
+#   vX.Y.Z lo crea SOLO el sign-off de QA del pipeline de release (gates en verde + aprobación del environment release).
+#   GitFlow además exige el commit integrado en main (PR release/* | hotfix/* -> main completado) y hace back-merge.
+#   validation (readiness de vX.Y.Z) ─ Play: internal -> production (rollout escalonado) (aprobación del environment prod) ─ publicar Release (Latest) ─ back-merge
 #
 # Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
 # configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
@@ -13,8 +12,8 @@ name: workflow-mobile-android-prod
 on:
   workflow_call:
     inputs:
-      rc-tag:
-        description: "rc a liberar (vX.Y.Z-rc.N). Vacío = el tag desde el que se ejecutó el workflow."
+      release-tag:
+        description: "Versión certificada por QA a desplegar (vX.Y.Z, creada por el sign-off de release). Vacío = el tag desde el que se ejecutó el workflow."
         type: string
         required: false
         default: ""
@@ -24,12 +23,7 @@ on:
         required: false
         default: ""
       require-merged-to:
-        description: "Rama que debe contener el rc (GitFlow: main). Vacío = no validar."
-        type: string
-        required: false
-        default: ""
-      gates-workflow:
-        description: "Workflow cuyos gates deben estar en verde para el rc (GitFlow: release.yml)."
+        description: "Rama que debe contener el commit de la versión (GitFlow: main). Vacío = no validar."
         type: string
         required: false
         default: ""
@@ -65,25 +59,9 @@ jobs:
       family: mobile
       stack: android
       service-name: ${{ inputs.service-name }}
-      rc-tag: ${{ inputs.rc-tag }}
+      release-tag: ${{ inputs.release-tag }}
       require-merged-to: ${{ inputs.require-merged-to }}
-      gates-workflow: ${{ inputs.gates-workflow }}
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
-
-  release:
-    name: Release sign-off
-    needs: [validation]
-    permissions:
-      contents: read
-      id-token: write # OIDC Azure (promoción de imagen)
-    uses: cvch29/platform-workflows/.github/workflows/platform-release-promote.yml@main
-    with:
-      tag: ${{ needs.validation.outputs.final-tag }}
-      source-rc-tag: ${{ needs.validation.outputs.rc-tag }}
-      service-name: ${{ needs.validation.outputs.service-name }}
-      artifact-kind: assets
-    secrets:
-      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
 
   build-info:
     name: Read RC builds
@@ -123,7 +101,7 @@ jobs:
 
   prod-android:
     name: Distribute prod android
-    needs: [validation, release, build-info]
+    needs: [validation, build-info]
     permissions:
       contents: read
       id-token: write
@@ -135,14 +113,10 @@ jobs:
       bundle-id: ${{ inputs.android-package }}
       version-name: ${{ needs.validation.outputs.version }}
       build-number: ${{ needs.build-info.outputs.android }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
-      release-tag: ${{ needs.validation.outputs.final-tag }}
-      release-source-rc: ${{ needs.validation.outputs.rc-tag }}
       play-rollout: ${{ inputs.play-rollout }}
       port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
       PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
       PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
 

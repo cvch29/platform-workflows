@@ -1,11 +1,12 @@
 name: workflow-backend-ms-aks-release
 
-# ORQUESTADOR · backend-ms · rama de estabilización -> QA (y prod en TBD).
-#   TBD: release/X.Y.Z (promote-to-prod) · GitFlow: release/X.Y.Z | hotfix/X.Y.Z
+# ORQUESTADOR · backend-ms · rama de estabilización -> QA -> versión certificada vX.Y.Z.
+#   TBD: release/X.Y.Z · GitFlow: release/X.Y.Z | hotfix/X.Y.Z
 #   validation (ejecutor, vX.Y.Z-rc.N, environments qa/release) ─ build (runtime ─ IaC values-qa/prod ─ imagen + Trivy + SBOM + firma)
 #   ─ tag rc ─ deploy qa (+smoke) ─ APIM qa
 #     ─ regresión ─ k6 ─ chaos (Litmus) ─┐
-#     ─ DAST ────────────────────────────┴─ gates (Port) ─ [TBD] workflow-backend-ms-aks-prod
+#     ─ DAST ────────────────────────────┴─ gates (Port) ─ QA sign-off (environment release: aprobación de QA
+#       → imagen rc promovida a vX.Y.Z + tag vX.Y.Z + Release pre-release). Prod: workflow-backend-ms-aks-prod con ese tag.
 #   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks: en workflow-<familia>-pr (los fixes llegan a release/* por PR).
 #
 # Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
@@ -62,11 +63,6 @@ on:
         default: "load"
       run-performance-on-hotfix:
         description: "Ejecutar pruebas de carga/caos también en hotfix/*."
-        type: boolean
-        required: false
-        default: false
-      promote-to-prod:
-        description: "TBD: liberar y desplegar a prod en este mismo run tras los gates (con aprobación)."
         type: boolean
         required: false
         default: false
@@ -320,26 +316,23 @@ jobs:
       #     properties: '{"regression": "${{ needs.regression-qa.result }}", "performance": "${{ needs.performance-qa.result }}", "chaos": "${{ needs.chaos-qa.result }}", "dast": "${{ needs.dast-qa.result }}"}'
       #     relations: '{"service": "${{ needs.validation.outputs.service-name }}"}'
 
-  prod:
-    name: Production
+  qa-signoff:
+    name: QA sign-off
     needs: [validation, gates]
-    if: inputs.promote-to-prod && needs.gates.outputs.passed == 'true'
+    if: needs.gates.outputs.passed == 'true'
     permissions:
-      contents: write
-      pull-requests: write
-      actions: read
-      id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/workflow-backend-ms-aks-prod.yml@main
+      contents: read
+      id-token: write # OIDC Azure (promoción de imagen)
+    uses: cvch29/platform-workflows/.github/workflows/platform-release-promote.yml@main
     with:
-      rc-tag: ${{ needs.validation.outputs.tag }}
-      service-name: ${{ inputs.service-name }}
-      stack: ${{ inputs.stack }}
-      namespace: ${{ inputs.namespace }}
-      service-port: ${{ inputs.service-port }}
-      test-suite: ${{ inputs.test-suite }}
-      openapi-path: ${{ inputs.openapi-path }}
-      api-path: ${{ inputs.api-path }}
-      # gates verificados en este mismo run; TBD no integra release/* a main
-      gates-workflow: ""
-      require-merged-to: ""
-    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
+      tag: ${{ format('v{0}', needs.validation.outputs.version) }}
+      source-rc-tag: ${{ needs.validation.outputs.tag }}
+      service-name: ${{ needs.validation.outputs.service-name }}
+      artifact-kind: image
+      registry: ${{ needs.validation.outputs.registry }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+    secrets:
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_CI }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}

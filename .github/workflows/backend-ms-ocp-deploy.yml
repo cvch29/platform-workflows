@@ -3,7 +3,7 @@ name: backend-ms-ocp-deploy
 # [backend-ms · OpenShift] ESQUELETO · despliegue de backend-ms en OpenShift (OCP) por ambiente.
 #   Pendiente de definir el mecanismo (ej. OpenShift GitOps/Argo CD con platform-charts y values de OCP: Route,
 #   SCC restricted; o helm/oc directo). Mientras tanto FALLA a propósito con un mensaje claro: nunca simula un
-#   despliegue exitoso ni crea el tag/Release de prod. La interfaz (inputs/secrets) ya es la definitiva para
+#   despliegue exitoso. La interfaz (inputs/secrets) ya es la definitiva para
 #   que los orquestadores workflow-backend-ms-ocp-* no cambien al implementarlo.
 on:
   workflow_call:
@@ -41,16 +41,6 @@ on:
         default: ""
       test-suite:
         description: "Suite Karate del smoke (vacío = service-name)."
-        type: string
-        required: false
-        default: ""
-      release-tag:
-        description: "prod: tag final vX.Y.Z a crear tras la aprobación (cuando se implemente)."
-        type: string
-        required: false
-        default: ""
-      release-source-rc:
-        description: "prod: rc de origen del tag final."
         type: string
         required: false
         default: ""
@@ -98,7 +88,6 @@ jobs:
           SERVICE: ${{ inputs.service-name }}
           NAMESPACE: ${{ inputs.namespace }}
           IMAGE: ${{ inputs.registry }}/${{ inputs.service-name }}:${{ inputs.image-tag }}
-          RELEASE_TAG: ${{ inputs.release-tag }}
           HAS_TOKEN: ${{ secrets.OCP_TOKEN != '' }}
         run: |
           {
@@ -107,11 +96,10 @@ jobs:
             echo "|---|---|"
             echo "| Proyecto | \`$NAMESPACE\` |"
             echo "| Imagen | \`$IMAGE\` |"
-            echo "| Tag final (prod) | \`${RELEASE_TAG:-—}\` |"
             echo "| OCP_TOKEN | $HAS_TOKEN |"
             echo
             echo "Por definir: mecanismo de despliegue (GitOps/Argo CD de OpenShift o helm/oc), API y credenciales"
-            echo "por ambiente (vars OCP_API_URL_<ENV>, secret OCP_TOKEN), Route/URL, smoke y, en prod, el tag vX.Y.Z."
+            echo "por ambiente (vars OCP_API_URL_<ENV>, secret OCP_TOKEN), Route/URL y smoke."
           } >> "$GITHUB_STEP_SUMMARY"
           echo "::error::El despliegue en OpenShift (OCP) aún no está implementado (backend-ms-ocp-deploy es un esqueleto)"
           exit 1

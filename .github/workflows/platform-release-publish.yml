@@ -1,8 +1,9 @@
 name: platform-release-publish
 
-# [platform-engineering] Producción · paso 3 de 3 (orquestadores workflow-*-prod): tras deploy + verificación + smoke en
-# prod, publica el GitHub Release vX.Y.Z como "Latest" (deja de ser pre-release) y lo registra en Port como released.
-# Si prod falla, el orquestador no lo llama y el Release queda en pre-release (reintento con la misma versión).
+# [platform-engineering] Producción · último paso de los orquestadores workflow-*-prod: tras deploy + verificación + smoke
+# en prod, publica el GitHub Release vX.Y.Z (creado en pre-release por el sign-off de QA del pipeline de release) como
+# "Latest" y lo registra en Port como released. Si prod falla, el orquestador no lo llama y el Release queda en
+# pre-release (reintento de prod con la misma versión).
 on:
   workflow_call:
     inputs:
@@ -24,7 +25,7 @@ on:
         required: false
         default: ""
       artifact-kind:
-        description: "image | assets."
+        description: "image | assets | package."
         type: string
         required: false
         default: "image"

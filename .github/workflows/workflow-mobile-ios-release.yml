@@ -1,8 +1,9 @@
 name: workflow-mobile-ios-release
 
-# ORQUESTADOR · mobile · iOS nativo · rama de estabilización -> QA (y stores en TBD).
+# ORQUESTADOR · mobile · iOS nativo · rama de estabilización -> QA -> versión certificada vX.Y.Z.
 #   validation (rc + build number, environments qa/release) ─ build firmado + símbolos a Dynatrace ─ tag rc (pre-release con binarios)
-#   ─ TestFlight + Firebase qa-team + Kobiton ─ E2E Kobiton ─ gates ─ [TBD] workflow-mobile-ios-prod
+#   ─ TestFlight + Firebase qa-team + Kobiton ─ E2E Kobiton ─ gates
+#   ─ QA sign-off (environment release → tag vX.Y.Z + Release pre-release con los binarios del rc). Stores: workflow-mobile-ios-prod con ese tag.
 #
 # Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
 # configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
@@ -48,11 +49,6 @@ on:
         description: "Suite E2E en platform-testing-automation/mobile."
         type: string
         required: true
-      promote-to-prod:
-        description: "TBD: promover a stores en este mismo run tras los gates (con aprobación)."
-        type: boolean
-        required: false
-        default: false
 
 permissions:
   contents: read
@@ -179,21 +175,19 @@ jobs:
           echo "passed=$P" >> "$GITHUB_OUTPUT"
           [[ "$P" == "true" ]] || { echo "::error::Gates de qa no aprobados"; exit 1; }
 
-  prod:
-    name: Production
+  qa-signoff:
+    name: QA sign-off
     needs: [validation, gates]
-    if: inputs.promote-to-prod && needs.gates.outputs.passed == 'true'
+    if: needs.gates.outputs.passed == 'true'
     permissions:
-      contents: write
-      pull-requests: write
-      actions: read
-      id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/workflow-mobile-ios-prod.yml@main
+      contents: read
+      id-token: write # OIDC Azure (promoción de imagen)
+    uses: cvch29/platform-workflows/.github/workflows/platform-release-promote.yml@main
     with:
-      rc-tag: ${{ needs.validation.outputs.tag }}
-      service-name: ${{ inputs.service-name }}
-      ios-bundle-id: ${{ inputs.ios-bundle-id }}
-      # gates verificados en este mismo run; TBD no integra release/* a main
-      gates-workflow: ""
-      require-merged-to: ""
-    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
+      tag: ${{ format('v{0}', needs.validation.outputs.version) }}
+      source-rc-tag: ${{ needs.validation.outputs.tag }}
+      service-name: ${{ needs.validation.outputs.service-name }}
+      artifact-kind: assets
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+    secrets:
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}

@@ -1,8 +1,9 @@
 name: workflow-backend-fun-release
 
-# ORQUESTADOR · backend-fun · rama de estabilización -> QA (y prod en TBD).
+# ORQUESTADOR · backend-fun · rama de estabilización -> QA -> versión certificada vX.Y.Z.
 #   validation (ejecutor, vX.Y.Z-rc.N, environments qa/release) ─ build (zip) ─ tag rc (pre-release con el zip) ─ deploy qa (+smoke) ─ APIM qa
-#   ─ regresión ─ k6 (k6-operator en AKS qa contra la Function) ─ DAST ─ gates ─ [TBD] workflow-backend-fun-prod
+#   ─ regresión ─ k6 (k6-operator en AKS qa contra la Function) ─ DAST ─ gates ─ QA sign-off (environment release
+#   → tag vX.Y.Z + Release pre-release con el MISMO zip del rc). Prod: workflow-backend-fun-prod con ese tag.
 #   (Chaos Litmus no aplica a PaaS; resiliencia de Functions: Azure Chaos Studio, fuera de este pipeline)
 #   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks: en workflow-<familia>-pr (PR al día con la rama base + nocturno), no aquí.
 #
@@ -57,11 +58,6 @@ on:
         default: "load"
       run-performance-on-hotfix:
         description: "Ejecutar pruebas de carga/caos también en hotfix/*."
-        type: boolean
-        required: false
-        default: false
-      promote-to-prod:
-        description: "TBD: liberar y desplegar a prod en este mismo run tras los gates (con aprobación)."
         type: boolean
         required: false
         default: false
@@ -258,23 +254,19 @@ jobs:
       #     properties: '{"regression": "${{ needs.regression-qa.result }}", "performance": "${{ needs.performance-qa.result }}", "dast": "${{ needs.dast-qa.result }}"}'
       #     relations: '{"service": "${{ needs.validation.outputs.service-name }}"}'
 
-  prod:
-    name: Production
+  qa-signoff:
+    name: QA sign-off
     needs: [validation, gates]
-    if: inputs.promote-to-prod && needs.gates.outputs.passed == 'true'
+    if: needs.gates.outputs.passed == 'true'
     permissions:
-      contents: write
-      pull-requests: write
-      actions: read
-      id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/workflow-backend-fun-prod.yml@main
+      contents: read
+      id-token: write # OIDC Azure (promoción de imagen)
+    uses: cvch29/platform-workflows/.github/workflows/platform-release-promote.yml@main
     with:
-      rc-tag: ${{ needs.validation.outputs.tag }}
-      service-name: ${{ inputs.service-name }}
-      test-suite: ${{ inputs.test-suite }}
-      openapi-path: ${{ inputs.openapi-path }}
-      api-path: ${{ inputs.api-path }}
-      # gates verificados en este mismo run; TBD no integra release/* a main
-      gates-workflow: ""
-      require-merged-to: ""
-    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
+      tag: ${{ format('v{0}', needs.validation.outputs.version) }}
+      source-rc-tag: ${{ needs.validation.outputs.tag }}
+      service-name: ${{ needs.validation.outputs.service-name }}
+      artifact-kind: assets
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+    secrets:
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}

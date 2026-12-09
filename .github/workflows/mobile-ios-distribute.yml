@@ -4,7 +4,7 @@ name: mobile-ios-distribute
 # reciben secretos por separado: el job de Firebase no ve las llaves de la store ni el de Kobiton las de GCP).
 #   firebase (dev | qa) .. Firebase App Distribution del IPA ad hoc (si hay perfil ad hoc)
 #   kobiton (dev | qa) ... IPA ad hoc al App Repository de Kobiton (outputs para pruebas manuales y E2E)
-#   store (qa|prod|halt) . qa: TestFlight · prod: tag final + App Store (phased release) · halt: pausar phased release
+#   store (qa|prod|halt) . qa: TestFlight · prod: App Store (phased release) · halt: pausar phased release
 on:
   workflow_call:
     inputs:
@@ -54,25 +54,7 @@ on:
         description: "Nombre de la app en Port."
         type: string
         required: true
-      release-tag:
-        description: "Solo prod: tag final vX.Y.Z a crear (+ GitHub Release pre-release) DESPUÉS de la aprobación del environment. Vacío = no crea tag."
-        type: string
-        required: false
-        default: ""
-      release-source-rc:
-        description: "Solo con release-tag: rc cuyo commit se libera (vX.Y.Z-rc.N)."
-        type: string
-        required: false
-        default: ""
-      platform-client-id:
-        description: "Client ID de la GitHub App de plataforma (solo con release-tag)."
-        type: string
-        required: false
-        default: ""
     secrets:
-      PLATFORM_APP_PRIVATE_KEY:
-        description: "Llave privada de la GitHub App de plataforma (solo con release-tag)."
-        required: false
       APPSTORE_API_KEY_ID:
         description: "App Store Connect API Key ID (qa / prod / halt)."
         required: false
@@ -187,7 +169,7 @@ jobs:
           kobiton-username: ${{ secrets.KOBITON_USERNAME }}
           kobiton-api-key: ${{ secrets.KOBITON_API_KEY }}
 
-  # Tag final + store en el MISMO job: el tag se crea tras la aprobación del environment prod y una sola aprobación cubre ambos
+  # Store: qa (internal / TestFlight), prod (aprobación del environment prod, versión certificada por QA) y halt
   store:
     name: App Store
     if: contains(fromJSON('["qa","prod","halt"]'), inputs.stage)
@@ -208,40 +190,6 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$STAGE" == "qa" ]]; then [[ -n "$BIN" ]] || { echo "::error::binaries-artifact requerido en qa"; exit 1; }; fi
-
-      - name: Validate final tag
-        if: inputs.release-tag != ''
-        env:
-          ENVIRONMENT: ${{ inputs.stage }}
-          TAG: ${{ inputs.release-tag }}
-          RC: ${{ inputs.release-source-rc }}
-          CLIENT_ID: ${{ inputs.platform-client-id }}
-        run: |
-          set -euo pipefail
-          [[ "$ENVIRONMENT" == "prod" ]] || { echo "::error::release-tag solo aplica a prod"; exit 1; }
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$RC" =~ ^${TAG}-rc\.[0-9]+$ ]] || { echo "::error::release-tag / release-source-rc inválidos"; exit 1; }
-          [[ "$CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::platform-client-id requerido para crear el tag"; exit 1; }
-
-      - name: Token · release
-        id: release-token
-        if: inputs.release-tag != ''
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ inputs.platform-client-id }}
-          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-contents: write
-
-      - name: Tag ${{ inputs.release-tag }}
-        if: inputs.release-tag != ''
-        uses: cvch29/platform-actions/shared/release-tag@main
-        with:
-          github-token: ${{ steps.release-token.outputs.token }}
-          tag: ${{ inputs.release-tag }}
-          source-rc-tag: ${{ inputs.release-source-rc }}
-          prerelease: "true"
-          copy-rc-assets: "true"
 
       - name: Download binaries
         if: inputs.stage == 'qa'

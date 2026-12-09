@@ -1,0 +1,106 @@
+name: workflow-library-prod
+
+# ORQUESTADOR · library · PRODUCCIÓN de una versión certificada por QA (vX.Y.Z).
+#   Mismo modelo que el resto de familias: prod.yml manual (workflow_dispatch) con release-tag vX.Y.Z o desde ese tag.
+#   validation (ejecutor del squad, readiness de vX.Y.Z) ─ publish-prod (environment prod con aprobación · vX.Y.Z desde el
+#   commit del tag, el MISMO del rc · npm dist-tag latest) ─ publicar Release (Latest).
+#
+# Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
+# configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
+# El servicio solo declara qué es.
+on:
+  workflow_call:
+    inputs:
+      stack:
+        description: "Ecosistema de la librería (maven | gradle | npm)."
+        type: string
+        required: true
+      release-tag:
+        description: "Versión certificada por QA a publicar (vX.Y.Z, creada por el sign-off de release). Vacío = el tag desde el que se ejecutó el workflow."
+        type: string
+        required: false
+        default: ""
+      service-name:
+        description: "Nombre de la librería (vacío = nombre del repositorio)."
+        type: string
+        required: false
+        default: ""
+      require-merged-to:
+        description: "Rama que debe contener el commit de la versión. Vacío = no validar."
+        type: string
+        required: false
+        default: ""
+      working-directory:
+        description: "Directorio del proyecto (pom.xml, settings.gradle[.kts] o package.json)."
+        type: string
+        required: false
+        default: "."
+      java-version:
+        description: "maven | gradle: versión LTS de Java (17 | 21 | 25)."
+        type: string
+        required: false
+        default: "17"
+      node-version:
+        description: "npm: versión LTS de Node.js (22 | 24)."
+        type: string
+        required: false
+        default: "24"
+
+permissions:
+  contents: read
+
+jobs:
+  validation:
+    name: Validate
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
+    with:
+      stage: prod
+      family: library
+      stack: ${{ inputs.stack }}
+      service-name: ${{ inputs.service-name }}
+      release-tag: ${{ inputs.release-tag }}
+      require-merged-to: ${{ inputs.require-merged-to }}
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
+
+  publish-prod:
+    name: Publish prod
+    needs: validation
+    permissions:
+      contents: read
+      packages: write
+    uses: cvch29/platform-workflows/.github/workflows/library-publish.yml@main
+    with:
+      stage: prod
+      stack: ${{ inputs.stack }}
+      tag: ${{ needs.validation.outputs.final-tag }}
+      working-directory: ${{ inputs.working-directory }}
+      java-version: ${{ inputs.java-version }}
+      node-version: ${{ inputs.node-version }}
+      runner: ${{ needs.validation.outputs.runner }}
+      registry-url: ${{ inputs.stack == 'maven' && needs.validation.outputs.nexus-maven-url || (inputs.stack == 'npm' && needs.validation.outputs.nexus-npm-url || '') }}
+    secrets:
+      NEXUS_USERNAME: ${{ secrets.NEXUS_USERNAME }}
+      NEXUS_PASSWORD: ${{ secrets.NEXUS_PASSWORD }}
+
+  publish:
+    name: Publish release
+    needs: [validation, publish-prod]
+    if: needs.publish-prod.result == 'success'
+    permissions:
+      contents: read # el Release (pre-release -> Latest) lo publica la App de plataforma
+    uses: cvch29/platform-workflows/.github/workflows/platform-release-publish.yml@main
+    with:
+      tag: ${{ needs.validation.outputs.final-tag }}
+      source-rc-tag: ${{ needs.validation.outputs.rc-tag }}
+      service-name: ${{ needs.validation.outputs.service-name }}
+      artifact-kind: package
+      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+    secrets:
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
+      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}

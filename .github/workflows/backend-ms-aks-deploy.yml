@@ -71,16 +71,6 @@ on:
         type: boolean
         required: false
         default: false
-      release-tag:
-        description: "Solo prod: tag final vX.Y.Z a crear (+ GitHub Release pre-release) DESPUÉS de la aprobación del environment, antes de desplegar. Vacío = no crea tag."
-        type: string
-        required: false
-        default: ""
-      release-source-rc:
-        description: "Solo con release-tag: rc cuyo commit se libera (vX.Y.Z-rc.N)."
-        type: string
-        required: false
-        default: ""
     secrets:
       AZURE_CLIENT_ID:
         description: "Client ID OIDC con acceso al AKS del ambiente. Si existe como secret del GitHub Environment, ese valor tiene precedencia."
@@ -134,40 +124,6 @@ jobs:
           [[ "$ENVIRONMENT" =~ ^(dev|qa|prod)$ ]] || { echo "::error::environment debe ser dev|qa|prod"; exit 1; }
           [[ "$NS" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || { echo "::error::namespace inválido"; exit 1; }
           (( PORT >= 1 && PORT <= 65535 )) || { echo "::error::service-port fuera de rango"; exit 1; }
-
-      - name: Validate final tag
-        if: inputs.release-tag != ''
-        env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          TAG: ${{ inputs.release-tag }}
-          RC: ${{ inputs.release-source-rc }}
-          CLIENT_ID: ${{ inputs.platform-client-id }}
-        run: |
-          set -euo pipefail
-          [[ "$ENVIRONMENT" == "prod" ]] || { echo "::error::release-tag solo aplica a prod"; exit 1; }
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$RC" =~ ^${TAG}-rc\.[0-9]+$ ]] || { echo "::error::release-tag / release-source-rc inválidos"; exit 1; }
-          [[ "$CLIENT_ID" =~ ^([0-9]{1,12}|Iv[0-9A-Za-z.]{6,40})$ ]] || { echo "::error::platform-client-id requerido (variable PLATFORM_APP_CLIENT_ID)"; exit 1; }
-
-      - name: Token · release
-        id: release-token
-        if: inputs.release-tag != ''
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ inputs.platform-client-id }}
-          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-contents: write
-
-      - name: Tag ${{ inputs.release-tag }}
-        if: inputs.release-tag != ''
-        uses: cvch29/platform-actions/shared/release-tag@main
-        with:
-          github-token: ${{ steps.release-token.outputs.token }}
-          tag: ${{ inputs.release-tag }}
-          source-rc-tag: ${{ inputs.release-source-rc }}
-          prerelease: "true"
-          copy-rc-assets: "false"
 
       - name: Token · charts
         id: gitops-token

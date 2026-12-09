@@ -1,7 +1,8 @@
 name: workflow-backend-ms-ocp-release
 
-# ORQUESTADOR · backend-ms en OpenShift · rama de estabilización -> QA (y prod en TBD).
-#   validation (vX.Y.Z-rc.N) ─ build (imagen + SBOM + firma) ─ tag rc ─ deploy qa (OCP) ─ DAST ─ gates ─ [TBD] prod
+# ORQUESTADOR · backend-ms en OpenShift · rama de estabilización -> QA -> versión certificada vX.Y.Z.
+#   validation (vX.Y.Z-rc.N) ─ build (imagen + SBOM + firma) ─ tag rc ─ deploy qa (OCP) ─ DAST ─ gates
+#   ─ QA sign-off (environment release → tag vX.Y.Z + Release pre-release). Prod: workflow-backend-ms-ocp-prod con ese tag.
 #   Pendiente en OCP: regresión, k6 y chaos (hoy dependen de AKS).
 #   ESQUELETO: el despliegue en OCP (backend-ms-ocp-deploy) falla a propósito hasta definir el mecanismo.
 #
@@ -48,11 +49,6 @@ on:
         type: string
         required: false
         default: ""
-      promote-to-prod:
-        description: "TBD: liberar y desplegar a prod en este mismo run tras los gates (con aprobación)."
-        type: boolean
-        required: false
-        default: false
       qa-base-url:
         description: "URL https del servicio en qa (DAST)."
         type: string
@@ -188,24 +184,23 @@ jobs:
       #     properties: '{"dast": "${{ needs.dast-qa.result }}"}'
       #     relations: '{"service": "${{ needs.validation.outputs.service-name }}"}'
 
-  prod:
-    name: Production
+  qa-signoff:
+    name: QA sign-off
     needs: [validation, gates]
-    if: inputs.promote-to-prod && needs.gates.outputs.passed == 'true'
+    if: needs.gates.outputs.passed == 'true'
     permissions:
-      contents: write
-      pull-requests: write
-      actions: read
-      id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/workflow-backend-ms-ocp-prod.yml@main
+      contents: read
+      id-token: write # OIDC Azure (promoción de imagen)
+    uses: cvch29/platform-workflows/.github/workflows/platform-release-promote.yml@main
     with:
-      rc-tag: ${{ needs.validation.outputs.tag }}
-      service-name: ${{ inputs.service-name }}
-      stack: ${{ inputs.stack }}
-      namespace: ${{ inputs.namespace }}
-      service-port: ${{ inputs.service-port }}
-      test-suite: ${{ inputs.test-suite }}
-      # gates verificados en este mismo run; TBD no integra release/* a main
-      gates-workflow: ""
-      require-merged-to: ""
-    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
+      tag: ${{ format('v{0}', needs.validation.outputs.version) }}
+      source-rc-tag: ${{ needs.validation.outputs.tag }}
+      service-name: ${{ needs.validation.outputs.service-name }}
+      artifact-kind: image
+      registry: ${{ needs.validation.outputs.registry }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+    secrets:
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_CI }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}

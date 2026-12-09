@@ -1,9 +1,9 @@
 name: workflow-library-release
 
-# ORQUESTADOR · library · Trunk-Based Development · release/X.Y.Z -> rc -> versión final en GitHub Packages.
-#   validation (vX.Y.Z-rc.N, environments qa + prod) ─ publish-rc (environment qa · npm dist-tag rc) ─ tag rc
-#   ─ [promote-to-prod] publish-prod: environment prod (aprobación) · vX.Y.Z del MISMO commit del rc (npm dist-tag latest)
-#     + tag final + GitHub Release con las notas del CHANGELOG. La rama release no se fusiona de vuelta.
+# ORQUESTADOR · library · Trunk-Based Development · release/X.Y.Z -> rc -> versión certificada vX.Y.Z.
+#   validation (vX.Y.Z-rc.N, environments qa + release) ─ publish-rc (environment qa · npm dist-tag rc) ─ tag rc
+#   ─ QA sign-off (environment release: aprobación de QA → tag vX.Y.Z sobre el commit del rc + Release pre-release).
+#   Publicación de vX.Y.Z en GitHub Packages: workflow-library-prod con ese tag. La rama release no se fusiona de vuelta.
 #
 # Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
 # configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
@@ -40,11 +40,6 @@ on:
         type: string
         required: false
         default: "24"
-      promote-to-prod:
-        description: "Publicar la versión final vX.Y.Z tras el rc (con aprobación del environment prod)."
-        type: boolean
-        required: false
-        default: false
 
 permissions:
   contents: read
@@ -98,26 +93,18 @@ jobs:
     secrets:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
 
-  publish-prod:
-    name: Publish prod
+  qa-signoff:
+    name: QA sign-off
     needs: [validation, tag-rc]
-    if: inputs.promote-to-prod
     permissions:
       contents: read
-      packages: write
-    uses: cvch29/platform-workflows/.github/workflows/library-publish.yml@main
+      id-token: write # OIDC Azure (promoción de imagen)
+    uses: cvch29/platform-workflows/.github/workflows/platform-release-promote.yml@main
     with:
-      stage: prod
-      stack: ${{ inputs.stack }}
       tag: ${{ format('v{0}', needs.validation.outputs.version) }}
-      release-source-rc: ${{ needs.validation.outputs.tag }}
+      source-rc-tag: ${{ needs.validation.outputs.tag }}
+      service-name: ${{ needs.validation.outputs.service-name }}
+      artifact-kind: package
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
-      working-directory: ${{ inputs.working-directory }}
-      java-version: ${{ inputs.java-version }}
-      node-version: ${{ inputs.node-version }}
-      runner: ${{ needs.validation.outputs.runner }}
-      registry-url: ${{ inputs.stack == 'maven' && needs.validation.outputs.nexus-maven-url || (inputs.stack == 'npm' && needs.validation.outputs.nexus-npm-url || '') }}
     secrets:
-      NEXUS_USERNAME: ${{ secrets.NEXUS_USERNAME }}
-      NEXUS_PASSWORD: ${{ secrets.NEXUS_PASSWORD }}
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}

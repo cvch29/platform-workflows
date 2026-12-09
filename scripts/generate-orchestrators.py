@@ -203,9 +203,8 @@ def ms_quality_job(cond=None):
 {secrets_block(SONAR + NEXUS + PLAT)}"""
 
 
-def ms_deploy_job(jid, name, env, needs, tag_expr, client, cond=None, release_tag=False):
+def ms_deploy_job(jid, name, env, needs, tag_expr, client, cond=None):
     c = f'\n    if: {cond}' if cond else ''
-    rel = RELEASE_TAG_WITH if release_tag else ''
     sec = (AZ_NONPROD(client) if client else [('AZURE_TENANT_ID', 'AZURE_TENANT_ID')]) + PLAT + PORT
     return f"""
   {jid}:
@@ -225,7 +224,7 @@ def ms_deploy_job(jid, name, env, needs, tag_expr, client, cond=None, release_ta
       aks-resource-group: {C('aks-resource-group-' + env)}
       aks-cluster-name: {C('aks-cluster-name-' + env)}
       platform-client-id: {CLIENT_ID}
-      testing-ref: {C('testing-ref')}{rel}
+      testing-ref: {C('testing-ref')}
       port-enabled: {E("needs.validation.outputs.port-enabled == 'true'")}
 {secrets_block(sec)}"""
 
@@ -402,26 +401,28 @@ def tag_rc_job(needs, assets_artifact='', kind='image'):
 {secrets_block(PLAT)}"""
 
 
-def prod_nested_job(family, extra_with):
+def qa_signoff_job(kind, needs='[validation, gates]', cond="needs.gates.outputs.passed == 'true'"):
+    """Último job de TODO release: gates en verde -> aprobación de QA (environment release) -> artefacto rc promovido
+    a vX.Y.Z (mismo digest / mismos assets) + tag final vX.Y.Z y Release en pre-release (App de plataforma).
+    El tag final es la versión certificada: workflow-*-prod solo despliega esos tags."""
+    c = f'\n    if: {cond}' if cond else ''
+    reg = f"\n      registry: {C('registry')}" if kind == 'image' else ''
+    sec = (AZ_NONPROD('AZURE_CLIENT_ID_CI') if kind == 'image' else []) + PLAT
     return f"""
-  prod:
-    name: Production
-    needs: [validation, gates]
-    if: inputs.promote-to-prod && needs.gates.outputs.passed == 'true'
+  qa-signoff:
+    name: QA sign-off
+    needs: {needs}{c}
     permissions:
-      contents: write
-      pull-requests: write
-      actions: read
-      id-token: write
-    uses: {wf(family + '-prod')}
+      contents: read
+      id-token: write # OIDC Azure (promoción de imagen)
+    uses: {wf('platform-release-promote')}
     with:
-      rc-tag: {E('needs.validation.outputs.tag')}
-      service-name: {E('inputs.service-name')}
-{extra_with}      # gates verificados en este mismo run; TBD no integra release/* a main
-      gates-workflow: ""
-      require-merged-to: ""
-    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
-"""
+      tag: {E("format('v{0}', needs.validation.outputs.version)")}
+      source-rc-tag: {E('needs.validation.outputs.tag')}
+      service-name: {C('service-name')}
+      artifact-kind: {kind}{reg}
+      platform-client-id: {CLIENT_ID}
+{secrets_block(sec)}"""
 
 
 COMMON_SVC_IN = (inp('branching-strategy', 'Estrategia de ramas del repositorio (tbd | gitflow).')
@@ -573,17 +574,17 @@ open(f"{OUT}/{NAMES['aks']}-dev.yml", 'w').write(ms_dev)
 # ============================================================ MS RELEASE
 REL_EXTRA = (inp('k6-script', 'Script k6 en platform-testing-automation.')
              + inp('k6-profile', 'Perfil de carga (smoke | load | stress | spike).', req=False, default='load')
-             + inp('run-performance-on-hotfix', 'Ejecutar pruebas de carga/caos también en hotfix/*.', 'boolean', False, 'false')
-             + inp('promote-to-prod', 'TBD: liberar y desplegar a prod en este mismo run tras los gates (con aprobación).', 'boolean', False, 'false'))
+             + inp('run-performance-on-hotfix', 'Ejecutar pruebas de carga/caos también en hotfix/*.', 'boolean', False, 'false'))
 ms_rel_in = MS_IN + REL_EXTRA + inp('qa-base-url', 'URL https del servicio en qa (DAST).') \
     + inp('chaos-probe-path', 'Endpoint de negocio a mantener durante el caos.', req=False, default='/actuator/health/readiness') \
     + inp('chaos-experiments', 'Lista JSON de plantillas Litmus.', req=False, default='["experiments/web-api/pod-delete.yaml","experiments/web-api/pod-cpu-hog.yaml","experiments/web-api/pod-network-latency.yaml"]')
-ms_rel = header(f"{NAMES['aks']}-release", """# ORQUESTADOR · backend-ms · rama de estabilización -> QA (y prod en TBD).
-#   TBD: release/X.Y.Z (promote-to-prod) · GitFlow: release/X.Y.Z | hotfix/X.Y.Z
+ms_rel = header(f"{NAMES['aks']}-release", """# ORQUESTADOR · backend-ms · rama de estabilización -> QA -> versión certificada vX.Y.Z.
+#   TBD: release/X.Y.Z · GitFlow: release/X.Y.Z | hotfix/X.Y.Z
 #   validation (ejecutor, vX.Y.Z-rc.N, environments qa/release) ─ build (runtime ─ IaC values-qa/prod ─ imagen + Trivy + SBOM + firma)
 #   ─ tag rc ─ deploy qa (+smoke) ─ APIM qa
 #     ─ regresión ─ k6 ─ chaos (Litmus) ─┐
-#     ─ DAST ────────────────────────────┴─ gates (Port) ─ [TBD] workflow-backend-ms-aks-prod
+#     ─ DAST ────────────────────────────┴─ gates (Port) ─ QA sign-off (environment release: aprobación de QA
+#       → imagen rc promovida a vX.Y.Z + tag vX.Y.Z + Release pre-release). Prod: workflow-backend-ms-aks-prod con ese tag.
 #   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks: en workflow-<familia>-pr (los fixes llegan a release/* por PR).""", ms_rel_in) \
     + validation_job('release', 'ms') \
     + ms_build_job(E('needs.validation.outputs.tag'), environments='qa prod') \
@@ -612,28 +613,21 @@ ms_rel = header(f"{NAMES['aks']}-release", """# ORQUESTADOR · backend-ms · ram
 {secrets_block(AZ_NONPROD('AZURE_CLIENT_ID_QA') + PLAT)}""" \
     + dast_job('deploy-qa', E('inputs.qa-base-url')) \
     + gates_job('[validation, deploy-qa, regression-qa, performance-qa, chaos-qa, dast-qa]', ['regression-qa', 'performance-qa', 'chaos-qa', 'dast-qa']) \
-    + prod_nested_job(NAMES['aks'], f"""      stack: {E('inputs.stack')}
-      namespace: {E('inputs.namespace')}
-      service-port: {E('inputs.service-port')}
-      test-suite: {E('inputs.test-suite')}
-      openapi-path: {E('inputs.openapi-path')}
-      api-path: {E('inputs.api-path')}
-""")
+    + qa_signoff_job('image')
 open(f"{OUT}/{NAMES['aks']}-release.yml", 'w').write(ms_rel)
 
 # ============================================================ PROD helpers (ms / fn / mobile)
-PROD_COMMON_IN = (inp('rc-tag', 'rc a liberar (vX.Y.Z-rc.N). Vacío = el tag desde el que se ejecutó el workflow.', req=False, default='')
-                  + inp('service-name', 'Nombre del servicio (vacío = nombre del repositorio).', req=False, default='')
-                  + inp('require-merged-to', 'Rama que debe contener el rc (GitFlow: main). Vacío = no validar.', req=False, default='')
-                  + inp('gates-workflow', 'Workflow cuyos gates deben estar en verde para el rc (GitFlow: release.yml).', req=False, default='')
-                  + inp('backmerge-to', 'Rama destino del back-merge tras liberar (GitFlow: develop).', req=False, default=''))
+PROD_RELEASE_IN = (inp('release-tag', 'Versión certificada por QA a desplegar (vX.Y.Z, creada por el sign-off de release). Vacío = el tag desde el que se ejecutó el workflow.', req=False, default='')
+                   + inp('service-name', 'Nombre del servicio (vacío = nombre del repositorio).', req=False, default='')
+                   + inp('require-merged-to', 'Rama que debe contener el commit de la versión (GitFlow: main). Vacío = no validar.', req=False, default=''))
+PROD_COMMON_IN = PROD_RELEASE_IN + inp('backmerge-to', 'Rama destino del back-merge tras liberar (GitFlow: develop).', req=False, default='')
 
 
 def prod_validation(family, stack=True):
-    """prod: la validación incluye el release readiness del rc (integrado, gates en verde) → final-tag."""
-    return validation_job('prod', family, stack=stack, strategy=False, extra=f"""      rc-tag: {E('inputs.rc-tag')}
+    """prod: la validación incluye el release readiness de vX.Y.Z (certificada por QA, Release en pre-release de la App,
+    rc de origen y, en GitFlow, integrada en main) → final-tag y rc-tag."""
+    return validation_job('prod', family, stack=stack, strategy=False, extra=f"""      release-tag: {E('inputs.release-tag')}
       require-merged-to: {E('inputs.require-merged-to')}
-      gates-workflow: {E('inputs.gates-workflow')}
 """)
 
 
@@ -641,33 +635,6 @@ def rollback_validation(family, env_expr=None):
     return validation_job('rollback', family, stack=False, strategy=False, extra=f"""      environment: {env_expr or E('inputs.environment')}
       reason: {E('inputs.reason')}
 """)
-
-
-# Tag final DESPUÉS de la aprobación de prod: lo crea el job de deploy de prod (ya aprobado) con la App de plataforma,
-# como Release pre-release; publish lo publica (Latest + Port released) solo tras deploy + verificación + smoke.
-RELEASE_TAG_WITH = f"""
-      release-tag: {E('needs.validation.outputs.final-tag')}
-      release-source-rc: {E('needs.validation.outputs.rc-tag')}"""
-
-
-def release_final_job(kind):
-    """Sign-off de QA (environment release) + promoción de la imagen rc -> final. Sin tag ni Release (los crea prod)."""
-    reg = f"\n      registry: {C('registry')}" if kind == 'image' else ''
-    sec = AZ_NONPROD('AZURE_CLIENT_ID_CI') if kind == 'image' else [('AZURE_TENANT_ID', 'AZURE_TENANT_ID')]
-    return f"""
-  release:
-    name: Release sign-off
-    needs: [validation]
-    permissions:
-      contents: read
-      id-token: write # OIDC Azure (promoción de imagen)
-    uses: {wf('platform-release-promote')}
-    with:
-      tag: {E('needs.validation.outputs.final-tag')}
-      source-rc-tag: {E('needs.validation.outputs.rc-tag')}
-      service-name: {C('service-name')}
-      artifact-kind: {kind}{reg}
-{secrets_block(sec)}"""
 
 
 def publish_job(kind, needs, cond):
@@ -729,19 +696,19 @@ def backmerge_job(needs):
 """
 
 
-PROD_HEADER = """#   GitFlow : prod.yml manual (workflow_dispatch) desde el tag del rc o indicando rc-tag; exige rc integrado
-#             en main (PR release/* -> main completado) y release.yml en verde para ese commit.
-#   TBD     : lo invoca el orquestador de release en el mismo run tras los gates."""
+PROD_HEADER = """#   Mismo modelo en TBD y GitFlow: prod.yml manual (workflow_dispatch) con release-tag vX.Y.Z o desde ese tag.
+#   vX.Y.Z lo crea SOLO el sign-off de QA del pipeline de release (gates en verde + aprobación del environment release).
+#   GitFlow además exige el commit integrado en main (PR release/* | hotfix/* -> main completado) y hace back-merge."""
 
 # ============================================================ MS PROD
 ms_prod_in = inp('stack', 'java | nodejs | golang.') + PROD_COMMON_IN + inp('namespace', 'Namespace del servicio en AKS.') \
     + inp('service-port', 'Puerto del Service.', 'number', False, '8080') + inp('test-suite', 'Suite Karate (vacío = service-name).', req=False, default='') \
     + inp('openapi-path', 'Contrato OpenAPI (vacío = sin APIM).', req=False, default='') + inp('api-path', 'Sufijo público en APIM.', req=False, default='')
-ms_prod = header(f"{NAMES['aks']}-prod", "# ORQUESTADOR · backend-ms · PRODUCCIÓN de un rc validado.\n" + PROD_HEADER
-                 + "\n#   validation (ejecutor del squad, readiness del rc) ─ sign-off release (MISMA imagen, mismo digest) ─ deploy prod (aprobación"
-                 + "\n#   -> tag vX.Y.Z + Release pre-release -> canary + smoke) ─ APIM prod ─ publicar Release (Latest) + Port released ─ back-merge",
-                 ms_prod_in) + prod_validation('ms') + release_final_job('image') \
-    + ms_deploy_job('deploy-prod', 'Deploy prod', 'prod', '[validation, release]', E('needs.validation.outputs.final-tag'), None, release_tag=True) \
+ms_prod = header(f"{NAMES['aks']}-prod", "# ORQUESTADOR · backend-ms · PRODUCCIÓN de una versión certificada por QA (vX.Y.Z).\n" + PROD_HEADER
+                 + "\n#   validation (ejecutor del squad, readiness de vX.Y.Z) ─ deploy prod (aprobación del environment prod -> imagen vX.Y.Z,"
+                 + "\n#   mismo digest del rc -> canary + smoke) ─ APIM prod ─ publicar Release (Latest) + Port released ─ back-merge",
+                 ms_prod_in) + prod_validation('ms') \
+    + ms_deploy_job('deploy-prod', 'Deploy prod', 'prod', '[validation]', E('needs.validation.outputs.final-tag'), None) \
     + api_publish_job('api-prod', 'prod', '[validation, deploy-prod]', f"http://{C('service-name')}.{E('inputs.namespace')}.svc.cluster.local:{E('inputs.service-port')}", E('needs.validation.outputs.final-tag'), None) \
     + publish_job('image', PUBLISH_NEEDS_BACKEND, PUBLISH_IF_BACKEND) \
     + backmerge_job('[validation, deploy-prod]')
@@ -830,9 +797,8 @@ open(f"{OUT}/{NAMES['aks']}-rollback.yml", 'w').write(ms_rb)
 # ============================================================ MS · OpenShift (OCP) · ESQUELETO
 # Mismo build/imagen/seguridad que AKS; el despliegue (backend-ms-ocp-deploy) es un esqueleto que falla con un
 # mensaje claro hasta definir el mecanismo. Sin regresión/k6/chaos (port-forward y Litmus son de AKS) ni APIM.
-def ocp_deploy_job(jid, env, needs, tag_expr, change='deploy', release_tag=False, cond=None):
+def ocp_deploy_job(jid, env, needs, tag_expr, change='deploy', cond=None):
     c = f'\n    if: {cond}' if cond else ''
-    rel = RELEASE_TAG_WITH if release_tag else ''
     return f"""
   {jid}:
     name: {'Rollback' if change == 'rollback' else 'Deploy'} {env}
@@ -848,7 +814,7 @@ def ocp_deploy_job(jid, env, needs, tag_expr, change='deploy', release_tag=False
       service-port: {E('inputs.service-port')}
       image-tag: {tag_expr}
       registry: {C('registry')}
-      test-suite: {E('inputs.test-suite')}{rel}
+      test-suite: {E('inputs.test-suite')}
     secrets:
       OCP_TOKEN: {E('secrets.OCP_TOKEN')}
 """
@@ -865,10 +831,10 @@ ocp_dev = header(f"{NAMES['ocp']}-dev", """# ORQUESTADOR · backend-ms (Java | N
     + CHERRY_PICK_JOB
 open(f"{OUT}/{NAMES['ocp']}-dev.yml", 'w').write(ocp_dev)
 
-ocp_rel_in = OCP_IN + inp('promote-to-prod', 'TBD: liberar y desplegar a prod en este mismo run tras los gates (con aprobación).', 'boolean', False, 'false') \
-    + inp('qa-base-url', 'URL https del servicio en qa (DAST).')
-ocp_rel = header(f"{NAMES['ocp']}-release", """# ORQUESTADOR · backend-ms en OpenShift · rama de estabilización -> QA (y prod en TBD).
-#   validation (vX.Y.Z-rc.N) ─ build (imagen + SBOM + firma) ─ tag rc ─ deploy qa (OCP) ─ DAST ─ gates ─ [TBD] prod
+ocp_rel_in = OCP_IN + inp('qa-base-url', 'URL https del servicio en qa (DAST).')
+ocp_rel = header(f"{NAMES['ocp']}-release", """# ORQUESTADOR · backend-ms en OpenShift · rama de estabilización -> QA -> versión certificada vX.Y.Z.
+#   validation (vX.Y.Z-rc.N) ─ build (imagen + SBOM + firma) ─ tag rc ─ deploy qa (OCP) ─ DAST ─ gates
+#   ─ QA sign-off (environment release → tag vX.Y.Z + Release pre-release). Prod: workflow-backend-ms-ocp-prod con ese tag.
 #   Pendiente en OCP: regresión, k6 y chaos (hoy dependen de AKS).""" + OCP_NOTE, ocp_rel_in) \
     + validation_job('release', 'ms') \
     + ms_build_job(E('needs.validation.outputs.tag'), environments='qa prod', target='ocp') \
@@ -876,19 +842,15 @@ ocp_rel = header(f"{NAMES['ocp']}-release", """# ORQUESTADOR · backend-ms en Op
     + ocp_deploy_job('deploy-qa', 'qa', '[validation, tag-rc]', E('needs.validation.outputs.tag')) \
     + dast_job('deploy-qa', E('inputs.qa-base-url')) \
     + gates_job('[validation, deploy-qa, dast-qa]', ['dast-qa']) \
-    + prod_nested_job(NAMES['ocp'], f"""      stack: {E('inputs.stack')}
-      namespace: {E('inputs.namespace')}
-      service-port: {E('inputs.service-port')}
-      test-suite: {E('inputs.test-suite')}
-""")
+    + qa_signoff_job('image')
 open(f"{OUT}/{NAMES['ocp']}-release.yml", 'w').write(ocp_rel)
 
 ocp_prod_in = inp('stack', 'java | nodejs | golang.') + PROD_COMMON_IN + inp('namespace', 'Proyecto (namespace) del servicio en OCP.') \
     + inp('service-port', 'Puerto del Service.', 'number', False, '8080') + inp('test-suite', 'Suite Karate (vacío = service-name).', req=False, default='')
-ocp_prod = header(f"{NAMES['ocp']}-prod", "# ORQUESTADOR · backend-ms en OpenShift · PRODUCCIÓN de un rc validado.\n" + PROD_HEADER
-                  + "\n#   validation (readiness del rc) ─ sign-off release (MISMA imagen) ─ deploy prod (OCP, aprobación) ─ publicar Release ─ back-merge"
-                  + OCP_NOTE, ocp_prod_in) + prod_validation('ms') + release_final_job('image') \
-    + ocp_deploy_job('deploy-prod', 'prod', '[validation, release]', E('needs.validation.outputs.final-tag'), release_tag=True) \
+ocp_prod = header(f"{NAMES['ocp']}-prod", "# ORQUESTADOR · backend-ms en OpenShift · PRODUCCIÓN de una versión certificada por QA (vX.Y.Z).\n" + PROD_HEADER
+                  + "\n#   validation (readiness de vX.Y.Z) ─ deploy prod (OCP, aprobación) ─ publicar Release ─ back-merge"
+                  + OCP_NOTE, ocp_prod_in) + prod_validation('ms') \
+    + ocp_deploy_job('deploy-prod', 'prod', '[validation]', E('needs.validation.outputs.final-tag')) \
     + publish_job('image', '[validation, deploy-prod]', "needs.deploy-prod.result == 'success'") \
     + backmerge_job('[validation, deploy-prod]')
 open(f"{OUT}/{NAMES['ocp']}-prod.yml", 'w').write(ocp_prod)
@@ -904,9 +866,8 @@ open(f"{OUT}/{NAMES['ocp']}-rollback.yml", 'w').write(ocp_rb)
 
 
 # ============================================================ FN (Azure Functions · Python)
-def fn_deploy_job(jid, env, needs, version_expr, source, client, change='deploy', cond=None, release_tag=False):
+def fn_deploy_job(jid, env, needs, version_expr, source, client, change='deploy', cond=None):
     c = f'\n    if: {cond}' if cond else ''
-    rel = RELEASE_TAG_WITH if release_tag else ''
     sec = (AZ_NONPROD(client) if client else [('AZURE_TENANT_ID', 'AZURE_TENANT_ID')]) + PLAT + PORT
     return f"""
   {jid}:
@@ -925,7 +886,7 @@ def fn_deploy_job(jid, env, needs, version_expr, source, client, change='deploy'
       resource-group: {C('func-resource-group-' + env) if env != E('inputs.environment') else C('func-resource-group')}
       test-suite: {E('inputs.test-suite')}
       platform-client-id: {CLIENT_ID}
-      testing-ref: {C('testing-ref')}{rel}
+      testing-ref: {C('testing-ref')}
       port-enabled: {E("needs.validation.outputs.port-enabled == 'true'")}
 {secrets_block(sec)}"""
 
@@ -969,9 +930,10 @@ fn_dev = header(f"{NAMES['fn']}-dev", """# ORQUESTADOR · backend-fun (Azure Fun
 open(f"{OUT}/{NAMES['fn']}-dev.yml", 'w').write(fn_dev)
 
 fn_rel_in = FN_IN + REL_EXTRA
-fn_rel = header(f"{NAMES['fn']}-release", """# ORQUESTADOR · backend-fun · rama de estabilización -> QA (y prod en TBD).
+fn_rel = header(f"{NAMES['fn']}-release", """# ORQUESTADOR · backend-fun · rama de estabilización -> QA -> versión certificada vX.Y.Z.
 #   validation (ejecutor, vX.Y.Z-rc.N, environments qa/release) ─ build (zip) ─ tag rc (pre-release con el zip) ─ deploy qa (+smoke) ─ APIM qa
-#   ─ regresión ─ k6 (k6-operator en AKS qa contra la Function) ─ DAST ─ gates ─ [TBD] workflow-backend-fun-prod
+#   ─ regresión ─ k6 (k6-operator en AKS qa contra la Function) ─ DAST ─ gates ─ QA sign-off (environment release
+#   → tag vX.Y.Z + Release pre-release con el MISMO zip del rc). Prod: workflow-backend-fun-prod con ese tag.
 #   (Chaos Litmus no aplica a PaaS; resiliencia de Functions: Azure Chaos Studio, fuera de este pipeline)
 #   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks: en workflow-<familia>-pr (PR al día con la rama base + nocturno), no aquí.""", fn_rel_in) \
     + validation_job('release', 'fn') \
@@ -983,19 +945,16 @@ fn_rel = header(f"{NAMES['fn']}-release", """# ORQUESTADOR · backend-fun · ram
     + perf_job('[validation, deploy-qa, regression-qa]', E('needs.deploy-qa.outputs.url')) \
     + dast_job('deploy-qa', E('needs.deploy-qa.outputs.url')) \
     + gates_job('[validation, deploy-qa, regression-qa, performance-qa, dast-qa]', ['regression-qa', 'performance-qa', 'dast-qa']) \
-    + prod_nested_job(NAMES['fn'], f"""      test-suite: {E('inputs.test-suite')}
-      openapi-path: {E('inputs.openapi-path')}
-      api-path: {E('inputs.api-path')}
-""")
+    + qa_signoff_job('assets')
 open(f"{OUT}/{NAMES['fn']}-release.yml", 'w').write(fn_rel)
 
 fn_prod_in = PROD_COMMON_IN + inp('test-suite', 'Suite Karate (vacío = service-name).', req=False, default='') \
     + inp('openapi-path', 'Contrato OpenAPI (vacío = sin APIM).', req=False, default='') + inp('api-path', 'Sufijo público en APIM.', req=False, default='')
-fn_prod = header(f"{NAMES['fn']}-prod", "# ORQUESTADOR · backend-fun · PRODUCCIÓN de un rc validado.\n" + PROD_HEADER
-                 + "\n#   validation (ejecutor del squad, readiness del rc) ─ sign-off release ─ deploy prod (aprobación -> tag vX.Y.Z + Release pre-release con el MISMO zip"
-                 + "\n#   del rc, sha256 verificado -> slot staging + smoke -> swap) ─ APIM ─ publicar Release (Latest) + Port released ─ back-merge",
-                 fn_prod_in) + prod_validation('fn', stack=False) + release_final_job('assets') \
-    + fn_deploy_job('deploy-prod', 'prod', '[validation, release]', E('needs.validation.outputs.final-tag'), 'release', None, release_tag=True) \
+fn_prod = header(f"{NAMES['fn']}-prod", "# ORQUESTADOR · backend-fun · PRODUCCIÓN de una versión certificada por QA (vX.Y.Z).\n" + PROD_HEADER
+                 + "\n#   validation (ejecutor del squad, readiness de vX.Y.Z) ─ deploy prod (aprobación -> zip del Release vX.Y.Z, el MISMO del rc,"
+                 + "\n#   sha256 verificado -> slot staging + smoke -> swap) ─ APIM ─ publicar Release (Latest) + Port released ─ back-merge",
+                 fn_prod_in) + prod_validation('fn', stack=False) \
+    + fn_deploy_job('deploy-prod', 'prod', '[validation]', E('needs.validation.outputs.final-tag'), 'release', None) \
     + api_publish_job('api-prod', 'prod', '[validation, deploy-prod]', E('needs.deploy-prod.outputs.url'), E('needs.validation.outputs.final-tag'), None) \
     + publish_job('assets', PUBLISH_NEEDS_BACKEND, PUBLISH_IF_BACKEND) \
     + backmerge_job('[validation, deploy-prod]')
@@ -1101,8 +1060,7 @@ def mobile_build_job(platform, framework, cond=None):
 {secrets_block([(s, s) for s in SIGN_SECRETS[platform] + ['DYNATRACE_API_TOKEN']])}"""
 
 
-def mobile_distribute_job(platform, stage, needs, build_expr="needs.validation.outputs.build-number", version_expr='needs.validation.outputs.version', binaries=True, firebase=True, release_tag=False, extra=''):
-    rel = f"\n      platform-client-id: {CLIENT_ID}{RELEASE_TAG_WITH}" if release_tag else ''
+def mobile_distribute_job(platform, stage, needs, build_expr="needs.validation.outputs.build-number", version_expr='needs.validation.outputs.version', binaries=True, firebase=True, extra=''):
     fb = E(f'inputs.firebase-app-id-{platform}')
     b = f"\n      binaries-artifact: mobile-{platform}" if binaries else ''
     fbl = f"\n      firebase-app-id: {fb}\n      gcp-wif-provider: {C('gcp-wif-provider')}\n      gcp-service-account: {C('gcp-service-account')}" if firebase else ''
@@ -1120,9 +1078,9 @@ def mobile_distribute_job(platform, stage, needs, build_expr="needs.validation.o
       service-name: {C('service-name')}
       bundle-id: {E(BUNDLE[platform])}
       version-name: {E(version_expr)}
-      build-number: {E(build_expr)}{b}{fbl}{rel}{extra}
+      build-number: {E(build_expr)}{b}{fbl}{extra}
       port-enabled: {E("needs.validation.outputs.port-enabled == 'true'")}
-{secrets_block([(s, s) for s in STORE_SECRETS[platform]] + (KOBITON if stage in ('dev', 'qa') else []) + (PLAT if release_tag else []) + PORT)}"""
+{secrets_block([(s, s) for s in STORE_SECRETS[platform]] + (KOBITON if stage in ('dev', 'qa') else []) + PORT)}"""
 
 
 KOBITON = [('KOBITON_USERNAME', 'KOBITON_USERNAME'), ('KOBITON_API_KEY', 'KOBITON_API_KEY')]
@@ -1209,15 +1167,13 @@ def gen_mobile(stack):
 
     # ---- RELEASE
     rel_in = IN + inp('kobiton-suite', 'Suite E2E en platform-testing-automation/mobile.') \
-        + inp('promote-to-prod', 'TBD: promover a stores en este mismo run tras los gates (con aprobación).', 'boolean', False, 'false') \
         + (inp('play-rollout', 'Fracción inicial del rollout en Google Play (0.01-1.0).', req=False, default='0.1') if has_android else '')
     builds = ', '.join(f'build-{p}' for p in plats)
     gate_needs = ', '.join(['validation', 'tag-rc'] + [f'qa-{p}' for p in plats] + [f'e2e-{p}' for p in plats])
-    nested = (f"      android-package: {E('inputs.android-package')}\n      play-rollout: {E('inputs.play-rollout')}\n" if has_android else '') \
-        + (f"      ios-bundle-id: {E('inputs.ios-bundle-id')}\n" if has_ios else '')
-    rel = header(f'{N}-release', f"""# ORQUESTADOR · mobile · {label} · rama de estabilización -> QA (y stores en TBD).
+    rel = header(f'{N}-release', f"""# ORQUESTADOR · mobile · {label} · rama de estabilización -> QA -> versión certificada vX.Y.Z.
 #   validation (rc + build number, environments qa/release) ─ build firmado + símbolos a Dynatrace ─ tag rc (pre-release con binarios)
-#   ─ {' + '.join(['Play internal' if p == 'android' else 'TestFlight' for p in plats])} + Firebase qa-team + Kobiton ─ E2E Kobiton ─ gates ─ [TBD] {N}-prod""", rel_in) \
+#   ─ {' + '.join(['Play internal' if p == 'android' else 'TestFlight' for p in plats])} + Firebase qa-team + Kobiton ─ E2E Kobiton ─ gates
+#   ─ QA sign-off (environment release → tag vX.Y.Z + Release pre-release con los binarios del rc). Stores: {N}-prod con ese tag.""", rel_in) \
         + validation_job('release', 'mobile', stack=stack) \
         + ''.join(mobile_build_job(p, framework) for p in plats) + f"""
   tag-rc:
@@ -1254,7 +1210,7 @@ def gen_mobile(stack):
           if echo "$NEEDS" | jq -e '[.[].result] | all(. == "success")' >/dev/null; then P=true; else P=false; fi
           echo "passed=$P" >> "$GITHUB_OUTPUT"
           [[ "$P" == "true" ]] || {{ echo "::error::Gates de qa no aprobados"; exit 1; }}
-""" + prod_nested_job(N, nested)
+""" + qa_signoff_job('assets')
     open(f'{OUT}/{N}-release.yml', 'w').write(rel)
 
     # ---- PROD
@@ -1265,11 +1221,11 @@ def gen_mobile(stack):
     prod_jobs = ', '.join(f'prod-{p}' for p in plats)
     publish_if = PUBLISH_IF_MOBILE if len(plats) > 1 else f"needs.prod-{plats[0]}.result == 'success'"
     bi_out = ''.join(f"\n      {p}: {E(f'steps.bi.outputs.{p}')}" for p in plats)
-    prod = header(f'{N}-prod', f"# ORQUESTADOR · mobile · {label} · PRODUCCIÓN (stores) de un rc validado: se promueve el MISMO build.\n" + PROD_HEADER
-                  + "\n#   validation (readiness del rc) ─ sign-off release ─ "
+    prod = header(f'{N}-prod', f"# ORQUESTADOR · mobile · {label} · PRODUCCIÓN (stores) de una versión certificada por QA: se promueve el MISMO build del rc.\n" + PROD_HEADER
+                  + "\n#   validation (readiness de vX.Y.Z) ─ "
                   + ' · '.join(['Play: internal -> production (rollout escalonado)' if p == 'android' else 'App Store: revisión + phased release' for p in plats])
-                  + "\n#   (tras la aprobación de prod: tag vX.Y.Z + Release pre-release con los assets del rc) ─ publicar Release (Latest) ─ back-merge",
-                  prod_in) + prod_validation('mobile', stack=stack) + release_final_job('assets') + f"""
+                  + " (aprobación del environment prod) ─ publicar Release (Latest) ─ back-merge",
+                  prod_in) + prod_validation('mobile', stack=stack) + f"""
   build-info:
     name: Read RC builds
     needs: validation
@@ -1304,8 +1260,8 @@ def gen_mobile(stack):
             [[ -f "bi/build-info-$p.json" ]] || {{ echo "::error::El rc $RC no tiene build-info-$p.json"; exit 1; }}
             echo "$p=$(jq -r .buildNumber "bi/build-info-$p.json")" >> "$GITHUB_OUTPUT"
           done
-""" + ''.join(mobile_distribute_job(p, 'prod', '[validation, release, build-info]', f'needs.build-info.outputs.{p}', 'needs.validation.outputs.version',
-                                    False, False, release_tag=True, extra=(f"\n      play-rollout: {E('inputs.play-rollout')}" if p == 'android' else ''))
+""" + ''.join(mobile_distribute_job(p, 'prod', '[validation, build-info]', f'needs.build-info.outputs.{p}', 'needs.validation.outputs.version',
+                                    False, False, extra=(f"\n      play-rollout: {E('inputs.play-rollout')}" if p == 'android' else ''))
               for p in plats) \
         + publish_job('assets', f'[validation, {prod_jobs}]', publish_if) \
         + backmerge_job(f'[validation, {prod_jobs}]').replace("    if: inputs.backmerge-to != ''",
@@ -1381,9 +1337,8 @@ LIB_TOOL_WITH = f"""      working-directory: {E('inputs.working-directory')}
 """
 
 
-def lib_publish_job(jid, name, stage, needs, tag_expr, cond=None, rc_expr=None):
+def lib_publish_job(jid, name, stage, needs, tag_expr, cond=None):
     c = f'\n    if: {cond}' if cond else ''
-    rel = f"      release-source-rc: {rc_expr}\n      platform-client-id: {CLIENT_ID}\n" if rc_expr else ''
     return f"""
   {jid}:
     name: {name}
@@ -1396,7 +1351,7 @@ def lib_publish_job(jid, name, stage, needs, tag_expr, cond=None, rc_expr=None):
       stage: {stage}
       stack: {E('inputs.stack')}
       tag: {tag_expr}
-{rel}{LIB_TOOL_WITH}{secrets_block(NEXUS + (PLAT if rc_expr else []))}"""
+{LIB_TOOL_WITH}{secrets_block(NEXUS)}"""
 
 
 LIB_QUALITY_JOB = f"""
@@ -1436,11 +1391,11 @@ lib_dev = header(f"{NAMES['lib']}-dev", """# ORQUESTADOR · library · Trunk-Bas
     + CHERRY_PICK_JOB
 open(f"{OUT}/{NAMES['lib']}-dev.yml", 'w').write(lib_dev)
 
-lib_rel = header(f"{NAMES['lib']}-release", """# ORQUESTADOR · library · Trunk-Based Development · release/X.Y.Z -> rc -> versión final en GitHub Packages.
-#   validation (vX.Y.Z-rc.N, environments qa + prod) ─ publish-rc (environment qa · npm dist-tag rc) ─ tag rc
-#   ─ [promote-to-prod] publish-prod: environment prod (aprobación) · vX.Y.Z del MISMO commit del rc (npm dist-tag latest)
-#     + tag final + GitHub Release con las notas del CHANGELOG. La rama release no se fusiona de vuelta.""",
-                 LIB_IN + inp('promote-to-prod', 'Publicar la versión final vX.Y.Z tras el rc (con aprobación del environment prod).', 'boolean', False, 'false')) \
+lib_rel = header(f"{NAMES['lib']}-release", """# ORQUESTADOR · library · Trunk-Based Development · release/X.Y.Z -> rc -> versión certificada vX.Y.Z.
+#   validation (vX.Y.Z-rc.N, environments qa + release) ─ publish-rc (environment qa · npm dist-tag rc) ─ tag rc
+#   ─ QA sign-off (environment release: aprobación de QA → tag vX.Y.Z sobre el commit del rc + Release pre-release).
+#   Publicación de vX.Y.Z en GitHub Packages: workflow-library-prod con ese tag. La rama release no se fusiona de vuelta.""",
+                 LIB_IN) \
     + validation_job('release', 'library') \
     + lib_publish_job('publish-rc', 'Publish rc', 'qa', 'validation', C('tag')) + f"""
   tag-rc:
@@ -1453,9 +1408,21 @@ lib_rel = header(f"{NAMES['lib']}-release", """# ORQUESTADOR · library · Trunk
     with:
       tag: {C('tag')}
       platform-client-id: {CLIENT_ID}
-{secrets_block(PLAT)}""" + lib_publish_job('publish-prod', 'Publish prod', 'prod', '[validation, tag-rc]',
-                      E("format('v{0}', needs.validation.outputs.version)"), cond='inputs.promote-to-prod', rc_expr=C('tag'))
+{secrets_block(PLAT)}""" + qa_signoff_job('package', '[validation, tag-rc]', None)
 open(f"{OUT}/{NAMES['lib']}-release.yml", 'w').write(lib_rel)
+
+# Librerías sin back-merge (TBD) ni require-merged-to: el commit del rc ya está en release/X.Y.Z cortada desde main
+lib_prod_in = LIB_STACK_IN + inp('release-tag', 'Versión certificada por QA a publicar (vX.Y.Z, creada por el sign-off de release). Vacío = el tag desde el que se ejecutó el workflow.', req=False, default='') \
+    + inp('service-name', 'Nombre de la librería (vacío = nombre del repositorio).', req=False, default='') \
+    + inp('require-merged-to', 'Rama que debe contener el commit de la versión. Vacío = no validar.', req=False, default='') + LIB_TOOL_IN
+lib_prod = header(f"{NAMES['lib']}-prod", """# ORQUESTADOR · library · PRODUCCIÓN de una versión certificada por QA (vX.Y.Z).
+#   Mismo modelo que el resto de familias: prod.yml manual (workflow_dispatch) con release-tag vX.Y.Z o desde ese tag.
+#   validation (ejecutor del squad, readiness de vX.Y.Z) ─ publish-prod (environment prod con aprobación · vX.Y.Z desde el
+#   commit del tag, el MISMO del rc · npm dist-tag latest) ─ publicar Release (Latest).""", lib_prod_in) \
+    + prod_validation('library') \
+    + lib_publish_job('publish-prod', 'Publish prod', 'prod', 'validation', C('final-tag')) \
+    + publish_job('package', '[validation, publish-prod]', "needs.publish-prod.result == 'success'")
+open(f"{OUT}/{NAMES['lib']}-prod.yml", 'w').write(lib_prod)
 
 
 for _stack in MOBILE_PLATFORMS:

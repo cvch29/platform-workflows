@@ -1,9 +1,11 @@
 name: platform-release-promote
 
-# [platform-engineering] Producción · paso 1 de 3 (orquestadores workflow-*-prod): sign-off de QA (environment release)
-# y, para imágenes, promoción de la MISMA imagen del rc a vX.Y.Z (mismo digest). NO crea tag ni Release: el tag vX.Y.Z
-# y el Release (pre-release) los crea el deploy de prod DESPUÉS de la aprobación del environment prod (paso 2);
-# platform-release-publish lo publica tras verificar prod (paso 3).
+# [platform-engineering] Sign-off de QA · último paso de los orquestadores workflow-*-release (todas las familias).
+#   Corre solo si los gates de qa pasaron y espera la aprobación del environment `release` (reviewers: QA).
+#   Tras la aprobación: promoción de la MISMA imagen del rc a vX.Y.Z (mismo digest) y tag final vX.Y.Z sobre el commit
+#   del rc + GitHub Release en PRE-RELEASE (Function / móvil: con los assets del rc, sha256 verificado).
+#   vX.Y.Z = versión certificada por QA: workflow-*-prod solo despliega estos tags y publica el Release (Latest) tras
+#   verificar prod. Una versión certificada no admite más rc: un arreglo posterior sale como nueva versión.
 on:
   workflow_call:
     inputs:
@@ -12,7 +14,7 @@ on:
         type: string
         required: true
       source-rc-tag:
-        description: "rc que se promueve (vX.Y.Z-rc.N)."
+        description: "rc que se certifica (vX.Y.Z-rc.N). Debe ser el último rc de la versión."
         type: string
         required: true
       service-name:
@@ -25,10 +27,14 @@ on:
         required: false
         default: ""
       artifact-kind:
-        description: "image (ACR, microservicios) | assets (Function / móvil: solo sign-off)."
+        description: "image (ACR, microservicios) | assets (Function / móvil: assets del rc al Release final) | package (librería)."
         type: string
         required: false
         default: "image"
+      platform-client-id:
+        description: "Client ID de la GitHub App de plataforma (variable PLATFORM_APP_CLIENT_ID): crea el tag final."
+        type: string
+        required: true
     secrets:
       AZURE_CLIENT_ID:
         description: "Client ID con permisos de import en ACR (artifact-kind image)."
@@ -39,25 +45,32 @@ on:
       AZURE_SUBSCRIPTION_ID:
         description: "Subscription ID."
         required: false
+      PLATFORM_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de plataforma."
+        required: true
     outputs:
       digest:
-        description: "Digest de la imagen promovida (vacío si artifact-kind es assets)."
+        description: "Digest de la imagen promovida (vacío si artifact-kind no es image)."
         value: ${{ jobs.promote.outputs.digest }}
+      tag:
+        description: "Tag final creado (vX.Y.Z)."
+        value: ${{ jobs.promote.outputs.tag }}
 
 permissions:
   contents: read
 
 jobs:
   promote:
-    name: Release sign-off · ${{ inputs.tag }}
+    name: QA sign-off · ${{ inputs.tag }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    environment: release # sign-off de QA (reviewers opcionales)
+    environment: release # aprobación de QA (reviewers del environment)
     permissions:
       contents: read
-      id-token: write
+      id-token: write # OIDC Azure (promoción de imagen)
     outputs:
       digest: ${{ steps.promote.outputs.digest }}
+      tag: ${{ inputs.tag }}
     steps:
       - name: Validate inputs
         env:
@@ -65,11 +78,44 @@ jobs:
           RC: ${{ inputs.source-rc-tag }}
           KIND: ${{ inputs.artifact-kind }}
           REGISTRY: ${{ inputs.registry }}
+          CLIENT_ID: ${{ inputs.platform-client-id }}
         run: |
           set -euo pipefail
-          [[ "$KIND" =~ ^(image|assets)$ ]] || { echo "::error::artifact-kind debe ser image|assets"; exit 1; }
+          [[ "$KIND" =~ ^(image|assets|package)$ ]] || { echo "::error::artifact-kind debe ser image|assets|package"; exit 1; }
           [[ "$KIND" != "image" || -n "$REGISTRY" ]] || { echo "::error::registry requerido para artifact-kind image"; exit 1; }
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$RC" == "$TAG"-rc.* ]] || { echo "::error::tag final o source-rc-tag inválido"; exit 1; }
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$RC" =~ ^${TAG//./\\.}-rc\.[0-9]+$ ]] || { echo "::error::tag final o source-rc-tag inválido"; exit 1; }
+          [[ "$CLIENT_ID" =~ ^([0-9]{1,12}|Iv[0-9A-Za-z.]{6,40})$ ]] || { echo "::error::platform-client-id requerido (variable PLATFORM_APP_CLIENT_ID)"; exit 1; }
+
+      # Token de la App de plataforma: el tag final y su Release quedan a nombre de la App (prod lo verifica)
+      - name: Token · release
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+
+      - name: GitHub API client
+        uses: cvch29/platform-actions/shared/github-api@main
+
+      # Un run de release más nuevo (otro rc de la misma versión) invalida este sign-off: solo se certifica el último rc
+      - name: Check latest RC
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          TAG: ${{ inputs.tag }}
+          RC: ${{ inputs.source-rc-tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          github_api() { bash "$GITHUB_API_SH" "$@"; }
+          LAST=$(github_api "repos/$REPO/git/matching-refs/tags/$TAG-rc." --jq '.[].ref' | sed 's|^refs/tags/||' \
+            | grep -E "^${TAG//./\\.}-rc\.[0-9]+$" | sort -t. -k4 -n | tail -1)
+          [[ "$LAST" == "$RC" ]] || { echo "::error::Solo se certifica el último rc de $TAG ($LAST), no $RC"; exit 1; }
+          if STATE=$(github_api release view "$TAG" --repo "$REPO" --jq 'if .draft or .prerelease then "pending" else "published" end' 2>/dev/null); then
+            [[ "$STATE" != "published" ]] || { echo "::error::$TAG ya está liberada en prod"; exit 1; }
+          fi
 
       # - name: Azure login
       #   if: inputs.artifact-kind == 'image'
@@ -89,12 +135,22 @@ jobs:
       #     source-tag: ${{ inputs.source-rc-tag }}
       #     target-tag: ${{ inputs.tag }}
 
-      # - name: Summary
-      #   env:
-      #     TAG: ${{ inputs.tag }}
-      #     RC: ${{ inputs.source-rc-tag }}
-      #   run: |
-      #     {
-      #       echo "### Sign-off de \`$RC\` ✔"
-      #       echo "El tag \`$TAG\` y su Release (pre-release) se crean en el deploy de prod, después de la aprobación del environment **prod**."
-      #     } >> "$GITHUB_STEP_SUMMARY"
+      # Idempotente: re-ejecutar el job con el tag ya creado sobre el mismo commit continúa sin error
+      - name: Tag ${{ inputs.tag }}
+        uses: cvch29/platform-actions/shared/release-tag@main
+        with:
+          github-token: ${{ steps.token.outputs.token }}
+          tag: ${{ inputs.tag }}
+          source-rc-tag: ${{ inputs.source-rc-tag }}
+          prerelease: "true"
+          copy-rc-assets: ${{ inputs.artifact-kind == 'assets' && 'true' || 'false' }}
+
+      - name: Summary
+        env:
+          TAG: ${{ inputs.tag }}
+          RC: ${{ inputs.source-rc-tag }}
+        run: |
+          {
+            echo "### QA sign-off de \`$RC\` ✔ → \`$TAG\`"
+            echo "Versión certificada (Release en pre-release). Despliegue: **Actions → prod → Run workflow** con \`release-tag: $TAG\`."
+          } >> "$GITHUB_STEP_SUMMARY"

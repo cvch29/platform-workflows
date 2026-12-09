@@ -7,7 +7,7 @@ name: shared-validation
 #   3) ejecutor ....... permiso en el repo; manual / prod / rollback: squad dueño o plataforma; bots de confianza
 #   4) environments ... el GitHub Environment del ambiente destino existe en el repo
 #   5) cambios ........ qué cambió (app / CI / docs) en PR y dev
-#   6) versión ........ dev vX.Y.Z-dev.N · release vX.Y.Z-rc.N · prod: readiness del rc → vX.Y.Z
+#   6) versión ........ dev vX.Y.Z-dev.N · release vX.Y.Z-rc.N (→ vX.Y.Z en el sign-off de QA) · prod: readiness de vX.Y.Z
 #   7) PR / nocturno .. gitleaks · linters de workflows si cambió .github/
 # Es el ÚNICO lugar que lee vars.* y comprueba secretos (recibe `secrets: inherit` del orquestador).
 on:
@@ -46,18 +46,13 @@ on:
         type: string
         required: false
         default: ""
-      rc-tag:
-        description: "Solo prod: rc a liberar (vacío = el tag desde el que se ejecutó)."
+      release-tag:
+        description: "Solo prod: versión certificada por QA a desplegar (vX.Y.Z; vacío = el tag desde el que se ejecutó)."
         type: string
         required: false
         default: ""
       require-merged-to:
-        description: "Solo prod: rama que debe contener el rc (GitFlow: main)."
-        type: string
-        required: false
-        default: ""
-      gates-workflow:
-        description: "Solo prod: workflow cuyos gates deben estar en verde para el rc (GitFlow: release.yml)."
+        description: "Solo prod: rama que debe contener el commit de la versión (GitFlow: main)."
         type: string
         required: false
         default: ""
@@ -101,10 +96,10 @@ on:
         description: "Build number monótono (móvil)."
         value: ${{ jobs.validation.outputs.build-number }}
       rc-tag:
-        description: "Solo prod: rc validado."
+        description: "Solo prod: rc certificado del que proviene la versión (vX.Y.Z-rc.N)."
         value: ${{ jobs.validation.outputs.rc-tag }}
       final-tag:
-        description: "Solo prod: tag final vX.Y.Z."
+        description: "Solo prod: tag final vX.Y.Z (certificado por QA)."
         value: ${{ jobs.validation.outputs.final-tag }}
       # ---- configuración
       service-name:
@@ -214,7 +209,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      actions: read # readiness (runs de gates) y lectura de environments
+      actions: read # lectura de environments
       pull-requests: read # archivos del PR
     outputs:
       environment: ${{ steps.ctx.outputs.environment }}
@@ -229,7 +224,7 @@ jobs:
       version: ${{ steps.version.outputs.version || steps.readiness.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
       build-number: ${{ steps.version.outputs.build-number }}
-      rc-tag: ${{ steps.rc.outputs.tag }}
+      rc-tag: ${{ steps.readiness.outputs.rc-tag }}
       final-tag: ${{ steps.readiness.outputs.final-tag }}
       service-name: ${{ steps.cfg.outputs.service-name }}
       sonar-host-url: ${{ steps.cfg.outputs.sonar-host-url }}
@@ -319,7 +314,7 @@ jobs:
               EXPECTED="${REF#*/}"; EXPECTED="${EXPECTED#v}"; [[ "$REF" != hotfix/* ]] || HOTFIX=true
               ENVIRONMENT=qa ;;
             prod)
-              [[ "$EVENT" =~ ^(push|workflow_dispatch)$ ]] || { echo "::error::prod: solo workflow_dispatch (GitFlow) o anidado desde release (TBD)"; exit 1; }
+              [[ "$EVENT" == "workflow_dispatch" ]] || { echo "::error::prod: solo workflow_dispatch (prod.yml con la versión certificada vX.Y.Z)"; exit 1; }
               ENVIRONMENT=prod ;;
             rollback)
               [[ "$EVENT" == "workflow_dispatch" ]] || { echo "::error::rollback: solo workflow_dispatch"; exit 1; }
@@ -533,11 +528,9 @@ jobs:
           ENVIRONMENT: ${{ steps.ctx.outputs.environment }}
         run: |
           set -euo pipefail
-          # release: qa (deploy) + release (sign-off de QA del rc)
+          # release: qa (deploy / rc) + release (sign-off de QA que crea el tag final). Igual en todas las familias.
           github_api() { bash "$GITHUB_API_SH" "$@"; }
           ENVS="$ENVIRONMENT"; [[ "$STAGE" != "release" ]] || ENVS="qa release"
-          # library (TBD): rc en qa y versión final en prod dentro del mismo run de release
-          [[ "$FAMILY" != "library" || "$STAGE" != "release" ]] || ENVS="qa prod"
           for e in $ENVS; do
             if OUT=$(github_api "repos/$REPO/environments/$e" --silent 2>&1); then
               echo "Environment $e: OK"
@@ -566,29 +559,31 @@ jobs:
           mode: ${{ inputs.stage == 'dev' && 'dev' || 'rc' }}
           expected-version: ${{ steps.ctx.outputs.expected-version }}
 
-      - name: Find RC
-        id: rc
+      - name: Find release
+        id: release
         if: inputs.stage == 'prod'
         env:
-          INPUT_RC: ${{ inputs.rc-tag }}
+          INPUT_TAG: ${{ inputs.release-tag }}
           REF_TYPE: ${{ github.ref_type }}
           REF: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          RC="$INPUT_RC"
-          [[ -n "$RC" || "$REF_TYPE" != "tag" ]] || RC="$REF"
-          [[ "$RC" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]] || { echo "::error::Indica rc-tag (vX.Y.Z-rc.N) o ejecuta el workflow desde el tag del rc"; exit 1; }
-          echo "tag=$RC" >> "$GITHUB_OUTPUT"
+          TAG="$INPUT_TAG"
+          [[ -n "$TAG" || "$REF_TYPE" != "tag" ]] || TAG="$REF"
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+            || { echo "::error::Indica release-tag (vX.Y.Z, creado por el sign-off de QA en release) o ejecuta prod desde ese tag"; exit 1; }
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
-      - name: Check RC readiness
+      # Gates de qa y aprobación de QA ya ocurrieron: el tag final solo existe si el sign-off de release lo creó
+      - name: Check release readiness
         id: readiness
         if: inputs.stage == 'prod'
         uses: cvch29/platform-actions/platform-engineering/release-readiness@main
         with:
-          rc-tag: ${{ steps.rc.outputs.tag }}
+          release-tag: ${{ steps.release.outputs.tag }}
           github-token: ${{ steps.read-token.outputs.token || github.token }}
           require-merged-to: ${{ inputs.require-merged-to }}
-          gates-workflow: ${{ inputs.gates-workflow }}
+          app-slug: ${{ steps.read-token.outputs.app-slug }}
 
       # ------------------------------------------------------------------ 7) verificación (pr / nocturno / manual)
       - name: Secret scan
