@@ -115,30 +115,31 @@ jobs:
       PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
       PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
 
-  api-prod:
-    name: APIM prod
-    needs: [validation, deploy-prod]
-    if: inputs.openapi-path != ''
-    permissions:
-      contents: read
-      id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/backend-api-publish.yml@main
-    with:
-      environment: prod
-      spec-path: ${{ inputs.openapi-path }}
-      api-id: ${{ needs.validation.outputs.service-name }}
-      api-path: ${{ inputs.api-path }}
-      service-url: ${{ needs.deploy-prod.outputs.url }}
-      version-label: ${{ needs.validation.outputs.final-tag }}
-      apim-resource-group: ${{ needs.validation.outputs.apim-resource-group }}
-      apim-name-prefix: ${{ needs.validation.outputs.apim-name-prefix }}
-    secrets:
-      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+  # TEMPORAL · APIM desactivado (APIM_ENABLED = False en el generador)
+  # api-prod:
+  #   name: APIM prod
+  #   needs: [validation, deploy-prod]
+  #   if: inputs.openapi-path != ''
+  #   permissions:
+  #     contents: read
+  #     id-token: write
+  #   uses: cvch29/platform-workflows/.github/workflows/backend-api-publish.yml@main
+  #   with:
+  #     environment: prod
+  #     spec-path: ${{ inputs.openapi-path }}
+  #     api-id: ${{ needs.validation.outputs.service-name }}
+  #     api-path: ${{ inputs.api-path }}
+  #     service-url: ${{ needs.deploy-prod.outputs.url }}
+  #     version-label: ${{ needs.validation.outputs.final-tag }}
+  #     apim-resource-group: ${{ needs.validation.outputs.apim-resource-group }}
+  #     apim-name-prefix: ${{ needs.validation.outputs.apim-name-prefix }}
+  #   secrets:
+  #     AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
 
   publish:
     name: Publicar release
-    needs: [validation, deploy-prod, api-prod]
-    if: always() && needs.deploy-prod.result == 'success' && needs.api-prod.result != 'failure' && needs.api-prod.result != 'cancelled'
+    needs: [validation, deploy-prod]
+    if: needs.deploy-prod.result == 'success'
     permissions:
       contents: write # Release pre-release -> Latest
     uses: cvch29/platform-workflows/.github/workflows/platform-release-publish.yml@main

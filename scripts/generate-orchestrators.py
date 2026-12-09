@@ -171,7 +171,24 @@ def ms_deploy_job(jid, name, env, needs, tag_expr, client, cond=None, release_ta
 {secrets_block(sec)}"""
 
 
+# TEMPORAL: publicación en APIM desactivada mientras se valida el E2E. Los jobs api-dev / api-qa / api-prod se
+# generan COMENTADOS y publish deja de esperar a api-prod. Para reactivar: APIM_ENABLED = True y regenerar.
+APIM_ENABLED = False
+
+
+def commented(job, reason):
+    """Devuelve el job YAML comentado línea a línea (para reactivarlo basta con regenerar con el flag en True)."""
+    lines = [ln for ln in job.split("\n")]
+    body = "\n".join(("  # " + ln[2:]) if ln.strip() else ln for ln in lines)
+    return f"\n  # {reason}{body}"
+
+
 def api_publish_job(jid, env, needs, url_expr, tag_expr, client):
+    job = _api_publish_job(jid, env, needs, url_expr, tag_expr, client)
+    return job if APIM_ENABLED else commented(job, "TEMPORAL · APIM desactivado (APIM_ENABLED = False en el generador)")
+
+
+def _api_publish_job(jid, env, needs, url_expr, tag_expr, client):
     sec = (AZ_NONPROD(client) if client else [('AZURE_TENANT_ID', 'AZURE_TENANT_ID')])
     return f"""
   {jid}:
@@ -635,7 +652,9 @@ def publish_job(kind, needs, cond):
 {secrets_block(PORT)}"""
 
 
-PUBLISH_IF_BACKEND = "always() && needs.deploy-prod.result == 'success' && needs.api-prod.result != 'failure' && needs.api-prod.result != 'cancelled'"
+PUBLISH_IF_BACKEND = ("always() && needs.deploy-prod.result == 'success' && needs.api-prod.result != 'failure' && needs.api-prod.result != 'cancelled'"
+                      if APIM_ENABLED else "needs.deploy-prod.result == 'success'")
+PUBLISH_NEEDS_BACKEND = '[validation, deploy-prod, api-prod]' if APIM_ENABLED else '[validation, deploy-prod]'
 PUBLISH_IF_MOBILE = ("always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')"
                      " && (needs.prod-android.result == 'success' || needs.prod-ios.result == 'success')")
 
@@ -685,7 +704,7 @@ ms_prod = header('pipeline-ms-prod', "# ORQUESTADOR · backend-ms · PRODUCCIÓN
                  ms_prod_in) + prod_validation('ms') + release_final_job('image') \
     + ms_deploy_job('deploy-prod', 'Deploy prod', 'prod', '[validation, release]', E('needs.validation.outputs.final-tag'), None, release_tag=True) \
     + api_publish_job('api-prod', 'prod', '[validation, deploy-prod]', f"http://{C('service-name')}.{E('inputs.namespace')}.svc.cluster.local:{E('inputs.service-port')}", E('needs.validation.outputs.final-tag'), None) \
-    + publish_job('image', '[validation, deploy-prod, api-prod]', PUBLISH_IF_BACKEND) \
+    + publish_job('image', PUBLISH_NEEDS_BACKEND, PUBLISH_IF_BACKEND) \
     + backmerge_job('[validation, deploy-prod]')
 open(f'{OUT}/pipeline-ms-prod.yml', 'w').write(ms_prod)
 
@@ -861,7 +880,7 @@ fn_prod = header('pipeline-fn-prod', "# ORQUESTADOR · backend-fun · PRODUCCIÓ
                  fn_prod_in) + prod_validation('fn', stack=False) + release_final_job('assets') \
     + fn_deploy_job('deploy-prod', 'prod', '[validation, release]', E('needs.validation.outputs.final-tag'), 'release', None, release_tag=True) \
     + api_publish_job('api-prod', 'prod', '[validation, deploy-prod]', E('needs.deploy-prod.outputs.url'), E('needs.validation.outputs.final-tag'), None) \
-    + publish_job('assets', '[validation, deploy-prod, api-prod]', PUBLISH_IF_BACKEND) \
+    + publish_job('assets', PUBLISH_NEEDS_BACKEND, PUBLISH_IF_BACKEND) \
     + backmerge_job('[validation, deploy-prod]')
 open(f'{OUT}/pipeline-fn-prod.yml', 'w').write(fn_prod)
 
