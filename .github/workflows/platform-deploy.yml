@@ -179,65 +179,65 @@ jobs:
           repositories: platform-charts
           permission-contents: write
 
-      - name: Azure login
-        uses: cvch29/platform-actions/shared/azure-login@main
-        with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      # - name: Azure login
+      #   uses: cvch29/platform-actions/shared/azure-login@main
+      #   with:
+      #     client-id: ${{ secrets.AZURE_CLIENT_ID }}
+      #     tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+      #     subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: AKS credentials
-        uses: cvch29/platform-actions/shared/aks-connect@main
-        with:
-          resource-group: ${{ inputs.aks-resource-group }}
-          cluster-name: ${{ inputs.aks-cluster-name }}
+      # - name: AKS credentials
+      #   uses: cvch29/platform-actions/shared/aks-connect@main
+      #   with:
+      #     resource-group: ${{ inputs.aks-resource-group }}
+      #     cluster-name: ${{ inputs.aks-cluster-name }}
 
-      - name: Update image tag
-        id: gitops
-        uses: cvch29/platform-actions/platform-engineering/gitops-promote@main
-        with:
-          gitops-repository: ${{ github.repository_owner }}/platform-charts
-          gitops-token: ${{ steps.gitops-token.outputs.token }}
-          environment: ${{ inputs.environment }}
-          service-name: ${{ inputs.service-name }}
-          image-tag: ${{ inputs.image-tag }}
-          change-type: ${{ inputs.change-type }}
-          source-revision: ${{ inputs.source-revision }}
+      # - name: Update image tag
+      #   id: gitops
+      #   uses: cvch29/platform-actions/platform-engineering/gitops-promote@main
+      #   with:
+      #     gitops-repository: ${{ github.repository_owner }}/platform-charts
+      #     gitops-token: ${{ steps.gitops-token.outputs.token }}
+      #     environment: ${{ inputs.environment }}
+      #     service-name: ${{ inputs.service-name }}
+      #     image-tag: ${{ inputs.image-tag }}
+      #     change-type: ${{ inputs.change-type }}
+      #     source-revision: ${{ inputs.source-revision }}
 
-      - name: Argo CD sync
-        uses: cvch29/platform-actions/platform-engineering/deploy-verify@main
-        with:
-          application: ${{ inputs.service-name }}-${{ inputs.environment }}
-          namespace: ${{ inputs.namespace }}
-          rollout: ${{ inputs.service-name }}
-          gitops-revision: ${{ steps.gitops.outputs.gitops-revision }}
-          image-tag: ${{ inputs.image-tag }}
-          trigger-sync: ${{ inputs.environment == 'prod' }}
+      # - name: Argo CD sync
+      #   uses: cvch29/platform-actions/platform-engineering/deploy-verify@main
+      #   with:
+      #     application: ${{ inputs.service-name }}-${{ inputs.environment }}
+      #     namespace: ${{ inputs.namespace }}
+      #     rollout: ${{ inputs.service-name }}
+      #     gitops-revision: ${{ steps.gitops.outputs.gitops-revision }}
+      #     image-tag: ${{ inputs.image-tag }}
+      #     trigger-sync: ${{ inputs.environment == 'prod' }}
 
-      - name: Token · testing repo
-        id: testing-token
-        if: inputs.run-smoke
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          app-id: ${{ inputs.platform-app-id }}
-          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: platform-testing-automation
-          permission-contents: read
+      # - name: Token · testing repo
+      #   id: testing-token
+      #   if: inputs.run-smoke
+      #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      #   with:
+      #     app-id: ${{ inputs.platform-app-id }}
+      #     private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      #     owner: ${{ github.repository_owner }}
+      #     repositories: platform-testing-automation
+      #     permission-contents: read
 
-      - name: Smoke test
-        if: inputs.run-smoke
-        uses: cvch29/platform-actions/testing-automation/karate-tests@main
-        with:
-          suite: smoke
-          service-name: ${{ inputs.service-name }}
-          test-suite: ${{ inputs.test-suite }}
-          environment: ${{ inputs.environment }}
-          namespace: ${{ inputs.namespace }}
-          service-port: ${{ inputs.service-port }}
-          testing-repository: ${{ github.repository_owner }}/platform-testing-automation
-          testing-ref: ${{ inputs.testing-ref }}
-          repo-token: ${{ steps.testing-token.outputs.token }}
+      # - name: Smoke test
+      #   if: inputs.run-smoke
+      #   uses: cvch29/platform-actions/testing-automation/karate-tests@main
+      #   with:
+      #     suite: smoke
+      #     service-name: ${{ inputs.service-name }}
+      #     test-suite: ${{ inputs.test-suite }}
+      #     environment: ${{ inputs.environment }}
+      #     namespace: ${{ inputs.namespace }}
+      #     service-port: ${{ inputs.service-port }}
+      #     testing-repository: ${{ github.repository_owner }}/platform-testing-automation
+      #     testing-ref: ${{ inputs.testing-ref }}
+      #     repo-token: ${{ steps.testing-token.outputs.token }}
 
       # TEMPORAL: Port deshabilitado
       # - name: Port · deploy
