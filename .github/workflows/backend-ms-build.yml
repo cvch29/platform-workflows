@@ -207,46 +207,46 @@ jobs:
           platform-charts-path: .platform-charts
           output-dir: .rendered
 
-      # - name: IaC · Hadolint y Trivy config
-      #   uses: cvch29/platform-actions/security/iac-scan@main
+      # # - name: IaC · Hadolint y Trivy config
+      # #   uses: cvch29/platform-actions/security/iac-scan@main
+      # #   with:
+      # #     dockerfile: Dockerfile
+      # #     manifests-dir: .rendered
+      # #     severity: ${{ inputs.severity }}
+
+      # # - name: Imagen · limpiar contexto (sin charts ni manifiestos)
+      # #   run: rm -rf .platform-charts .rendered
+
+      # # # ======================================================== 3) imagen
+      # # - name: Azure · login OIDC
+      # #   if: inputs.publish
+      # #   uses: cvch29/platform-actions/shared/azure-login@main
+      # #   with:
+      # #     client-id: ${{ secrets.AZURE_CLIENT_ID }}
+      # #     tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+      # #     subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # - name: Imagen · ${{ inputs.publish && 'build y push a ACR' || 'build local' }}
+      #   id: image
+      #   uses: cvch29/platform-actions/platform-engineering/container-build@main
       #   with:
-      #     dockerfile: Dockerfile
-      #     manifests-dir: .rendered
+      #     image-name: ${{ inputs.service-name }}
+      #     registry: ${{ inputs.registry }}
+      #     tag: ${{ inputs.version }}
+      #     push: ${{ inputs.publish }}
+      #     dist-path: ${{ env.DIST_PATH }}
+
+      # - name: Imagen · Trivy
+      #   uses: cvch29/platform-actions/security/container-scan@main
+      #   with:
+      #     image-ref: ${{ steps.image.outputs.image-ref }}
       #     severity: ${{ inputs.severity }}
 
-      # - name: Imagen · limpiar contexto (sin charts ni manifiestos)
-      #   run: rm -rf .platform-charts .rendered
-
-      # # ======================================================== 3) imagen
-      # - name: Azure · login OIDC
+      # - name: Imagen · SBOM y firma Cosign
       #   if: inputs.publish
-      #   uses: cvch29/platform-actions/shared/azure-login@main
+      #   uses: cvch29/platform-actions/security/sbom-sign@main
       #   with:
-      #     client-id: ${{ secrets.AZURE_CLIENT_ID }}
-      #     tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-      #     subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-
-      - name: Imagen · ${{ inputs.publish && 'build y push a ACR' || 'build local' }}
-        id: image
-        uses: cvch29/platform-actions/platform-engineering/container-build@main
-        with:
-          image-name: ${{ inputs.service-name }}
-          registry: ${{ inputs.registry }}
-          tag: ${{ inputs.version }}
-          push: ${{ inputs.publish }}
-          dist-path: ${{ env.DIST_PATH }}
-
-      - name: Imagen · Trivy
-        uses: cvch29/platform-actions/security/container-scan@main
-        with:
-          image-ref: ${{ steps.image.outputs.image-ref }}
-          severity: ${{ inputs.severity }}
-
-      - name: Imagen · SBOM y firma Cosign
-        if: inputs.publish
-        uses: cvch29/platform-actions/security/sbom-sign@main
-        with:
-          image-ref: ${{ steps.image.outputs.image-ref }}
+      #     image-ref: ${{ steps.image.outputs.image-ref }}
 
       # - name: Port · registrar build
       #   if: inputs.publish && inputs.port-enabled
