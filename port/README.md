@@ -14,10 +14,10 @@ flowchart LR
 
 | Momento del pipeline | Workflow | Entidad |
 |---|---|---|
-| Imagen publicada (rc / dev) | `backend-ms-build.yml` (job build, publish) | `release` · status `built`, digest, firmada, SBOM |
+| Imagen publicada (rc / dev) | `backend-ms-{aks|ocp}-build.yml` (job build, publish) | `release` · status `built`, digest, firmada, SBOM |
 | Gates de qa terminados | job `gates` de `workflow-backend-ms-aks-release` | `release` · regression, performance, chaos, dast |
-| Release final | `platform-release.yml` | `release` · status `released`, promovida desde rc |
-| Cada despliegue o rollback | `platform-deploy.yml` | `deployment` `<servicio>-<ambiente>` · versión, resultado y `changeType` |
+| Release final | `platform-release-publish.yml` | `release` · status `released`, promovida desde rc |
+| Cada despliegue o rollback | `backend-ms-aks-deploy.yml` · `backend-fun-deploy.yml` · `mobile-<plataforma>-distribute.yml` | `deployment` `<servicio>-<ambiente>` · versión, resultado y `changeType` |
 
 El scorecard `release-readiness` clasifica cada release: Bronze (firma + SBOM), Silver (regresión + DAST), Gold (k6 + chaos).
 

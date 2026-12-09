@@ -95,7 +95,7 @@ jobs:
       change-type: deploy
       resource-group: ${{ needs.validation.outputs.func-resource-group-dev }}
       test-suite: ${{ inputs.test-suite }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id || vars.PLATFORM_APP_CLIENT_ID || vars.PLATFORM_APP_ID }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
       testing-ref: ${{ needs.validation.outputs.testing-ref }}
       port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
@@ -135,19 +135,16 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/testing-regression.yml@main
+    uses: cvch29/platform-workflows/.github/workflows/testing-backend-fun-regression.yml@main
     with:
       environment: dev
       service-name: ${{ needs.validation.outputs.service-name }}
-      namespace: functions
-      service-port: 8080
       test-suite: ${{ inputs.test-suite }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id || vars.PLATFORM_APP_CLIENT_ID || vars.PLATFORM_APP_ID }}
-      testing-ref: ${{ needs.validation.outputs.testing-ref }}
-      target-mode: url
       base-url: ${{ needs.deploy-dev.outputs.url }}
       function-app: func-${{ needs.validation.outputs.service-name }}-dev
       function-resource-group: ${{ needs.validation.outputs.func-resource-group-dev }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+      testing-ref: ${{ needs.validation.outputs.testing-ref }}
     secrets:
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_DEV }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
@@ -164,6 +161,6 @@ jobs:
     with:
       commit-sha: ${{ github.sha }}
       only-labeled: true
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id || vars.PLATFORM_APP_CLIENT_ID || vars.PLATFORM_APP_ID }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
     secrets:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}

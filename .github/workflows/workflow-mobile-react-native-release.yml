@@ -1,7 +1,7 @@
 name: workflow-mobile-react-native-release
 
 # ORQUESTADOR · mobile · React Native (Android + iOS) · rama de estabilización -> QA (y stores en TBD).
-#   validation (rc + build number, environments qa/release) ─ build firmado ─ tag rc (pre-release con binarios)
+#   validation (rc + build number, environments qa/release) ─ build firmado + símbolos a Dynatrace ─ tag rc (pre-release con binarios)
 #   ─ Play internal + TestFlight + Firebase qa-team ─ E2E Kobiton ─ gates ─ [TBD] workflow-mobile-react-native-prod
 #
 # Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
@@ -16,6 +16,11 @@ on:
         required: true
       service-name:
         description: "Nombre del servicio (vacío = nombre del repositorio)."
+        type: string
+        required: false
+        default: ""
+      dynatrace-app-id:
+        description: "Application ID de la app en Dynatrace (vacío = no sube símbolos)."
         type: string
         required: false
         default: ""
@@ -53,11 +58,6 @@ on:
         description: "Suite E2E en platform-testing-automation/mobile."
         type: string
         required: true
-      run-performance-on-hotfix:
-        description: "No aplica a móvil (compatibilidad de interfaz)."
-        type: boolean
-        required: false
-        default: false
       promote-to-prod:
         description: "TBD: promover a stores en este mismo run tras los gates (con aprobación)."
         type: boolean
@@ -99,11 +99,14 @@ jobs:
       version-name: ${{ needs.validation.outputs.version }}
       build-number: ${{ needs.validation.outputs.build-number }}
       bundle-id: ${{ inputs.android-package }}
+      dynatrace-app-id: ${{ inputs.dynatrace-app-id }}
+      dynatrace-url: ${{ needs.validation.outputs.dynatrace-url }}
     secrets:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      DYNATRACE_API_TOKEN: ${{ secrets.DYNATRACE_API_TOKEN }}
 
   build-ios:
     name: Build ios
@@ -116,14 +119,20 @@ jobs:
       version-name: ${{ needs.validation.outputs.version }}
       build-number: ${{ needs.validation.outputs.build-number }}
       bundle-id: ${{ inputs.ios-bundle-id }}
+      dynatrace-app-id: ${{ inputs.dynatrace-app-id }}
+      dynatrace-url: ${{ needs.validation.outputs.dynatrace-url }}
       apple-team-id: ${{ inputs.apple-team-id }}
       ios-scheme: ${{ inputs.ios-scheme }}
       macos-runner: ${{ needs.validation.outputs.macos-runner }}
+      app-name: ${{ needs.validation.outputs.service-name }}
+      dss-client-url: ${{ needs.validation.outputs.dynatrace-dssclient-url }}
+      dss-client-sha256: ${{ needs.validation.outputs.dynatrace-dssclient-sha256 }}
     secrets:
       IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
       IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
       IOS_APPSTORE_PROFILE_BASE64: ${{ secrets.IOS_APPSTORE_PROFILE_BASE64 }}
       IOS_ADHOC_PROFILE_BASE64: ${{ secrets.IOS_ADHOC_PROFILE_BASE64 }}
+      DYNATRACE_API_TOKEN: ${{ secrets.DYNATRACE_API_TOKEN }}
 
   tag-rc:
     name: Tag RC
@@ -196,7 +205,7 @@ jobs:
     with:
       binaries-artifact: mobile-android
       suite: ${{ inputs.kobiton-suite }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id || vars.PLATFORM_APP_CLIENT_ID || vars.PLATFORM_APP_ID }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
       testing-ref: ${{ needs.validation.outputs.testing-ref }}
     secrets:
       KOBITON_USERNAME: ${{ secrets.KOBITON_USERNAME }}
@@ -213,7 +222,7 @@ jobs:
     with:
       binaries-artifact: mobile-ios
       suite: ${{ inputs.kobiton-suite }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id || vars.PLATFORM_APP_CLIENT_ID || vars.PLATFORM_APP_ID }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
       testing-ref: ${{ needs.validation.outputs.testing-ref }}
     secrets:
       KOBITON_USERNAME: ${{ secrets.KOBITON_USERNAME }}

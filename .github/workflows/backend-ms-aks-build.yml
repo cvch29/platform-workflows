@@ -1,8 +1,7 @@
 name: backend-ms-aks-build
 
 # [backend-ms · AKS] Job ÚNICO de build de microservicios Java (Maven), Node.js (TypeScript) o Go:
-#   1) build ....... mode verify (PR, nocturno, manual): + pruebas + cobertura + SonarQube (Quality Gate)
-#                    mode package (dev, release): solo el runtime; la calidad se verificó en el PR y cada noche
+#   1) build ....... solo el runtime (dev, release): pruebas, cobertura y Sonar corren en el PR (quality-backend-ms)
 #   2) IaC ......... Helm (contrato + render por ambiente con helm/values-<env>.yaml) + Kyverno + Hadolint + Trivy config
 #   3) imagen ...... runtime-only con el binario recién construido en el mismo runner + Trivy
 #                    publish=true (dev / release): push por digest a ACR + SBOM + firma Cosign + Port
@@ -18,21 +17,16 @@ on:
         type: string
         required: true
       version:
-        description: "Versión / tag de la imagen (vX.Y.Z-dev.N, vX.Y.Z-rc.N; pr-N | nightly-N | manual-N en verify)."
+        description: "Versión / tag de la imagen (vX.Y.Z-dev.N | vX.Y.Z-rc.N)."
         type: string
         required: true
-      mode:
-        description: "verify (pruebas + Sonar, imagen local) | package (solo runtime)."
-        type: string
-        required: false
-        default: "verify"
       publish:
-        description: "Publicar la imagen en ACR, firmarla y generar SBOM (solo mode package)."
+        description: "Publicar la imagen en ACR, firmarla y generar SBOM."
         type: boolean
         required: false
         default: false
       environments:
-        description: "Ambientes cuyos values se renderizan y validan (PR: dev qa prod · dev: dev · release: qa prod)."
+        description: "Ambientes cuyos values se renderizan y validan (dev: dev · release: qa prod)."
         type: string
         required: false
         default: "dev qa prod"
@@ -41,16 +35,6 @@ on:
         type: string
         required: false
         default: "ubuntu-24.04"
-      sonar-host-url:
-        description: "URL https de SonarQube (obligatoria en mode verify)."
-        type: string
-        required: false
-        default: ""
-      sonar-project-key:
-        description: "Clave del proyecto en SonarQube (obligatoria en mode verify)."
-        type: string
-        required: false
-        default: ""
       registry-url:
         description: "Repositorio de dependencias de Nexus para el stack (maven | npm | goproxy)."
         type: string
@@ -81,9 +65,6 @@ on:
         required: false
         default: false
     secrets:
-      SONAR_TOKEN:
-        description: "Token de SonarQube (obligatorio en mode verify)."
-        required: false
       NEXUS_USERNAME:
         description: "Usuario de Nexus."
         required: false
@@ -110,10 +91,10 @@ on:
         required: false
     outputs:
       image-ref:
-        description: "Imagen publicada por digest (registry/nombre@sha256:...); local en verify."
+        description: "Imagen por digest (registry/nombre@sha256:...); local si publish es false."
         value: ${{ jobs.build.outputs.image-ref }}
       digest:
-        description: "Digest de la imagen publicada (vacío en verify)."
+        description: "Digest de la imagen publicada (vacío si publish es false)."
         value: ${{ jobs.build.outputs.digest }}
 
 permissions:
@@ -126,7 +107,6 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
-      pull-requests: read # Sonar: decoración del PR
       security-events: write # SARIF de IaC e imagen
       id-token: write # OIDC Azure + firma keyless Sigstore
     outputs:
@@ -138,21 +118,12 @@ jobs:
       - name: Validate inputs
         env:
           STACK: ${{ inputs.stack }}
-          MODE: ${{ inputs.mode }}
           PUBLISH: ${{ inputs.publish }}
           REGISTRY: ${{ inputs.registry }}
-          SONAR_URL: ${{ inputs.sonar-host-url }}
-          SONAR_KEY: ${{ inputs.sonar-project-key }}
-          HAS_SONAR_TOKEN: ${{ secrets.SONAR_TOKEN != '' }}
           HAS_AZURE: ${{ secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_TENANT_ID != '' && secrets.AZURE_SUBSCRIPTION_ID != '' }}
         run: |
           set -euo pipefail
           [[ "$STACK" =~ ^(java|nodejs|golang)$ ]] || { echo "::error::stack debe ser java|nodejs|golang"; exit 1; }
-          [[ "$MODE" =~ ^(verify|package)$ ]] || { echo "::error::mode debe ser verify|package"; exit 1; }
-          if [[ "$MODE" == "verify" ]]; then
-            [[ -n "$SONAR_URL" && -n "$SONAR_KEY" && "$HAS_SONAR_TOKEN" == "true" ]] || { echo "::error::mode verify requiere sonar-host-url, sonar-project-key y SONAR_TOKEN"; exit 1; }
-            [[ "$PUBLISH" == "false" ]] || { echo "::error::mode verify nunca publica la imagen"; exit 1; }
-          fi
           if [[ "$PUBLISH" == "true" ]]; then
             [[ -n "$REGISTRY" && "$HAS_AZURE" == "true" ]] || { echo "::error::publish requiere registry y AZURE_CLIENT_ID / AZURE_TENANT_ID / AZURE_SUBSCRIPTION_ID"; exit 1; }
           fi
@@ -160,7 +131,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       # ======================================================== 1) build
@@ -169,14 +139,11 @@ jobs:
         uses: cvch29/platform-actions/domains/backend-ms/build@main
         with:
           stack: ${{ inputs.stack }}
-          mode: ${{ inputs.mode }}
+          mode: package
           version: ${{ inputs.version }}
           registry-url: ${{ inputs.registry-url }}
           registry-username: ${{ secrets.NEXUS_USERNAME }}
           registry-password: ${{ secrets.NEXUS_PASSWORD }}
-          sonar-host-url: ${{ inputs.sonar-host-url }}
-          sonar-token: ${{ secrets.SONAR_TOKEN }}
-          sonar-project-key: ${{ inputs.sonar-project-key }}
 
       # ======================================================== 2) IaC
       - name: Token · charts

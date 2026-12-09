@@ -1,0 +1,148 @@
+name: quality-backend-ms
+
+# [quality · backend-ms] Verificación de código de microservicios Java (Maven), Node.js (TypeScript) o Go en el PR,
+# el nocturno y el manual. No publica nada: dev / release solo empaquetan (backend-ms-{aks|ocp}-build).
+#   quality ..... build + pruebas unitarias + cobertura + SonarQube (Quality Gate, decoración del PR)
+#   iac ......... Helm: contrato + render por ambiente con helm/values-<env>.yaml contra platform-charts
+on:
+  workflow_call:
+    inputs:
+      stack:
+        description: "Stack del microservicio (java | nodejs | golang)."
+        type: string
+        required: true
+      service-name:
+        description: "Nombre del servicio (kebab-case)."
+        type: string
+        required: true
+      version:
+        description: "Etiqueta del análisis (pr-N | nightly-N | manual-N)."
+        type: string
+        required: true
+      environments:
+        description: "Ambientes cuyos values se renderizan y validan."
+        type: string
+        required: false
+        default: "dev qa prod"
+      runner:
+        description: "Runner Linux (output runner de shared-validation)."
+        type: string
+        required: false
+        default: "ubuntu-24.04"
+      sonar-host-url:
+        description: "URL https de SonarQube."
+        type: string
+        required: true
+      sonar-project-key:
+        description: "Clave del proyecto en SonarQube."
+        type: string
+        required: true
+      registry-url:
+        description: "Repositorio de dependencias de Nexus para el stack (maven | npm | goproxy)."
+        type: string
+        required: false
+        default: ""
+      platform-client-id:
+        description: "Client ID de la GitHub App de plataforma (lectura de platform-charts)."
+        type: string
+        required: true
+      platform-charts-ref:
+        description: "Tag inmutable de platform-charts contra el que se valida."
+        type: string
+        required: false
+        default: "main"
+    secrets:
+      SONAR_TOKEN:
+        description: "Token de SonarQube."
+        required: true
+      NEXUS_USERNAME:
+        description: "Usuario de Nexus."
+        required: false
+      NEXUS_PASSWORD:
+        description: "Password/token de Nexus."
+        required: false
+      PLATFORM_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de plataforma."
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Quality · ${{ inputs.stack }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      pull-requests: read # Sonar: decoración del PR
+    steps:
+      - name: Validate inputs
+        env:
+          STACK: ${{ inputs.stack }}
+          SONAR_URL: ${{ inputs.sonar-host-url }}
+          SONAR_KEY: ${{ inputs.sonar-project-key }}
+        run: |
+          set -euo pipefail
+          [[ "$STACK" =~ ^(java|nodejs|golang)$ ]] || { echo "::error::stack debe ser java|nodejs|golang"; exit 1; }
+          [[ "$SONAR_URL" =~ ^https:// && -n "$SONAR_KEY" ]] || { echo "::error::sonar-host-url (https) y sonar-project-key son obligatorios"; exit 1; }
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # Sonar: blame y new code
+          persist-credentials: false
+
+      # Un solo paso con los pasos del stack dentro (composite): el job no lista los de otras tecnologías como skipped
+      - name: Build, test and Sonar
+        uses: cvch29/platform-actions/domains/backend-ms/build@main
+        with:
+          stack: ${{ inputs.stack }}
+          mode: verify
+          version: ${{ inputs.version }}
+          registry-url: ${{ inputs.registry-url }}
+          registry-username: ${{ secrets.NEXUS_USERNAME }}
+          registry-password: ${{ secrets.NEXUS_PASSWORD }}
+          sonar-host-url: ${{ inputs.sonar-host-url }}
+          sonar-token: ${{ secrets.SONAR_TOKEN }}
+          sonar-project-key: ${{ inputs.sonar-project-key }}
+
+  iac:
+    name: IaC
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Token · charts
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: platform-charts
+          permission-contents: read
+
+      - name: Checkout charts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/platform-charts
+          ref: ${{ inputs.platform-charts-ref }}
+          token: ${{ steps.app-token.outputs.token }}
+          path: .platform-charts
+          persist-credentials: false
+
+      - name: Helm checks
+        uses: cvch29/platform-actions/platform-engineering/helm-validate@main
+        with:
+          service-name: ${{ inputs.service-name }}
+          service-values: helm/values.yaml
+          environments: ${{ inputs.environments }}
+          platform-charts-path: .platform-charts
+          output-dir: .rendered

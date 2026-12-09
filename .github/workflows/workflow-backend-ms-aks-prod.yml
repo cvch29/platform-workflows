@@ -122,7 +122,7 @@ jobs:
       test-suite: ${{ inputs.test-suite }}
       aks-resource-group: ${{ needs.validation.outputs.aks-resource-group-prod }}
       aks-cluster-name: ${{ needs.validation.outputs.aks-cluster-name-prod }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id || vars.PLATFORM_APP_CLIENT_ID || vars.PLATFORM_APP_ID }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
       testing-ref: ${{ needs.validation.outputs.testing-ref }}
       release-tag: ${{ needs.validation.outputs.final-tag }}
       release-source-rc: ${{ needs.validation.outputs.rc-tag }}
@@ -186,7 +186,7 @@ jobs:
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          client-id: ${{ needs.validation.outputs.platform-client-id || vars.PLATFORM_APP_CLIENT_ID || vars.PLATFORM_APP_ID }}
+          client-id: ${{ needs.validation.outputs.platform-client-id }}
           private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}

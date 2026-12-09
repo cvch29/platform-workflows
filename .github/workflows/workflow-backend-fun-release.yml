@@ -125,7 +125,7 @@ jobs:
       change-type: deploy
       resource-group: ${{ needs.validation.outputs.func-resource-group-qa }}
       test-suite: ${{ inputs.test-suite }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id || vars.PLATFORM_APP_CLIENT_ID || vars.PLATFORM_APP_ID }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
       testing-ref: ${{ needs.validation.outputs.testing-ref }}
       port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
@@ -165,19 +165,16 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/testing-regression.yml@main
+    uses: cvch29/platform-workflows/.github/workflows/testing-backend-fun-regression.yml@main
     with:
       environment: qa
       service-name: ${{ needs.validation.outputs.service-name }}
-      namespace: functions
-      service-port: 8080
       test-suite: ${{ inputs.test-suite }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id || vars.PLATFORM_APP_CLIENT_ID || vars.PLATFORM_APP_ID }}
-      testing-ref: ${{ needs.validation.outputs.testing-ref }}
-      target-mode: url
       base-url: ${{ needs.deploy-qa.outputs.url }}
       function-app: func-${{ needs.validation.outputs.service-name }}-qa
       function-resource-group: ${{ needs.validation.outputs.func-resource-group-qa }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+      testing-ref: ${{ needs.validation.outputs.testing-ref }}
     secrets:
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_QA }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
@@ -191,17 +188,15 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/testing-performance.yml@main
+    uses: cvch29/platform-workflows/.github/workflows/testing-backend-fun-performance.yml@main
     with:
       service-name: ${{ needs.validation.outputs.service-name }}
-      namespace: functions
-      service-port: 8080
+      target-url: ${{ needs.deploy-qa.outputs.url }}
       script: ${{ inputs.k6-script }}
       profile: ${{ inputs.k6-profile }}
-      target-url: ${{ needs.deploy-qa.outputs.url }}
       aks-resource-group: ${{ needs.validation.outputs.aks-resource-group-qa }}
       aks-cluster-name: ${{ needs.validation.outputs.aks-cluster-name-qa }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id || vars.PLATFORM_APP_CLIENT_ID || vars.PLATFORM_APP_ID }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
       testing-ref: ${{ needs.validation.outputs.testing-ref }}
     secrets:
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_QA }}

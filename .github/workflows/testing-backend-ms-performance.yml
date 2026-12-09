@@ -1,16 +1,16 @@
-name: chaos-litmus
+name: testing-backend-ms-performance
 
-# [chaos-engineering] LitmusChaos. Ejecuta los experimentos en serie (max-parallel 1)
-# para no solapar fallas, y bloquea si alguna hipótesis de estado estable no se cumple.
+# [testing-automation · backend-ms] Rendimiento con k6 (k6-operator dentro del AKS de qa) contra el Service interno
+# del microservicio. Los thresholds del script son el gate.
 on:
   workflow_call:
     inputs:
-      experiments:
-        description: 'Lista JSON de plantillas, ej. ["experiments/web-api/pod-delete.yaml"].'
+      service-name:
+        description: "Nombre del servicio."
         type: string
         required: true
-      service-name:
-        description: "Servicio bajo prueba."
+      namespace:
+        description: "Namespace del servicio en AKS."
         type: string
         required: true
       service-port:
@@ -18,41 +18,40 @@ on:
         type: number
         required: false
         default: 8080
-      probe-path:
-        description: "Endpoint HTTP que valida la disponibilidad durante el caos."
-        type: string
-        required: false
-        default: "/actuator/health/readiness"
-      target-namespace:
-        description: "Namespace del servicio bajo prueba."
+      script:
+        description: "Script en platform-testing-automation (performance/<servicio>/<script>.js)."
         type: string
         required: true
+      profile:
+        description: "Perfil de carga (smoke | load | stress | spike)."
+        type: string
+        required: false
+        default: "load"
+      parallelism:
+        description: "Runners k6 en paralelo (1-10)."
+        type: number
+        required: false
+        default: 2
       aks-resource-group:
-        description: "Resource group del AKS."
+        description: "Resource group del AKS donde corre k6-operator."
         type: string
         required: true
       aks-cluster-name:
-        description: "Nombre del AKS."
+        description: "Nombre del AKS donde corre k6-operator."
         type: string
         required: true
       platform-client-id:
         description: "Client ID de la GitHub App de plataforma (variable PLATFORM_APP_CLIENT_ID)."
         type: string
-        required: false
-        default: ""
-      platform-app-id:
-        description: "Obsoleto: App ID numérico (callers legado). Usar platform-client-id."
+        required: true
+      testing-ref:
+        description: "Tag inmutable de platform-testing-automation."
         type: string
         required: false
-        default: ""
-      chaos-ref:
-        description: "Tag inmutable de platform-chaos-engineering."
-        type: string
-        required: false
-        default: "v2.0.0"
+        default: "v3.0.0"
     secrets:
       AZURE_CLIENT_ID:
-        description: "Client ID OIDC con permisos sobre ChaosEngine en el namespace litmus."
+        description: "Client ID OIDC con permisos sobre TestRun en el namespace k6."
         required: true
       AZURE_TENANT_ID:
         description: "Tenant ID."
@@ -68,27 +67,25 @@ permissions:
   contents: read
 
 jobs:
-  experiment:
-    name: Chaos · ${{ matrix.experiment }}
+  k6:
+    name: k6 · ${{ inputs.profile }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: true
-      max-parallel: 1
-      matrix:
-        experiment: ${{ fromJSON(inputs.experiments) }}
+    timeout-minutes: 40
+    concurrency:
+      group: perf-${{ inputs.service-name }}-${{ inputs.aks-cluster-name }}
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
     steps:
-      - name: Token · chaos repo
+      - name: Token · testing repo
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          client-id: ${{ inputs.platform-client-id || inputs.platform-app-id }}
+          client-id: ${{ inputs.platform-client-id }}
           private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
-          repositories: platform-chaos-engineering
+          repositories: platform-testing-automation
           permission-contents: read
       # - name: Azure login
       #   uses: cvch29/platform-actions/shared/azure-login@main
@@ -101,14 +98,15 @@ jobs:
       #   with:
       #     resource-group: ${{ inputs.aks-resource-group }}
       #     cluster-name: ${{ inputs.aks-cluster-name }}
-      # - name: Run experiment
-      #   uses: cvch29/platform-actions/chaos-engineering/litmus-experiment@main
+      # - name: Run k6
+      #   uses: cvch29/platform-actions/testing-automation/k6-performance@main
       #   with:
-      #     experiment: ${{ matrix.experiment }}
       #     service-name: ${{ inputs.service-name }}
+      #     namespace: ${{ inputs.namespace }}
       #     service-port: ${{ inputs.service-port }}
-      #     probe-path: ${{ inputs.probe-path }}
-      #     target-namespace: ${{ inputs.target-namespace }}
-      #     chaos-repository: ${{ github.repository_owner }}/platform-chaos-engineering
-      #     chaos-ref: ${{ inputs.chaos-ref }}
+      #     script: ${{ inputs.script }}
+      #     profile: ${{ inputs.profile }}
+      #     parallelism: ${{ inputs.parallelism }}
+      #     testing-repository: ${{ github.repository_owner }}/platform-testing-automation
+      #     testing-ref: ${{ inputs.testing-ref }}
       #     repo-token: ${{ steps.token.outputs.token }}

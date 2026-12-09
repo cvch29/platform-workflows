@@ -5,7 +5,7 @@ name: workflow-backend-ms-ocp-pr
 #                        CVEs nuevos, historial completo de secretos) · workflow_dispatch: manual, cualquier rama
 #   validation ......... ejecutor, etiqueta pr-N | nightly-N | manual-N, cambios, gitleaks, linters de .github/
 #   pr-lint ............ solo pull_request: título, rama origen -> destino, plantilla, tamaño, commits
-#   build .............. build + pruebas + Sonar + IaC (values dev/qa/prod + Kyverno) + imagen local con Trivy
+#   quality ............ build + pruebas + cobertura + Sonar · IaC (values dev/qa/prod) (quality-backend-ms)
 #   security ........... CodeQL + SCA (security-backend-ms) · api-contract: OpenAPI (si aplica)
 #   solo docs .......... validation + pr-lint
 # ÚNICO lugar donde corren pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks (dev/release solo empaquetan).
@@ -85,28 +85,24 @@ jobs:
       max-changed-lines: ${{ inputs.max-changed-lines }}
       require-signed-commits: ${{ inputs.require-signed-commits }}
 
-  build:
-    name: Build
-    needs: [validation]
+  quality:
+    name: Quality
+    needs: validation
     if: needs.validation.outputs.app == 'true'
     permissions:
       contents: read
       pull-requests: read
-      security-events: write
-      id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/backend-ms-ocp-build.yml@main
+    uses: cvch29/platform-workflows/.github/workflows/quality-backend-ms.yml@main
     with:
       stack: ${{ inputs.stack }}
       service-name: ${{ needs.validation.outputs.service-name }}
-      mode: verify
       version: ${{ needs.validation.outputs.label }}
-      publish: false
       environments: dev qa prod
       runner: ${{ needs.validation.outputs.runner }}
       sonar-host-url: ${{ needs.validation.outputs.sonar-host-url }}
       sonar-project-key: ${{ needs.validation.outputs.sonar-project-key }}
       registry-url: ${{ inputs.stack == 'java' && needs.validation.outputs.nexus-maven-url || (inputs.stack == 'nodejs' && needs.validation.outputs.nexus-npm-url || needs.validation.outputs.nexus-goproxy-url) }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id || vars.PLATFORM_APP_CLIENT_ID || vars.PLATFORM_APP_ID }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
       platform-charts-ref: ${{ needs.validation.outputs.platform-charts-ref }}
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
@@ -140,7 +136,7 @@ jobs:
   gate:
     name: PR gate
     if: always()
-    needs: [validation, pr-lint, build, security, api-contract]
+    needs: [validation, pr-lint, quality, security, api-contract]
     runs-on: ${{ needs.validation.outputs.runner || 'ubuntu-24.04' }}
     timeout-minutes: 2
     steps:

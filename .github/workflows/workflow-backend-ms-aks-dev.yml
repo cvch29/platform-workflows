@@ -77,20 +77,18 @@ jobs:
     if: needs.validation.outputs.app == 'true'
     permissions:
       contents: read
-      pull-requests: read
       security-events: write
       id-token: write
     uses: cvch29/platform-workflows/.github/workflows/backend-ms-aks-build.yml@main
     with:
       stack: ${{ inputs.stack }}
       service-name: ${{ needs.validation.outputs.service-name }}
-      mode: package
       version: ${{ needs.validation.outputs.tag }}
       publish: true
       environments: dev
       runner: ${{ needs.validation.outputs.runner }}
       registry-url: ${{ inputs.stack == 'java' && needs.validation.outputs.nexus-maven-url || (inputs.stack == 'nodejs' && needs.validation.outputs.nexus-npm-url || needs.validation.outputs.nexus-goproxy-url) }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id || vars.PLATFORM_APP_CLIENT_ID || vars.PLATFORM_APP_ID }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
       platform-charts-ref: ${{ needs.validation.outputs.platform-charts-ref }}
       registry: ${{ needs.validation.outputs.registry }}
       port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
@@ -120,7 +118,7 @@ jobs:
       test-suite: ${{ inputs.test-suite }}
       aks-resource-group: ${{ needs.validation.outputs.aks-resource-group-dev }}
       aks-cluster-name: ${{ needs.validation.outputs.aks-cluster-name-dev }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id || vars.PLATFORM_APP_CLIENT_ID || vars.PLATFORM_APP_ID }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
       testing-ref: ${{ needs.validation.outputs.testing-ref }}
       port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
@@ -160,17 +158,17 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/testing-regression.yml@main
+    uses: cvch29/platform-workflows/.github/workflows/testing-backend-ms-regression.yml@main
     with:
       environment: dev
       service-name: ${{ needs.validation.outputs.service-name }}
+      test-suite: ${{ inputs.test-suite }}
       namespace: ${{ inputs.namespace }}
       service-port: ${{ inputs.service-port }}
-      test-suite: ${{ inputs.test-suite }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id || vars.PLATFORM_APP_CLIENT_ID || vars.PLATFORM_APP_ID }}
-      testing-ref: ${{ needs.validation.outputs.testing-ref }}
       aks-resource-group: ${{ needs.validation.outputs.aks-resource-group-dev }}
       aks-cluster-name: ${{ needs.validation.outputs.aks-cluster-name-dev }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+      testing-ref: ${{ needs.validation.outputs.testing-ref }}
     secrets:
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_DEV }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
@@ -187,6 +185,6 @@ jobs:
     with:
       commit-sha: ${{ github.sha }}
       only-labeled: true
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id || vars.PLATFORM_APP_CLIENT_ID || vars.PLATFORM_APP_ID }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
     secrets:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}

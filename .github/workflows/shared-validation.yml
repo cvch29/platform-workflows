@@ -132,11 +132,8 @@ on:
         description: "Login server de ACR."
         value: ${{ jobs.validation.outputs.registry }}
       platform-client-id:
-        description: "Client ID de la GitHub App de plataforma (PLATFORM_APP_CLIENT_ID; fallback PLATFORM_APP_ID)."
+        description: "Client ID de la GitHub App de plataforma (variable PLATFORM_APP_CLIENT_ID)."
         value: ${{ jobs.validation.outputs.platform-client-id }}
-      platform-app-id:
-        description: "Obsoleto: App ID numérico (PLATFORM_APP_ID) para los pipeline-* legado."
-        value: ${{ jobs.validation.outputs.platform-app-id }}
       aks-resource-group:
         description: "RG del AKS del ambiente destino."
         value: ${{ jobs.validation.outputs.aks-resource-group }}
@@ -179,6 +176,15 @@ on:
       apim-name-prefix:
         description: "Prefijo de las instancias APIM."
         value: ${{ jobs.validation.outputs.apim-name-prefix }}
+      dynatrace-url:
+        description: "URL del ambiente Dynatrace (símbolos móviles)."
+        value: ${{ jobs.validation.outputs.dynatrace-url }}
+      dynatrace-dssclient-url:
+        description: "URL https de DTXDssClient en el repositorio interno (dSYM iOS)."
+        value: ${{ jobs.validation.outputs.dynatrace-dssclient-url }}
+      dynatrace-dssclient-sha256:
+        description: "sha256 de DTXDssClient."
+        value: ${{ jobs.validation.outputs.dynatrace-dssclient-sha256 }}
       gcp-wif-provider:
         description: "Proveedor WIF de GCP (Firebase)."
         value: ${{ jobs.validation.outputs.gcp-wif-provider }}
@@ -234,7 +240,6 @@ jobs:
       nexus-goproxy-url: ${{ steps.cfg.outputs.nexus-goproxy-url }}
       registry: ${{ steps.cfg.outputs.registry }}
       platform-client-id: ${{ steps.cfg.outputs.platform-client-id }}
-      platform-app-id: ${{ steps.cfg.outputs.platform-app-id }}
       aks-resource-group: ${{ steps.cfg.outputs.aks-resource-group }}
       aks-cluster-name: ${{ steps.cfg.outputs.aks-cluster-name }}
       aks-resource-group-dev: ${{ steps.cfg.outputs.aks-resource-group-dev }}
@@ -250,6 +255,9 @@ jobs:
       apim-resource-group: ${{ steps.cfg.outputs.apim-resource-group }}
       apim-name-prefix: ${{ steps.cfg.outputs.apim-name-prefix }}
       gcp-wif-provider: ${{ steps.cfg.outputs.gcp-wif-provider }}
+      dynatrace-url: ${{ steps.cfg.outputs.dynatrace-url }}
+      dynatrace-dssclient-url: ${{ steps.cfg.outputs.dynatrace-dssclient-url }}
+      dynatrace-dssclient-sha256: ${{ steps.cfg.outputs.dynatrace-dssclient-sha256 }}
       gcp-service-account: ${{ steps.cfg.outputs.gcp-service-account }}
       port-enabled: ${{ steps.cfg.outputs.port-enabled }}
       platform-charts-ref: ${{ steps.cfg.outputs.platform-charts-ref }}
@@ -345,7 +353,6 @@ jobs:
           NEXUS_GOPROXY_URL: ${{ vars.NEXUS_GOPROXY_URL || 'https://nexus.mi-dominio.internal/repository/go-proxy' }}
           ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER || 'miacr.azurecr.io' }}
           PLATFORM_APP_CLIENT_ID: ${{ vars.PLATFORM_APP_CLIENT_ID || '' }}
-          PLATFORM_APP_ID: ${{ vars.PLATFORM_APP_ID || '' }}
           AKS_RG_DEV: ${{ vars.AKS_RESOURCE_GROUP_DEV || 'rg-aks-dev' }}
           AKS_DEV: ${{ vars.AKS_CLUSTER_NAME_DEV || 'aks-platform-dev' }}
           AKS_RG_QA: ${{ vars.AKS_RESOURCE_GROUP_QA || 'rg-aks-qa' }}
@@ -358,6 +365,9 @@ jobs:
           APIM_RG: ${{ vars.APIM_RESOURCE_GROUP || 'rg-apim' }}
           APIM_PREFIX: ${{ vars.APIM_NAME_PREFIX || 'miorg' }}
           GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER || '' }}
+          DYNATRACE_URL: ${{ vars.DYNATRACE_URL || '' }}
+          DSSCLIENT_URL: ${{ vars.DYNATRACE_DSSCLIENT_URL || '' }}
+          DSSCLIENT_SHA256: ${{ vars.DYNATRACE_DSSCLIENT_SHA256 || '' }}
           GCP_SERVICE_ACCOUNT: ${{ vars.GCP_FIREBASE_SERVICE_ACCOUNT || '' }}
           PORT_ENABLED: ${{ vars.PORT_ENABLED || 'true' }}
           PLATFORM_CHARTS_REF: ${{ vars.PLATFORM_CHARTS_REF || 'v2.2.0' }}
@@ -377,12 +387,9 @@ jobs:
           set -euo pipefail
           SERVICE="${SERVICE,,}"
           [[ "$SERVICE" =~ ^[a-z][a-z0-9-]{1,40}[a-z0-9]$ ]] || { echo "::error::service-name inválido: $SERVICE"; exit 1; }
-          # Client ID (Iv…) de la App; el App ID numérico (PLATFORM_APP_ID) solo se acepta como fallback temporal
-          CLIENT_ID="${PLATFORM_APP_CLIENT_ID:-$PLATFORM_APP_ID}"
+          CLIENT_ID="$PLATFORM_APP_CLIENT_ID"
           [[ -n "$CLIENT_ID" ]] || { echo "::error::Falta la variable de organización PLATFORM_APP_CLIENT_ID (Client ID de la GitHub App de plataforma)"; exit 1; }
-          [[ "$CLIENT_ID" =~ ^(Iv[0-9A-Za-z.]{6,40}|[0-9]{1,12})$ ]] || { echo "::error::PLATFORM_APP_CLIENT_ID debe ser el Client ID de la GitHub App (Settings → Developer settings → GitHub Apps → Client ID, empieza con Iv); el valor actual (${#CLIENT_ID} caracteres) no tiene ese formato: revisa espacios, comillas o saltos de línea"; exit 1; }
-          [[ -n "$PLATFORM_APP_CLIENT_ID" ]] || echo "::warning::PLATFORM_APP_CLIENT_ID no está definida: se usa PLATFORM_APP_ID (obsoleto). Crea la variable con el Client ID de la App"
-          [[ -z "$PLATFORM_APP_ID" || "$PLATFORM_APP_ID" =~ ^[0-9]{1,12}$ ]] || { echo "::error::PLATFORM_APP_ID (obsoleto) debe ser el App ID numérico"; exit 1; }
+          [[ "$CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::PLATFORM_APP_CLIENT_ID debe ser el Client ID de la GitHub App (Settings → Developer settings → GitHub Apps → Client ID, empieza con Iv); el valor actual (${#CLIENT_ID} caracteres) no tiene ese formato: revisa espacios, comillas o saltos de línea"; exit 1; }
           [[ "$RUNNER_LINUX" =~ ^[A-Za-z0-9._-]{1,60}$ && "$MACOS_RUNNER" =~ ^[A-Za-z0-9._-]{1,60}$ ]] || { echo "::error::RUNNER_LINUX / MACOS_RUNNER inválidos"; exit 1; }
           need() { [[ "$2" == "true" ]] || MISSING+=("$1"); }
           MISSING=()
@@ -414,7 +421,7 @@ jobs:
             echo "sonar-host-url=$SONAR_HOST_URL"; echo "sonar-project-key=${OWNER}_${SERVICE}"
             echo "nexus-maven-url=$NEXUS_MAVEN_URL"; echo "nexus-npm-url=$NEXUS_NPM_URL"
             echo "nexus-pypi-url=$NEXUS_PYPI_URL"; echo "nexus-goproxy-url=$NEXUS_GOPROXY_URL"
-            echo "registry=$ACR_LOGIN_SERVER"; echo "platform-client-id=$CLIENT_ID"; echo "platform-app-id=$PLATFORM_APP_ID"
+            echo "registry=$ACR_LOGIN_SERVER"; echo "platform-client-id=$CLIENT_ID"
             echo "aks-resource-group=$AKS_RG"; echo "aks-cluster-name=$AKS"; echo "func-resource-group=$FUNC_RG"
             echo "aks-resource-group-dev=$AKS_RG_DEV"; echo "aks-cluster-name-dev=$AKS_DEV"
             echo "aks-resource-group-qa=$AKS_RG_QA"; echo "aks-cluster-name-qa=$AKS_QA"
@@ -422,6 +429,7 @@ jobs:
             echo "func-resource-group-dev=$FUNC_RG_DEV"; echo "func-resource-group-qa=$FUNC_RG_QA"; echo "func-resource-group-prod=$FUNC_RG_PROD"
             echo "apim-resource-group=$APIM_RG"; echo "apim-name-prefix=$APIM_PREFIX"
             echo "gcp-wif-provider=$GCP_WIF_PROVIDER"; echo "gcp-service-account=$GCP_SERVICE_ACCOUNT"
+            echo "dynatrace-url=${DYNATRACE_URL%/}"; echo "dynatrace-dssclient-url=$DSSCLIENT_URL"; echo "dynatrace-dssclient-sha256=$DSSCLIENT_SHA256"
             echo "port-enabled=$PORT"
             echo "platform-charts-ref=$PLATFORM_CHARTS_REF"; echo "testing-ref=$TESTING_REF"; echo "chaos-ref=$CHAOS_REF"
           } >> "$GITHUB_OUTPUT"

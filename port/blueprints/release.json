@@ -2,7 +2,7 @@
   "identifier": "release",
   "title": "Release",
   "icon": "Package",
-  "description": "Versión construida por el pipeline (rc o final). La actualizan backend-ms-build, platform-release y el job port-gates de los orquestadores.",
+  "description": "Versión construida por el pipeline (rc o final). La actualizan backend-ms-{aks|ocp}-build, platform-release-publish y el job port-gates de los orquestadores.",
   "schema": {
     "properties": {
       "version": {

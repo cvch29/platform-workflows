@@ -118,7 +118,7 @@ jobs:
       bundle-id: ${{ inputs.ios-bundle-id }}
       version-name: ${{ needs.validation.outputs.version }}
       build-number: ${{ needs.build-info.outputs.ios }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id || vars.PLATFORM_APP_CLIENT_ID || vars.PLATFORM_APP_ID }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
       release-tag: ${{ needs.validation.outputs.final-tag }}
       release-source-rc: ${{ needs.validation.outputs.rc-tag }}
       port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
@@ -161,7 +161,7 @@ jobs:
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          client-id: ${{ needs.validation.outputs.platform-client-id || vars.PLATFORM_APP_CLIENT_ID || vars.PLATFORM_APP_ID }}
+          client-id: ${{ needs.validation.outputs.platform-client-id }}
           private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}

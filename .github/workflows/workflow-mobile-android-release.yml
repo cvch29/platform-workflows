@@ -1,7 +1,7 @@
 name: workflow-mobile-android-release
 
 # ORQUESTADOR · mobile · Android nativo · rama de estabilización -> QA (y stores en TBD).
-#   validation (rc + build number, environments qa/release) ─ build firmado ─ tag rc (pre-release con binarios)
+#   validation (rc + build number, environments qa/release) ─ build firmado + símbolos a Dynatrace ─ tag rc (pre-release con binarios)
 #   ─ Play internal + Firebase qa-team ─ E2E Kobiton ─ gates ─ [TBD] workflow-mobile-android-prod
 #
 # Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
@@ -19,6 +19,11 @@ on:
         type: string
         required: false
         default: ""
+      dynatrace-app-id:
+        description: "Application ID de la app en Dynatrace (vacío = no sube símbolos)."
+        type: string
+        required: false
+        default: ""
       android-package:
         description: "applicationId Android."
         type: string
@@ -33,11 +38,6 @@ on:
         description: "Suite E2E en platform-testing-automation/mobile."
         type: string
         required: true
-      run-performance-on-hotfix:
-        description: "No aplica a móvil (compatibilidad de interfaz)."
-        type: boolean
-        required: false
-        default: false
       promote-to-prod:
         description: "TBD: promover a stores en este mismo run tras los gates (con aprobación)."
         type: boolean
@@ -79,11 +79,14 @@ jobs:
       version-name: ${{ needs.validation.outputs.version }}
       build-number: ${{ needs.validation.outputs.build-number }}
       bundle-id: ${{ inputs.android-package }}
+      dynatrace-app-id: ${{ inputs.dynatrace-app-id }}
+      dynatrace-url: ${{ needs.validation.outputs.dynatrace-url }}
     secrets:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      DYNATRACE_API_TOKEN: ${{ secrets.DYNATRACE_API_TOKEN }}
 
   tag-rc:
     name: Tag RC
@@ -130,7 +133,7 @@ jobs:
     with:
       binaries-artifact: mobile-android
       suite: ${{ inputs.kobiton-suite }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id || vars.PLATFORM_APP_CLIENT_ID || vars.PLATFORM_APP_ID }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
       testing-ref: ${{ needs.validation.outputs.testing-ref }}
     secrets:
       KOBITON_USERNAME: ${{ secrets.KOBITON_USERNAME }}

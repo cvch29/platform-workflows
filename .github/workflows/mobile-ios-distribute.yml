@@ -125,7 +125,7 @@ jobs:
           set -euo pipefail
           [[ "$ENVIRONMENT" == "prod" ]] || { echo "::error::release-tag solo aplica a prod"; exit 1; }
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$RC" =~ ^${TAG}-rc\.[0-9]+$ ]] || { echo "::error::release-tag / release-source-rc inválidos"; exit 1; }
-          [[ "$CLIENT_ID" =~ ^(Iv[0-9A-Za-z.]{6,40}|[0-9]{1,12})$ ]] || { echo "::error::platform-client-id requerido para crear el tag"; exit 1; }
+          [[ "$CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::platform-client-id requerido para crear el tag"; exit 1; }
 
       - name: Token · release
         id: release-token
@@ -156,8 +156,12 @@ jobs:
           path: .bin
 
       # ---------------- dev / qa · Firebase App Distribution
+      - name: Firebase skipped
+        if: contains(fromJSON('["dev","qa"]'), inputs.stage) && (inputs.firebase-app-id == '' || hashFiles('.bin/app-adhoc.ipa') == '')
+        run: |
+          echo "::warning::Sin Firebase en iOS: falta firebase-app-id iOS o el IPA ad hoc (secret IOS_ADHOC_PROFILE_BASE64)"
       - name: Firebase App Distribution
-        if: contains(fromJSON('["dev","qa"]'), inputs.stage) && inputs.firebase-app-id != ''
+        if: contains(fromJSON('["dev","qa"]'), inputs.stage) && inputs.firebase-app-id != '' && hashFiles('.bin/app-adhoc.ipa') != ''
         uses: cvch29/platform-actions/domains/mobile/distribute/firebase@main
         with:
           app-id: ${{ inputs.firebase-app-id }}

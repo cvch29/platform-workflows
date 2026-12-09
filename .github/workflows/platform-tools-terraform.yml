@@ -36,11 +36,6 @@ on:
         type: string
         required: false
         default: ""
-      platform-app-id:
-        description: "Obsoleto: App ID numérico (callers legado). Usar platform-client-id."
-        type: string
-        required: false
-        default: ""
       charts-repository:
         description: "Repositorio de charts owner/nombre (vacío = <owner>/platform-charts)."
         type: string
@@ -127,7 +122,7 @@ jobs:
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          client-id: ${{ inputs.platform-client-id || inputs.platform-app-id }}
+          client-id: ${{ inputs.platform-client-id }}
           private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
           owner: ${{ steps.cfg.outputs.charts-owner }}
           repositories: ${{ steps.cfg.outputs.charts-name }}

@@ -7,7 +7,8 @@ servicio/.github/workflows/{pr,dev,release,prod,rollback}.yml   (secrets: inheri
    └─> workflow-<familia>-<etapa>.yml                         orquestador
          ├─> validation   shared-validation.yml               ejecutor · ambiente · runner · versión · vars + secretos (secrets: inherit)
          ├─> pr-lint      quality-pr-lint.yml                 solo PR: título, rama origen, plantilla, commits
-         ├─> build        backend-ms-build.yml                build (+ test + Sonar en PR) → IaC por ambiente → imagen
+         ├─> quality      quality-backend-ms.yml              solo PR: build + test + Sonar · IaC (values dev/qa/prod)
+         ├─> build        backend-ms-{aks|ocp}-build.yml      dev/release: runtime → IaC por ambiente → imagen
          └─> <dominio>-*.yml                                  deploy, pruebas, release… (secretos explícitos)
                └─> cvch29/platform-actions/<dominio>/...@main
 ```
@@ -29,15 +30,13 @@ Nombre: `workflow-<familia>-<etapa>.yml`, etapa = `pr | dev | release | prod | r
 
 Los mobile ya no reciben `stack` ni `platform` (rollback): van fijos en cada orquestador; react-native mantiene `platform` en rollback. `play-rollout` solo existe donde hay Android.
 
-**Legado:** los `pipeline-{ms,fn,mobile}-*.yml` se conservan sin cambios (cabecera `LEGADO`) para callers aún no migrados; el generador ya no los produce. Se retiran cuando ningún repo los use.
-
 TBD: `release.yml` llama al orquestador de release con `promote-to-prod: true`, que anida el de prod tras los gates (aprobación del environment `prod`). GitFlow: `prod.yml` manual con el tag rc, valida que esté integrado en `main` y que `release.yml` pasó, y abre el back-merge a `develop`.
 
 ### Forma de todo pipeline
 
 | Etapa | Jobs |
 |---|---|
-| PR / nocturno / manual | `validation` → `pr-lint` (solo `pull_request`) · `build` / `fn-build` / `mobile-build` · `security` (`security-<familia>`) · `api-contract` (ms) → `gate` |
+| PR / nocturno / manual | `validation` → `pr-lint` (solo `pull_request`) · `quality` (ms) / `build` (fn, mobile) · `security` (`security-<familia>`) · `api-contract` (ms) → `gate` |
 | dev | `validation` → `build` (ms: runtime + IaC `dev` + imagen publicada · fn: zip · mobile: `build-android` / `build-ios`) → deploy dev → … |
 | release | `validation` → `build` (ms: IaC `qa prod`) → tag rc → deploy qa → pruebas → gates → [TBD] prod |
 | prod | `validation` (incluye release readiness) → sign-off release → deploy prod (aprobación → tag `vX.Y.Z` + Release pre-release → despliegue + smoke) → publicar Release → back-merge (sin build: se promueve el rc) |
@@ -89,20 +88,22 @@ Los fixes a `release/*` o `hotfix/*` entran por PR, así que también pasan por 
 | | `shared-cherry-pick.yml` | TBD: cherry-pick de un fix de `main` a `release/X.Y.Z`. Lo llama el job `cherry-pick` de `workflow-*-dev` (automático) |
 | | `shared-release-cut.yml` | TBD: crea `release/X.Y.Z`, para un caller por repo. El camino estándar es `platform-selfservice` (`github-repo-release-cut`) |
 | quality | `quality-pr-lint.yml` | Job `pr-lint`: título, rama origen → destino, plantilla, tamaño, CHANGELOG, commits firmados |
+| | `quality-backend-ms.yml` | PR / nocturno / manual de backend-ms: job `quality` (build + pruebas + cobertura + SonarQube Quality Gate, `stack: java \| nodejs \| golang`) en paralelo con `iac` (Helm `values-dev/qa/prod` contra platform-charts). No publica nada |
 | security | `security-backend-ms.yml` · `security-backend-fun.yml` | CodeQL del stack + Dependency Review + Trivy SCA |
 | | `security-mobile-android.yml` · `security-mobile-ios.yml` · `security-mobile-react-native.yml` | CodeQL compilando el nativo (Gradle `gradle-task` / Xcode) + mobsfscan + SCA |
-| legado | `backend-ms-build.yml` · `platform-deploy.yml` · `mobile-test.yml` · `mobile-package.yml` · `mobile-distribute.yml` · `testing-mobile.yml` · `security-code.yml` · `security-mobile.yml` | Todo-en-uno por `stack` / `platform`: solo los usan los `pipeline-*` legado. Aceptan `platform-client-id` (nuevo) y `platform-app-id` (obsoleto) |
 | | `security-dast.yml` | ZAP |
-| backend-ms | `backend-ms-aks-build.yml` · `backend-ms-ocp-build.yml` | Job `build` único · `stack: java \| nodejs \| golang` · build (`mode: verify`: + tests + Sonar, en PR) → Helm `values-<env>` + Kyverno + Hadolint + Trivy config → imagen runtime + Trivy (`publish`: push + SBOM + firma + Port, en dev/release) |
+| backend-ms | `backend-ms-aks-build.yml` · `backend-ms-ocp-build.yml` | Solo dev / release: job `build` único · `stack: java \| nodejs \| golang` · runtime (sin pruebas: ya corrieron en `quality-backend-ms`) → Helm `values-<env>` + Kyverno + Hadolint + Trivy config → imagen runtime + Trivy → push + SBOM + firma + Port |
 | | `backend-ms-aks-deploy.yml` · `backend-ms-ocp-deploy.yml` | GitOps en AKS + Argo Rollouts + smoke (y tag final en prod) · OCP: **esqueleto** que falla con aviso hasta definir el despliegue. El build OCP hoy publica en el mismo registry que AKS |
 | backend-fun | `backend-fun-build.yml` · `backend-fun-deploy.yml` | `mode: verify` (ruff + pytest + pip-audit + Sonar, en PR) · `mode: package` (zip Run-From-Package, en dev/release) · deploy por ambiente, slot staging + smoke + swap en prod |
 | backend-api | `backend-api-contract.yml` · `backend-api-publish.yml` | Spectral + oasdiff · import en APIM |
 | mobile | `mobile-android-test.yml` · `mobile-ios-test.yml` · `mobile-react-native-test.yml` | Tests + Sonar (solo en PR) |
-| | `mobile-android-package.yml` · `mobile-ios-package.yml` | Binarios firmados + `build-info-<plataforma>.json`; `framework: native \| react-native` (react-native hace `expo prebuild` y usa ambos) |
-| | `mobile-android-distribute.yml` · `mobile-ios-distribute.yml` | Firebase + Play · Firebase + TestFlight / App Store (`dev \| qa \| prod \| halt`) |
-| testing | `testing-regression.yml` · `testing-performance.yml` · `testing-mobile-android.yml` · `testing-mobile-ios.yml` | Karate · k6-operator · Kobiton |
-| chaos | `chaos-litmus.yml` | Experimentos Litmus en serie (solo AKS) |
-| platform | `platform-release-rc.yml` · `platform-release-promote.yml` · `platform-release-publish.yml` | Tag rc (+ pre-release con assets) · sign-off de QA + promoción de imagen · publicación del Release final (Latest + Port). `platform-release.yml` (un job por `mode`) queda solo por compatibilidad |
+| | `mobile-android-package.yml` · `mobile-ios-package.yml` | Binarios firmados + `build-info-<plataforma>.json`; `framework: native \| react-native` (react-native hace `expo prebuild` y usa ambos). Con `dynatrace-app-id` sube los símbolos a Dynatrace (android `mapping.txt` · ios dSYM del build App Store) |
+| | `mobile-android-distribute.yml` · `mobile-ios-distribute.yml` | Firebase + Play · Firebase + TestFlight / App Store (`dev \| qa \| prod \| halt`). En dev/qa el APK va siempre a Firebase App Distribution (`firebase-app-id-android` obligatorio); iOS sube el IPA ad hoc si existe |
+| testing | `testing-backend-ms-regression.yml` · `testing-backend-fun-regression.yml` | Karate @regression · ms: port-forward al Service en AKS · fun: URL de la Function + llave de función |
+| | `testing-backend-ms-performance.yml` · `testing-backend-fun-performance.yml` | k6-operator en el AKS de qa · ms: Service interno · fun: URL de la Function |
+| | `testing-mobile-android.yml` · `testing-mobile-ios.yml` | E2E en Kobiton (Appium) sobre el mismo binario de qa |
+| chaos | `chaos-backend-ms.yml` | Experimentos Litmus en serie sobre el microservicio en el AKS de qa (solo backend-ms: Functions y apps móviles no corren como pods) |
+| platform | `platform-release-rc.yml` · `platform-release-promote.yml` · `platform-release-publish.yml` | Tag rc (+ pre-release con assets) · sign-off de QA + promoción de imagen · publicación del Release final (Latest + Port). |
 | | `platform-tools-install.yml` · `platform-tools-terraform.yml` | Manual: instala / actualiza / desinstala herramientas (SonarQube, Nexus, k6-operator, Litmus…) en el AKS de un ambiente con Terraform · reutilizable por herramienta (chart `platform-charts/tools/<tool>`, state `platform-tools/<env>/<tool>.tfstate`) |
 
 ### Tag final y GitHub Release en producción
@@ -180,7 +181,7 @@ No requiere ningún workflow extra en el repo del servicio: todo vive en los pip
 
 **Actions → platform-tools-install → Run workflow**: `environment` (`tools | dev | qa | prod`), `tools` (ej. `sonarqube,nexus`), `command` (`plan` por defecto, `apply`, `destroy`). Una ejecución por herramienta, en serie, cada una con aprobación del environment **`platform-tools-<env>`**. Se niega si la herramienta está habilitada en Argo CD para ese clúster (ver `platform-charts/README.md`).
 
-Configuración: variables `PLATFORM_APP_CLIENT_ID` (fallback `PLATFORM_APP_ID`), `TFSTATE_RESOURCE_GROUP`, `TFSTATE_STORAGE_ACCOUNT` (opcional `TFSTATE_CONTAINER`), `AKS_RESOURCE_GROUP_<ENV>` / `AKS_CLUSTER_NAME_<ENV>` (incluye `_TOOLS`, default `rg-aks-tools` / `aks-platform-tools`); secret `PLATFORM_APP_PRIVATE_KEY`; y en cada environment `platform-tools-<env>`: reviewers de plataforma y `AZURE_CLIENT_ID` / `AZURE_TENANT_ID` / `AZURE_SUBSCRIPTION_ID` de una identidad con federated credential `repo:<org>/platform-workflows:environment:platform-tools-<env>`, **Storage Blob Data Contributor** sobre el contenedor de state y **Azure Kubernetes Service RBAC Cluster Admin** (o equivalente) en el AKS.
+Configuración: variables `PLATFORM_APP_CLIENT_ID`, `TFSTATE_RESOURCE_GROUP`, `TFSTATE_STORAGE_ACCOUNT` (opcional `TFSTATE_CONTAINER`), `AKS_RESOURCE_GROUP_<ENV>` / `AKS_CLUSTER_NAME_<ENV>` (incluye `_TOOLS`, default `rg-aks-tools` / `aks-platform-tools`); secret `PLATFORM_APP_PRIVATE_KEY`; y en cada environment `platform-tools-<env>`: reviewers de plataforma y `AZURE_CLIENT_ID` / `AZURE_TENANT_ID` / `AZURE_SUBSCRIPTION_ID` de una identidad con federated credential `repo:<org>/platform-workflows:environment:platform-tools-<env>`, **Storage Blob Data Contributor** sobre el contenedor de state y **Azure Kubernetes Service RBAC Cluster Admin** (o equivalente) en el AKS.
 
 ## Port
 

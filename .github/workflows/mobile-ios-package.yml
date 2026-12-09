@@ -2,6 +2,7 @@ name: mobile-ios-package
 
 # [mobile · ios] IPA app-store-connect (TestFlight / App Store) y, si hay perfil ad hoc, IPA release-testing
 # (Firebase / Kobiton), nativo o React Native. Publica build-info-ios.json para promover el MISMO build a producción.
+# Si hay dynatrace-app-id, sube los dSYM del build App Store a Dynatrace con DTXDssClient.
 on:
   workflow_call:
     inputs:
@@ -36,6 +37,31 @@ on:
         type: string
         required: false
         default: "macos-15"
+      dynatrace-app-id:
+        description: "Application ID de la app en Dynatrace. Vacío = no sube símbolos."
+        type: string
+        required: false
+        default: ""
+      dynatrace-url:
+        description: "URL del ambiente Dynatrace (variable DYNATRACE_URL)."
+        type: string
+        required: false
+        default: ""
+      app-name:
+        description: "Nombre visible de la app (bundleName en Dynatrace)."
+        type: string
+        required: false
+        default: ""
+      dss-client-url:
+        description: "URL https de DTXDssClient en el repositorio interno (variable DYNATRACE_DSSCLIENT_URL)."
+        type: string
+        required: false
+        default: ""
+      dss-client-sha256:
+        description: "sha256 de DTXDssClient (variable DYNATRACE_DSSCLIENT_SHA256)."
+        type: string
+        required: false
+        default: ""
     secrets:
       IOS_DIST_CERT_P12_BASE64:
         description: "Certificado Apple Distribution .p12."
@@ -48,6 +74,9 @@ on:
         required: true
       IOS_ADHOC_PROFILE_BASE64:
         description: "Perfil Ad Hoc (opcional: Firebase / Kobiton)."
+        required: false
+      DYNATRACE_API_TOKEN:
+        description: "API token de Dynatrace con scope DssFileManagement (obligatorio si dynatrace-app-id)."
         required: false
     outputs:
       artifact:
@@ -126,6 +155,25 @@ jobs:
           certificate-password: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
           provisioning-profile-base64: ${{ secrets.IOS_ADHOC_PROFILE_BASE64 }}
           artifact-name: ios-adhoc
+      - name: Dynatrace symbols
+        if: inputs.dynatrace-app-id != ''
+        uses: cvch29/platform-actions/domains/mobile/dynatrace-symbols@main
+        with:
+          platform: ios
+          environment-url: ${{ inputs.dynatrace-url }}
+          api-token: ${{ secrets.DYNATRACE_API_TOKEN }}
+          application-id: ${{ inputs.dynatrace-app-id }}
+          package-name: ${{ inputs.bundle-id }}
+          version-code: ${{ inputs.build-number }}
+          version-name: ${{ inputs.version-name }}
+          symbols-path: ${{ steps.ipa.outputs.dsyms-path }}
+          app-name: ${{ inputs.app-name }}
+          dss-client-url: ${{ inputs.dss-client-url }}
+          dss-client-sha256: ${{ inputs.dss-client-sha256 }}
+      - name: Dynatrace skipped
+        if: inputs.dynatrace-app-id == ''
+        run: |
+          echo "::notice::Sin dynatrace-app-id: no se suben símbolos a Dynatrace"
       - name: Package binaries
         env:
           VN: ${{ inputs.version-name }}

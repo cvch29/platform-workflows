@@ -113,5 +113,5 @@ jobs:
             echo "Por definir: mecanismo de despliegue (GitOps/Argo CD de OpenShift o helm/oc), API y credenciales"
             echo "por ambiente (vars OCP_API_URL_<ENV>, secret OCP_TOKEN), Route/URL, smoke y, en prod, el tag vX.Y.Z."
           } >> "$GITHUB_STEP_SUMMARY"
-          echo "::error::El despliegue en OpenShift (OCP) aún no está implementado (platform-deploy-ocp es un esqueleto)"
+          echo "::error::El despliegue en OpenShift (OCP) aún no está implementado (backend-ms-ocp-deploy es un esqueleto)"
           exit 1

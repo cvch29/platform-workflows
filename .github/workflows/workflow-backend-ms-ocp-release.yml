@@ -82,20 +82,18 @@ jobs:
     needs: [validation]
     permissions:
       contents: read
-      pull-requests: read
       security-events: write
       id-token: write
     uses: cvch29/platform-workflows/.github/workflows/backend-ms-ocp-build.yml@main
     with:
       stack: ${{ inputs.stack }}
       service-name: ${{ needs.validation.outputs.service-name }}
-      mode: package
       version: ${{ needs.validation.outputs.tag }}
       publish: true
       environments: qa prod
       runner: ${{ needs.validation.outputs.runner }}
       registry-url: ${{ inputs.stack == 'java' && needs.validation.outputs.nexus-maven-url || (inputs.stack == 'nodejs' && needs.validation.outputs.nexus-npm-url || needs.validation.outputs.nexus-goproxy-url) }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id || vars.PLATFORM_APP_CLIENT_ID || vars.PLATFORM_APP_ID }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
       platform-charts-ref: ${{ needs.validation.outputs.platform-charts-ref }}
       registry: ${{ needs.validation.outputs.registry }}
       port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}

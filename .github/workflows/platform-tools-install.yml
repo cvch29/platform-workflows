@@ -53,7 +53,6 @@ jobs:
           ENVIRONMENT: ${{ inputs.environment }}
           TOOLS: ${{ inputs.tools }}
           PLATFORM_APP_CLIENT_ID: ${{ vars.PLATFORM_APP_CLIENT_ID || '' }}
-          PLATFORM_APP_ID: ${{ vars.PLATFORM_APP_ID || '' }}
           TFSTATE_RG: ${{ vars.TFSTATE_RESOURCE_GROUP || '' }}
           TFSTATE_SA: ${{ vars.TFSTATE_STORAGE_ACCOUNT || '' }}
           TFSTATE_CT: ${{ vars.TFSTATE_CONTAINER || 'tfstate' }}
@@ -67,11 +66,9 @@ jobs:
           AKS_TOOLS: ${{ vars.AKS_CLUSTER_NAME_TOOLS || 'aks-platform-tools' }}
         run: |
           set -euo pipefail
-          # Client ID (Iv…) de la App; el App ID numérico (PLATFORM_APP_ID) solo se acepta como fallback temporal
-          CLIENT_ID="${PLATFORM_APP_CLIENT_ID:-$PLATFORM_APP_ID}"
+          CLIENT_ID="$PLATFORM_APP_CLIENT_ID"
           [[ -n "$CLIENT_ID" ]] || { echo "::error::Falta la variable de organización PLATFORM_APP_CLIENT_ID (Client ID de la GitHub App de plataforma)"; exit 1; }
-          [[ "$CLIENT_ID" =~ ^(Iv[0-9A-Za-z.]{6,40}|[0-9]{1,12})$ ]] || { echo "::error::PLATFORM_APP_CLIENT_ID debe ser el Client ID de la GitHub App (Settings → Developer settings → GitHub Apps → Client ID, empieza con Iv); el valor actual (${#CLIENT_ID} caracteres) no tiene ese formato: revisa espacios, comillas o saltos de línea"; exit 1; }
-          [[ -n "$PLATFORM_APP_CLIENT_ID" ]] || echo "::warning::PLATFORM_APP_CLIENT_ID no está definida: se usa PLATFORM_APP_ID (obsoleto). Crea la variable con el Client ID de la App"
+          [[ "$CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::PLATFORM_APP_CLIENT_ID debe ser el Client ID de la GitHub App (Settings → Developer settings → GitHub Apps → Client ID, empieza con Iv); el valor actual (${#CLIENT_ID} caracteres) no tiene ese formato: revisa espacios, comillas o saltos de línea"; exit 1; }
           [[ -n "$TFSTATE_RG" && -n "$TFSTATE_SA" ]] || { echo "::error::Faltan las variables TFSTATE_RESOURCE_GROUP y TFSTATE_STORAGE_ACCOUNT"; exit 1; }
           LIST=$(tr -s ', ' '\n' <<<"$TOOLS" | sed '/^$/d' | awk '!seen[$0]++')
           N=$(grep -c . <<<"$LIST" || true)

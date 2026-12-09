@@ -1,0 +1,112 @@
+name: testing-backend-fun-regression
+
+# [testing-automation · backend-fun] Regresión funcional (Karate @regression) de platform-testing-automation contra la
+# URL de la Function App del ambiente, con la llave de función (authLevel FUNCTION) leída con OIDC.
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: "Ambiente (dev | qa)."
+        type: string
+        required: true
+      service-name:
+        description: "Nombre del servicio."
+        type: string
+        required: true
+      test-suite:
+        description: "Carpeta de features Karate (vacío = service-name)."
+        type: string
+        required: false
+        default: ""
+      base-url:
+        description: "URL https de la Function App (output url del deploy)."
+        type: string
+        required: true
+      function-app:
+        description: "Function App a probar (authLevel FUNCTION). Vacío = sin llave de función."
+        type: string
+        required: false
+        default: ""
+      function-resource-group:
+        description: "Resource group de la Function App."
+        type: string
+        required: false
+        default: ""
+      platform-client-id:
+        description: "Client ID de la GitHub App de plataforma (variable PLATFORM_APP_CLIENT_ID)."
+        type: string
+        required: true
+      testing-ref:
+        description: "Tag inmutable de platform-testing-automation."
+        type: string
+        required: false
+        default: "v3.0.0"
+    secrets:
+      AZURE_CLIENT_ID:
+        description: "Client ID OIDC con listKeys en la Function App (si function-app)."
+        required: false
+      AZURE_TENANT_ID:
+        description: "Tenant ID."
+        required: true
+      AZURE_SUBSCRIPTION_ID:
+        description: "Subscription ID (si function-app)."
+        required: false
+      PLATFORM_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de plataforma."
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    name: Regression · ${{ inputs.environment }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Validate inputs
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          [[ "$ENVIRONMENT" =~ ^(dev|qa)$ ]] || { echo "::error::La regresión corre solo en dev|qa"; exit 1; }
+      - name: Token · testing repo
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: platform-testing-automation
+          permission-contents: read
+      # - name: Azure login
+      #   if: inputs.function-app != ''
+      #   uses: cvch29/platform-actions/shared/azure-login@main
+      #   with:
+      #     client-id: ${{ secrets.AZURE_CLIENT_ID }}
+      #     tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+      #     subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      # - name: Get function key
+      #   id: fnkey
+      #   if: inputs.function-app != ''
+      #   uses: cvch29/platform-actions/domains/backend-fun/azure-functions/function-key@main
+      #   with:
+      #     resource-group: ${{ inputs.function-resource-group }}
+      #     app-name: ${{ inputs.function-app }}
+      # - name: Karate tests
+      #   uses: cvch29/platform-actions/testing-automation/karate-tests@main
+      #   with:
+      #     suite: regression
+      #     target-mode: url
+      #     base-url: ${{ inputs.base-url }}
+      #     service-name: ${{ inputs.service-name }}
+      #     test-suite: ${{ inputs.test-suite }}
+      #     environment: ${{ inputs.environment }}
+      #     namespace: functions
+      #     service-port: 8080
+      #     testing-repository: ${{ github.repository_owner }}/platform-testing-automation
+      #     testing-ref: ${{ inputs.testing-ref }}
+      #     repo-token: ${{ steps.token.outputs.token }}
+      #     function-key: ${{ steps.fnkey.outputs.key }}

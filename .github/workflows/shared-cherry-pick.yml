@@ -46,11 +46,6 @@ on:
         type: string
         required: false
         default: ""
-      platform-app-id:
-        description: "Obsoleto: App ID numérico (callers legado). Usar platform-client-id."
-        type: string
-        required: false
-        default: ""
     secrets:
       PLATFORM_APP_PRIVATE_KEY:
         description: "Llave privada de la GitHub App de plataforma."
@@ -80,17 +75,17 @@ jobs:
         env:
           PR: ${{ inputs.pr-number }}
           SHA: ${{ inputs.commit-sha }}
-          APP_ID: ${{ inputs.platform-client-id || inputs.platform-app-id }}
+          CLIENT_ID: ${{ inputs.platform-client-id }}
         run: |
           [[ "$PR" =~ ^[0-9]+$ || ( -z "$PR" && "$SHA" =~ ^[0-9a-f]{40}$ ) ]] || { echo "::error::Indica pr-number o commit-sha válidos"; exit 1; }
-          [[ "$APP_ID" =~ ^([0-9]{1,12}|Iv[0-9A-Za-z.]{6,40})$ ]] || { echo "::error::platform-client-id requerido (variable PLATFORM_APP_CLIENT_ID)"; exit 1; }
+          [[ "$CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::platform-client-id requerido (variable PLATFORM_APP_CLIENT_ID)"; exit 1; }
 
       # Token de la App: GitHub firma los commits creados por la API y los PRs que abre sí disparan pr.yml
       - name: Token · repo
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          client-id: ${{ inputs.platform-client-id || inputs.platform-app-id }}
+          client-id: ${{ inputs.platform-client-id }}
           private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
