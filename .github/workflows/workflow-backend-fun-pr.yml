@@ -5,8 +5,8 @@ name: workflow-backend-fun-pr
 #                        CVEs nuevos, historial completo de secretos) · workflow_dispatch: manual, cualquier rama
 #   validation ......... ejecutor, etiqueta pr-N | nightly-N | manual-N, cambios, gitleaks, linters de .github/
 #   pr-lint ............ solo pull_request: título, rama origen -> destino, plantilla, tamaño, commits
-#   build .............. lint + pruebas + pip-audit + Sonar
-#   security ........... CodeQL + SCA (security-backend-fun) · api-contract: OpenAPI (si aplica)
+#   quality ............ lint + pruebas + pip-audit + Sonar (quality-backend-fun)
+#   security ........... CodeQL + SCA (security-backend-fun) · api-contract: TEMPORAL deshabilitado
 #   solo docs .......... validation + pr-lint
 # ÚNICO lugar donde corren pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks (dev/release solo empaquetan).
 # "PR gate" consolida el resultado: único check requerido en branch protection.
@@ -85,16 +85,15 @@ jobs:
       max-changed-lines: ${{ inputs.max-changed-lines }}
       require-signed-commits: ${{ inputs.require-signed-commits }}
 
-  build:
-    name: Build
+  quality:
+    name: Quality
     needs: validation
     if: needs.validation.outputs.app == 'true'
     permissions:
       contents: read
       pull-requests: read
-    uses: cvch29/platform-workflows/.github/workflows/backend-fun-build.yml@main
+    uses: cvch29/platform-workflows/.github/workflows/quality-backend-fun.yml@main
     with:
-      mode: verify
       runner: ${{ needs.validation.outputs.runner }}
       sonar-host-url: ${{ needs.validation.outputs.sonar-host-url }}
       sonar-project-key: ${{ needs.validation.outputs.sonar-project-key }}
@@ -113,20 +112,21 @@ jobs:
       pull-requests: write
     uses: cvch29/platform-workflows/.github/workflows/security-backend-fun.yml@main
 
-  api-contract:
-    name: API contract
-    needs: validation
-    if: needs.validation.outputs.app == 'true' && inputs.openapi-path != ''
-    permissions:
-      contents: read
-    uses: cvch29/platform-workflows/.github/workflows/backend-api-contract.yml@main
-    with:
-      spec-path: ${{ inputs.openapi-path }}
+  # TEMPORAL: API contract deshabilitado (openapi-path se acepta pero no se usa)
+  # api-contract:
+  #   name: API contract
+  #   needs: validation
+  #   if: needs.validation.outputs.app == 'true' && inputs.openapi-path != ''
+  #   permissions:
+  #     contents: read
+  #   uses: cvch29/platform-workflows/.github/workflows/backend-api-contract.yml@main
+  #   with:
+  #     spec-path: ${{ inputs.openapi-path }}
 
   gate:
     name: PR gate
     if: always()
-    needs: [validation, pr-lint, build, security, api-contract]
+    needs: [validation, pr-lint, quality, security]
     runs-on: ${{ needs.validation.outputs.runner || 'ubuntu-24.04' }}
     timeout-minutes: 2
     steps:

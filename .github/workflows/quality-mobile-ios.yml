@@ -1,9 +1,19 @@
-name: mobile-android-test
+name: quality-mobile-ios
 
-# [mobile · android] Calidad: Android Lint + JUnit (JVM) + JaCoCo, cobertura y SonarQube (Quality Gate).
+# [quality · mobile · ios] Solo PR / nocturno / manual: xcodebuild test en simulador + xccov, cobertura y SonarQube (Quality Gate).
 on:
   workflow_call:
     inputs:
+      ios-scheme:
+        description: "Scheme de Xcode con las pruebas."
+        type: string
+        required: false
+        default: "App"
+      macos-runner:
+        description: "Label del runner macOS."
+        type: string
+        required: false
+        default: "macos-15"
       sonar-host-url:
         description: "URL https de SonarQube."
         type: string
@@ -21,9 +31,9 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: Test
-    runs-on: ubuntu-24.04
+  quality:
+    name: Quality · ios
+    runs-on: ${{ inputs.macos-runner }}
     timeout-minutes: 45
     permissions:
       contents: read
@@ -37,7 +47,8 @@ jobs:
       - name: Test and Sonar
         uses: cvch29/platform-actions/domains/mobile/test@main
         with:
-          stack: android
+          stack: ios
+          ios-scheme: ${{ inputs.ios-scheme }}
           sonar-host-url: ${{ inputs.sonar-host-url }}
           sonar-token: ${{ secrets.SONAR_TOKEN }}
           sonar-project-key: ${{ inputs.sonar-project-key }}

@@ -1,0 +1,79 @@
+name: quality-backend-fun
+
+# [quality · backend-fun] Solo PR / nocturno / manual de Azure Functions en Python: lint, pruebas + cobertura,
+# pip-audit y SonarQube (Quality Gate). No empaqueta: dev / release usan backend-fun-build.
+on:
+  workflow_call:
+    inputs:
+      python-version:
+        description: "Versión de Python del runtime (3.11 | 3.12 | 3.13)."
+        type: string
+        required: false
+        default: "3.12"
+      sonar-host-url:
+        description: "URL https de SonarQube."
+        type: string
+        required: true
+      sonar-project-key:
+        description: "Clave del proyecto en SonarQube."
+        type: string
+        required: true
+      pip-index-url:
+        description: "Índice PyPI de Nexus (vacío = PyPI)."
+        type: string
+        required: false
+        default: ""
+      runner:
+        description: "Runner Linux (output runner de shared-validation)."
+        type: string
+        required: false
+        default: "ubuntu-24.04"
+    secrets:
+      SONAR_TOKEN:
+        description: "Token de SonarQube."
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Quality · python
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read # Sonar: decoración del PR
+    steps:
+      - name: Validate inputs
+        env:
+          SONAR_URL: ${{ inputs.sonar-host-url }}
+          SONAR_KEY: ${{ inputs.sonar-project-key }}
+        run: |
+          set -euo pipefail
+          [[ "$SONAR_URL" =~ ^https:// && -n "$SONAR_KEY" ]] || { echo "::error::sonar-host-url (https) y sonar-project-key son obligatorios"; exit 1; }
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # Sonar: blame y new code
+          persist-credentials: false
+      - name: Setup Python
+        uses: cvch29/platform-actions/domains/backend-fun/python/setup@main
+        with:
+          python-version: ${{ inputs.python-version }}
+          pip-index-url: ${{ inputs.pip-index-url }}
+      - name: Test
+        uses: cvch29/platform-actions/domains/backend-fun/python/build-test@main
+        with:
+          source-package: src
+      - name: Sonar
+        uses: cvch29/platform-actions/quality/sonar-scan@main
+        with:
+          sonar-host-url: ${{ inputs.sonar-host-url }}
+          sonar-token: ${{ secrets.SONAR_TOKEN }}
+          project-key: ${{ inputs.sonar-project-key }}
+          extra-properties: |
+            sonar.sources=src,function_app.py
+            sonar.tests=tests
+            sonar.python.version=${{ inputs.python-version }}
+            sonar.python.coverage.reportPaths=coverage.xml

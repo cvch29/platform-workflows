@@ -1,0 +1,101 @@
+name: workflow-library-dev
+
+# ORQUESTADOR · library · Trunk-Based Development · push a main -> GitHub Packages (versión dev).
+#   validation (vX.Y.Z-dev.N desde CHANGELOG.md, environment dev) ─ publish-dev (library-publish · npm dist-tag dev)
+#   cherry-pick en paralelo del fix fusionado (label cherry-pick*) a las ramas release/* (shared-cherry-pick)
+#   Sin publicación si solo cambió CI o documentación.
+#
+# Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
+# configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
+# El servicio solo declara qué es.
+on:
+  workflow_call:
+    inputs:
+      stack:
+        description: "Ecosistema de la librería (maven | gradle | npm)."
+        type: string
+        required: true
+      branching-strategy:
+        description: "Estrategia de ramas: las librerías solo soportan tbd."
+        type: string
+        required: false
+        default: "tbd"
+      service-name:
+        description: "Nombre de la librería (vacío = nombre del repositorio)."
+        type: string
+        required: false
+        default: ""
+      working-directory:
+        description: "Directorio del proyecto (pom.xml, settings.gradle[.kts] o package.json)."
+        type: string
+        required: false
+        default: "."
+      java-version:
+        description: "maven | gradle: versión LTS de Java (17 | 21 | 25)."
+        type: string
+        required: false
+        default: "17"
+      node-version:
+        description: "npm: versión LTS de Node.js (22 | 24)."
+        type: string
+        required: false
+        default: "24"
+      publish-dev:
+        description: "Publicar vX.Y.Z-dev.N en GitHub Packages en cada push a main."
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  validation:
+    name: Validate
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
+    with:
+      stage: dev
+      family: library
+      stack: ${{ inputs.stack }}
+      branching-strategy: ${{ inputs.branching-strategy }}
+      service-name: ${{ inputs.service-name }}
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
+
+  publish-dev:
+    name: Publish dev
+    needs: validation
+    if: needs.validation.outputs.app == 'true' && inputs.publish-dev
+    permissions:
+      contents: read
+      packages: write
+    uses: cvch29/platform-workflows/.github/workflows/library-publish.yml@main
+    with:
+      stage: dev
+      stack: ${{ inputs.stack }}
+      tag: ${{ needs.validation.outputs.tag }}
+      working-directory: ${{ inputs.working-directory }}
+      java-version: ${{ inputs.java-version }}
+      node-version: ${{ inputs.node-version }}
+      runner: ${{ needs.validation.outputs.runner }}
+      registry-url: ${{ inputs.stack == 'maven' && needs.validation.outputs.nexus-maven-url || (inputs.stack == 'npm' && needs.validation.outputs.nexus-npm-url || '') }}
+    secrets:
+      NEXUS_USERNAME: ${{ secrets.NEXUS_USERNAME }}
+      NEXUS_PASSWORD: ${{ secrets.NEXUS_PASSWORD }}
+
+  cherry-pick:
+    name: Cherry-pick
+    needs: validation
+    if: github.event_name == 'push' && inputs.branching-strategy == 'tbd'
+    permissions:
+      contents: read
+    uses: cvch29/platform-workflows/.github/workflows/shared-cherry-pick.yml@main
+    with:
+      commit-sha: ${{ github.sha }}
+      only-labeled: true
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+    secrets:
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}

@@ -18,7 +18,7 @@ on:
         type: string
         required: true
       family:
-        description: "Familia (define secretos obligatorios y stacks válidos): ms | fn | mobile | pr."
+        description: "Familia (define secretos obligatorios y stacks válidos): ms | fn | mobile | library | pr."
         type: string
         required: true
       stack:
@@ -285,12 +285,14 @@ jobs:
             ms)     STACKS='java|nodejs|golang' ;;
             fn)     STACKS='python' ;;
             mobile) STACKS='android|ios|react-native' ;;
+            library) STACKS='maven|gradle|npm' ;;
             pr)     STACKS='java|nodejs|golang|python|android|ios|react-native' ;;
-            *) echo "::error::family debe ser ms|fn|mobile|pr"; exit 1 ;;
+            *) echo "::error::family debe ser ms|fn|mobile|library|pr"; exit 1 ;;
           esac
           if [[ "$STAGE" =~ ^(pr|dev|release)$ ]]; then
             [[ "$STACK" =~ ^($STACKS)$ ]] || { echo "::error::stack '$STACK' no soportado por la familia $FAMILY ($STACKS)"; exit 1; }
             [[ "$STRATEGY" =~ ^(tbd|gitflow)$ ]] || { echo "::error::branching-strategy debe ser tbd|gitflow"; exit 1; }
+            [[ "$FAMILY" != "library" || "$STRATEGY" == "tbd" ]] || { echo "::error::Las librerías solo soportan Trunk-Based Development (branching-strategy: tbd)"; exit 1; }
           else
             [[ -z "$STACK" || "$STACK" =~ ^($STACKS)$ ]] || { echo "::error::stack '$STACK' no soportado por la familia $FAMILY"; exit 1; }
           fi
@@ -396,8 +398,8 @@ jobs:
           need PLATFORM_APP_PRIVATE_KEY "$HAS_APP_KEY"
           # Sonar solo se usa en el pipeline de verificación (pr)
           [[ "$STAGE" != "pr" ]] || need SONAR_TOKEN "$HAS_SONAR"
-          # El PR no despliega ni publica: sin credenciales de Azure
-          if [[ "$FAMILY" != "pr" && "$STAGE" != "pr" ]]; then
+          # El PR no despliega ni publica: sin credenciales de Azure (library publica en GitHub Packages con GITHUB_TOKEN)
+          if [[ ! "$FAMILY" =~ ^(pr|library)$ && "$STAGE" != "pr" ]]; then
             need AZURE_TENANT_ID "$HAS_TENANT"
             if [[ "$FAMILY" != "mobile" ]]; then
               need AZURE_SUBSCRIPTION_ID_NONPROD "$HAS_SUB"; need AZURE_CLIENT_ID_CI "$HAS_CI"
@@ -476,11 +478,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           STAGE: ${{ inputs.stage }}
+          FAMILY: ${{ inputs.family }}
           ENVIRONMENT: ${{ steps.ctx.outputs.environment }}
         run: |
           set -euo pipefail
           # release: qa (deploy) + release (sign-off de QA del rc)
           ENVS="$ENVIRONMENT"; [[ "$STAGE" != "release" ]] || ENVS="qa release"
+          # library (TBD): rc en qa y versión final en prod dentro del mismo run de release
+          [[ "$FAMILY" != "library" || "$STAGE" != "release" ]] || ENVS="qa prod"
           for e in $ENVS; do
             if OUT=$(gh api "repos/$REPO/environments/$e" 2>&1); then
               echo "Environment $e: OK"
@@ -498,7 +503,7 @@ jobs:
         uses: cvch29/platform-actions/shared/changed-files@main
         with:
           github-token: ${{ github.token }}
-          app-pattern: '^(src/|app/|lib/|cmd/|internal/|tests?/|Sources/|Tests/|__tests__/|pom\.xml$|build\.gradle|settings\.gradle|gradle/|package(-lock)?\.json$|go\.(mod|sum)$|requirements.*\.txt$|function_app\.py$|host\.json$|project\.yml$|app\.json$|Dockerfile$|\.dockerignore$|helm/|api/|openapi|\.trivyignore$|CHANGELOG\.md$)'
+          app-pattern: '^(src/|app/|lib/|cmd/|internal/|tests?/|Sources/|Tests/|__tests__/|pom\.xml$|build\.gradle|settings\.gradle|gradle\.properties$|gradle/|package(-lock)?\.json$|go\.(mod|sum)$|requirements.*\.txt$|function_app\.py$|host\.json$|project\.yml$|app\.json$|Dockerfile$|\.dockerignore$|helm/|api/|openapi|\.trivyignore$|CHANGELOG\.md$)'
 
       # ------------------------------------------------------------------ 6) versión
       - name: Version · ${{ inputs.stage == 'dev' && 'dev' || 'rc' }}

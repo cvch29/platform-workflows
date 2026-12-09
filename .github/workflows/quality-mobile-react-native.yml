@@ -1,19 +1,9 @@
-name: mobile-ios-test
+name: quality-mobile-react-native
 
-# [mobile · ios] Calidad: xcodebuild test en simulador + xccov, cobertura y SonarQube (Quality Gate).
+# [quality · mobile · react-native] Solo PR / nocturno / manual: type-check + ESLint + jest + expo-doctor, cobertura y SonarQube (Quality Gate).
 on:
   workflow_call:
     inputs:
-      ios-scheme:
-        description: "Scheme de Xcode con las pruebas."
-        type: string
-        required: false
-        default: "App"
-      macos-runner:
-        description: "Label del runner macOS."
-        type: string
-        required: false
-        default: "macos-15"
       sonar-host-url:
         description: "URL https de SonarQube."
         type: string
@@ -31,9 +21,9 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: Test
-    runs-on: ${{ inputs.macos-runner }}
+  quality:
+    name: Quality · react-native
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
       contents: read
@@ -47,8 +37,7 @@ jobs:
       - name: Test and Sonar
         uses: cvch29/platform-actions/domains/mobile/test@main
         with:
-          stack: ios
-          ios-scheme: ${{ inputs.ios-scheme }}
+          stack: react-native
           sonar-host-url: ${{ inputs.sonar-host-url }}
           sonar-token: ${{ secrets.SONAR_TOKEN }}
           sonar-project-key: ${{ inputs.sonar-project-key }}

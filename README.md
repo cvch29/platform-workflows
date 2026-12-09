@@ -17,7 +17,7 @@ GitHub no admite subcarpetas en `.github/workflows`; el dominio va como prefijo 
 
 ## Orquestadores
 
-Nombre: `workflow-<familia>-<etapa>.yml`, etapa = `pr | dev | release | prod | rollback` (30 orquestadores):
+Nombre: `workflow-<familia>-<etapa>.yml`, etapa = `pr | dev | release | prod | rollback` (33 orquestadores; library solo tiene pr, dev y release):
 
 | Familia | Stacks | Destino | Seguridad (PR) |
 |---|---|---|---|
@@ -27,6 +27,7 @@ Nombre: `workflow-<familia>-<etapa>.yml`, etapa = `pr | dev | release | prod | r
 | `workflow-mobile-android-*` | Android nativo (stack fijo) | Play + Firebase | `security-mobile-android` (CodeQL compilando con Gradle) |
 | `workflow-mobile-ios-*` | iOS nativo (stack fijo) | App Store + Firebase | `security-mobile-ios` (runner macOS) |
 | `workflow-mobile-react-native-*` | React Native (Android + iOS) | Play + App Store + Firebase | `security-mobile-react-native` (JS/TS + Android nativo con Gradle) |
+| `workflow-library-{pr,dev,release}` | maven · gradle · npm (input `stack`) · **solo TBD** | GitHub Packages del repositorio: dev `X.Y.Z-dev.N` · rc `X.Y.Z-rc.N` · final `X.Y.Z` (aprobación `prod`) | `security-library` |
 
 Los mobile ya no reciben `stack` ni `platform` (rollback): van fijos en cada orquestador; react-native mantiene `platform` en rollback. `play-rollout` solo existe donde hay Android.
 
@@ -71,7 +72,7 @@ El job `gate` (`PR / PR gate`) es el único check requerido: exige `validation` 
 
 ### Dónde se verifica el código
 
-Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks corren **solo en `workflow-<familia>-pr`** (uno por familia, para que cada servicio vea solo los jobs de su tecnología): en cada PR, cada noche sobre la rama por defecto (`schedule` en el `pr.yml` del servicio, escalonado por repo) y a demanda (`workflow_dispatch`, cualquier rama). Los pipelines `dev` y `release` de las tres familias ya no las repiten: solo empaquetan lo verificado — backend-ms con `backend-ms-build.yml` `mode: package` (un solo job: runtime → Helm por ambiente + Kyverno + Hadolint → imagen con Trivy, firma y SBOM), backend-fun con `backend-fun-build.yml` `mode: package` (solo el zip) y mobile directo con `mobile-package.yml` (binarios firmados).
+Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks corren **solo en `workflow-<familia>-pr`** (uno por familia, para que cada servicio vea solo los jobs de su tecnología): en cada PR, cada noche sobre la rama por defecto (`schedule` en el `pr.yml` del servicio, escalonado por repo) y a demanda (`workflow_dispatch`, cualquier rama). Los pipelines `dev` y `release` de las tres familias ya no las repiten: solo empaquetan lo verificado — backend-ms con `backend-ms-{aks|ocp}-build.yml` (un solo job: runtime → Helm por ambiente + Kyverno + Hadolint → imagen con Trivy, firma y SBOM), backend-fun con `backend-fun-build.yml` (solo el zip), mobile con `mobile-<plataforma>-package.yml` (binarios firmados) y library con `library-publish.yml`. Todos los `workflow-<familia>-pr` tienen el mismo grafo: `validation` → `pr-lint` · `quality` (`quality-<familia>`) · `security` → `PR gate`.
 
 Esto se sostiene con dos condiciones:
 
@@ -89,15 +90,19 @@ Los fixes a `release/*` o `hotfix/*` entran por PR, así que también pasan por 
 | | `shared-release-cut.yml` | TBD: crea `release/X.Y.Z`, para un caller por repo. El camino estándar es `platform-selfservice` (`github-repo-release-cut`) |
 | quality | `quality-pr-lint.yml` | Job `pr-lint`: título, rama origen → destino, plantilla, tamaño, CHANGELOG, commits firmados |
 | | `quality-backend-ms.yml` | PR / nocturno / manual de backend-ms: job `quality` (build + pruebas + cobertura + SonarQube Quality Gate, `stack: java \| nodejs \| golang`) en paralelo con `iac` (Helm `values-dev/qa/prod` contra platform-charts). No publica nada |
+| | `quality-backend-fun.yml` | PR / nocturno / manual de backend-fun: ruff + pytest + cobertura + pip-audit + Sonar |
+| | `quality-mobile-android.yml` · `quality-mobile-ios.yml` · `quality-mobile-react-native.yml` | PR / nocturno / manual de mobile: Android Lint + JUnit + JaCoCo · xcodebuild test + xccov (macOS) · tsc + eslint + jest + expo-doctor, y Sonar |
+| | `quality-library.yml` | PR / nocturno / manual de librerías: build + pruebas + cobertura + Sonar (`stack: maven \| gradle \| npm`) |
 | security | `security-backend-ms.yml` · `security-backend-fun.yml` | CodeQL del stack + Dependency Review + Trivy SCA |
 | | `security-mobile-android.yml` · `security-mobile-ios.yml` · `security-mobile-react-native.yml` | CodeQL compilando el nativo (Gradle `gradle-task` / Xcode) + mobsfscan + SCA |
+| | `security-library.yml` | CodeQL (maven: Maven · gradle: wrapper · npm: sin compilar) + Dependency Review + Trivy SCA |
 | | `security-dast.yml` | ZAP |
+| library | `library-publish.yml` | Publica en GitHub Packages (`packages: write` con `GITHUB_TOKEN`). `stage: dev \| qa \| prod` = environment: dev `X.Y.Z-dev.N` (npm dist-tag `dev`) · qa `X.Y.Z-rc.N` (`rc`) · prod `X.Y.Z` del commit del rc (`latest`) + tag final + GitHub Release en el mismo job. Idempotente en maven y npm (versión ya publicada = no re-sube). maven: `versions:set` + `deploy -DaltDeploymentRepository` · gradle: `-Pversion` + init script con el repo `GitHubPackages` (el proyecto aplica `maven-publish`) · npm: el `name` debe ser `@<owner>/…` |
 | backend-ms | `backend-ms-aks-build.yml` · `backend-ms-ocp-build.yml` | Solo dev / release: job `build` único · `stack: java \| nodejs \| golang` · runtime (sin pruebas: ya corrieron en `quality-backend-ms`) → Helm `values-<env>` + Kyverno + Hadolint + Trivy config → imagen runtime + Trivy → push + SBOM + firma + Port |
 | | `backend-ms-aks-deploy.yml` · `backend-ms-ocp-deploy.yml` | GitOps en AKS + Argo Rollouts + smoke (y tag final en prod) · OCP: **esqueleto** que falla con aviso hasta definir el despliegue. El build OCP hoy publica en el mismo registry que AKS |
-| backend-fun | `backend-fun-build.yml` · `backend-fun-deploy.yml` | `mode: verify` (ruff + pytest + pip-audit + Sonar, en PR) · `mode: package` (zip Run-From-Package, en dev/release) · deploy por ambiente, slot staging + smoke + swap en prod |
+| backend-fun | `backend-fun-build.yml` · `backend-fun-deploy.yml` | Solo dev / release: zip Run-From-Package (pruebas y Sonar en `quality-backend-fun`) · deploy por ambiente, slot staging + smoke + swap en prod |
 | backend-api | `backend-api-contract.yml` · `backend-api-publish.yml` | Spectral + oasdiff · import en APIM |
-| mobile | `mobile-android-test.yml` · `mobile-ios-test.yml` · `mobile-react-native-test.yml` | Tests + Sonar (solo en PR) |
-| | `mobile-android-package.yml` · `mobile-ios-package.yml` | Binarios firmados + `build-info-<plataforma>.json`; `framework: native \| react-native` (react-native hace `expo prebuild` y usa ambos). Jobs `package` (firma) y `symbols`: con `dynatrace-app-id` el job `symbols` sube a Dynatrace el artifact `symbols-<plataforma>` (android `mapping.txt` · ios dSYM del build App Store, en el runner macOS). El token de Dynatrace no entra al job de firma |
+| mobile | `mobile-android-package.yml` · `mobile-ios-package.yml` | Binarios firmados + `build-info-<plataforma>.json`; `framework: native \| react-native` (react-native hace `expo prebuild` y usa ambos). Jobs `package` (firma) y `symbols`: con `dynatrace-app-id` el job `symbols` sube a Dynatrace el artifact `symbols-<plataforma>` (android `mapping.txt` · ios dSYM del build App Store, en el runner macOS). El token de Dynatrace no entra al job de firma |
 | | `mobile-android-distribute.yml` · `mobile-ios-distribute.yml` | Un job por destino (`dev \| qa \| prod \| halt`): `firebase` (dev/qa; APK obligatorio con `firebase-app-id-android`, IPA ad hoc si existe) · `kobiton` (dev/qa; APK / IPA ad hoc al App Repository, outputs `kobiton-app` = `kobiton-store:v<id>`, `kobiton-app-id`, `kobiton-version-id`) · `store` (qa: Play internal / TestFlight · prod: tag final + promote / App Store · halt). Cada job recibe solo sus secretos y se reintenta por separado |
 | testing | `testing-backend-ms-regression.yml` · `testing-backend-fun-regression.yml` | Karate @regression · ms: port-forward al Service en AKS · fun: URL de la Function + llave de función |
 | | `testing-backend-ms-performance.yml` · `testing-backend-fun-performance.yml` | k6-operator en el AKS de qa · ms: Service interno · fun: URL de la Function |

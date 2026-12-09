@@ -1,0 +1,165 @@
+name: library-publish
+
+# [library] Publica la librería (maven | gradle | npm) en GitHub Packages del propio repositorio.
+#   dev ..... vX.Y.Z-dev.N desde main            (environment dev · npm dist-tag dev)
+#   qa ...... vX.Y.Z-rc.N desde release/X.Y.Z    (environment qa  · npm dist-tag rc)
+#   prod .... vX.Y.Z del MISMO commit del rc     (environment prod con aprobación · npm dist-tag latest)
+#             + tag final y GitHub Release en el mismo job (una sola aprobación)
+# Pruebas y Sonar corren en el PR (quality-library). Las versiones son inmutables: si ya existe, no se re-sube.
+on:
+  workflow_call:
+    inputs:
+      stage:
+        description: "dev | qa | prod."
+        type: string
+        required: true
+      stack:
+        description: "maven | gradle | npm."
+        type: string
+        required: true
+      tag:
+        description: "Tag de la versión a publicar: vX.Y.Z-dev.N (dev) · vX.Y.Z-rc.N (qa) · vX.Y.Z (prod)."
+        type: string
+        required: true
+      release-source-rc:
+        description: "Solo prod: rc cuyo commit se libera (vX.Y.Z-rc.N); crea el tag final y el GitHub Release."
+        type: string
+        required: false
+        default: ""
+      working-directory:
+        description: "Directorio del proyecto."
+        type: string
+        required: false
+        default: "."
+      java-version:
+        description: "maven | gradle: versión LTS de Java (17 | 21 | 25)."
+        type: string
+        required: false
+        default: "17"
+      node-version:
+        description: "npm: versión LTS de Node.js (22 | 24)."
+        type: string
+        required: false
+        default: "24"
+      runner:
+        description: "Runner Linux de la plataforma."
+        type: string
+        required: false
+        default: "ubuntu-24.04"
+      registry-url:
+        description: "Grupo de dependencias en Nexus (maven | npm). Vacío = registries públicos."
+        type: string
+        required: false
+        default: ""
+      platform-client-id:
+        description: "Client ID de la GitHub App de plataforma (solo prod: tag final)."
+        type: string
+        required: false
+        default: ""
+    secrets:
+      NEXUS_USERNAME:
+        description: "Usuario de Nexus."
+        required: false
+      NEXUS_PASSWORD:
+        description: "Password de Nexus."
+        required: false
+      PLATFORM_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de plataforma (solo prod: tag final)."
+        required: false
+    outputs:
+      package:
+        description: "Coordenadas publicadas (groupId:artifactId:version | @scope/name@version)."
+        value: ${{ jobs.publish.outputs.package }}
+      version:
+        description: "Versión publicada (sin v)."
+        value: ${{ jobs.publish.outputs.version }}
+      published:
+        description: "true si se subió en este run · false si ya existía."
+        value: ${{ jobs.publish.outputs.published }}
+      url:
+        description: "Página de paquetes del repositorio."
+        value: ${{ jobs.publish.outputs.url }}
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish ${{ inputs.tag }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 30
+    environment:
+      name: ${{ inputs.stage }}
+      url: ${{ steps.build.outputs.url }}
+    permissions:
+      contents: read
+      packages: write # GitHub Packages del repositorio
+    outputs:
+      package: ${{ steps.build.outputs.package }}
+      version: ${{ steps.v.outputs.version }}
+      published: ${{ steps.build.outputs.published }}
+      url: ${{ steps.build.outputs.url }}
+    steps:
+      - name: Validate inputs
+        id: v
+        env:
+          STAGE: ${{ inputs.stage }}
+          TAG: ${{ inputs.tag }}
+          RC: ${{ inputs.release-source-rc }}
+          CLIENT_ID: ${{ inputs.platform-client-id }}
+        run: |
+          set -euo pipefail
+          case "$STAGE" in
+            dev)  RE='^v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$'; DIST=dev ;;
+            qa)   RE='^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$';  DIST=rc ;;
+            prod) RE='^v[0-9]+\.[0-9]+\.[0-9]+$';             DIST=latest ;;
+            *) echo "::error::stage debe ser dev|qa|prod"; exit 1 ;;
+          esac
+          [[ "$TAG" =~ $RE ]] || { echo "::error::tag '$TAG' no corresponde a la etapa $STAGE"; exit 1; }
+          if [[ "$STAGE" == "prod" ]]; then
+            [[ "$RC" =~ ^${TAG}-rc\.[0-9]+$ ]] || { echo "::error::release-source-rc debe ser ${TAG}-rc.N"; exit 1; }
+            [[ "$CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::platform-client-id requerido para el tag final"; exit 1; }
+          fi
+          { echo "version=${TAG#v}"; echo "dist-tag=$DIST"; } >> "$GITHUB_OUTPUT"
+
+      # prod: el commit del rc (el mismo que se construyó y publicó como rc), no la punta de la rama
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.stage == 'prod' && inputs.release-source-rc || github.sha }}
+          persist-credentials: false
+
+      - name: Publish to GitHub Packages
+        id: build
+        uses: cvch29/platform-actions/domains/library/build@main
+        with:
+          stack: ${{ inputs.stack }}
+          mode: publish
+          version: ${{ steps.v.outputs.version }}
+          npm-dist-tag: ${{ steps.v.outputs.dist-tag }}
+          github-token: ${{ github.token }}
+          working-directory: ${{ inputs.working-directory }}
+          java-version: ${{ inputs.java-version }}
+          node-version: ${{ inputs.node-version }}
+          registry-url: ${{ inputs.registry-url }}
+          registry-username: ${{ secrets.NEXUS_USERNAME }}
+          registry-password: ${{ secrets.NEXUS_PASSWORD }}
+
+      - name: Token · release
+        id: release-token
+        if: inputs.stage == 'prod'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+
+      - name: Tag ${{ inputs.tag }} and GitHub Release
+        if: inputs.stage == 'prod'
+        uses: cvch29/platform-actions/shared/release-tag@main
+        with:
+          github-token: ${{ steps.release-token.outputs.token }}
+          tag: ${{ inputs.tag }}
+          source-rc-tag: ${{ inputs.release-source-rc }}

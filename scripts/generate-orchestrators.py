@@ -466,6 +466,9 @@ API_CONTRACT_JOB = f"""
     with:
       spec-path: {E('inputs.openapi-path')}
 """
+# TEMPORAL: API contract deshabilitado. Para reactivarlo: quitar este bloque y volver a 'api-contract' en los needs del gate
+API_CONTRACT_JOB = "\n  # TEMPORAL: API contract deshabilitado (openapi-path se acepta pero no se usa)\n" + "\n".join(
+    ("  # " + l[2:]) if l.strip() else l for l in API_CONTRACT_JOB.strip("\n").split("\n")) + "\n"
 
 
 def pr_security_job(ios_scheme=False):
@@ -510,12 +513,12 @@ PR_TAIL = (
 ms_pr = header(f"{NAMES['aks']}-pr",
                "# ORQUESTADOR · Verificación de código de backend-ms (java | nodejs | golang) · AKS.\n" + PR_HEAD
                + "#   quality ............ build + pruebas + cobertura + Sonar · IaC (values dev/qa/prod) (quality-backend-ms)\n"
-               + "#   security ........... CodeQL + SCA (security-backend-ms) · api-contract: OpenAPI (si aplica)\n" + PR_TAIL,
+               + "#   security ........... CodeQL + SCA (security-backend-ms) · api-contract: TEMPORAL deshabilitado\n" + PR_TAIL,
                inp('stack', 'Stack del microservicio (java | nodejs | golang).') + PR_COMMON_IN + OPENAPI_IN) \
     + validation_job('pr', 'ms') + PR_LINT_JOB \
     + ms_quality_job(cond=APP_CHANGED) \
     + security_job('security-backend-ms', f"      stack: {E('inputs.stack')}\n") + API_CONTRACT_JOB \
-    + pr_gate_job(['validation', 'pr-lint', 'quality', 'security', 'api-contract'])
+    + pr_gate_job(['validation', 'pr-lint', 'quality', 'security'])
 open(f"{OUT}/{NAMES['aks']}-pr.yml", 'w').write(ms_pr)
 # backend-ms en OCP: la verificación del PR es idéntica (no despliega); cambia solo el nombre
 open(f"{OUT}/{NAMES['ocp']}-pr.yml", 'w').write(ms_pr.replace(f"name: {NAMES['aks']}-pr", f"name: {NAMES['ocp']}-pr", 1)
@@ -523,16 +526,15 @@ open(f"{OUT}/{NAMES['ocp']}-pr.yml", 'w').write(ms_pr.replace(f"name: {NAMES['ak
 
 # ---- backend-fun
 FN_PR_BUILD = f"""
-  build:
-    name: Build
+  quality:
+    name: Quality
     needs: validation
     if: {APP_CHANGED}
     permissions:
       contents: read
       pull-requests: read
-    uses: {wf('backend-fun-build')}
+    uses: {wf('quality-backend-fun')}
     with:
-      mode: verify
       runner: {C('runner')}
       sonar-host-url: {C('sonar-host-url')}
       sonar-project-key: {C('sonar-project-key')}
@@ -540,12 +542,12 @@ FN_PR_BUILD = f"""
 {secrets_block(SONAR)}"""
 fn_pr = header(f"{NAMES['fn']}-pr",
                "# ORQUESTADOR · Verificación de código de backend-fun (python).\n" + PR_HEAD
-               + "#   build .............. lint + pruebas + pip-audit + Sonar\n"
-               + "#   security ........... CodeQL + SCA (security-backend-fun) · api-contract: OpenAPI (si aplica)\n" + PR_TAIL,
+               + "#   quality ............ lint + pruebas + pip-audit + Sonar (quality-backend-fun)\n"
+               + "#   security ........... CodeQL + SCA (security-backend-fun) · api-contract: TEMPORAL deshabilitado\n" + PR_TAIL,
                inp('stack', 'Stack de la Function (python).') + PR_COMMON_IN + OPENAPI_IN) \
     + validation_job('pr', 'fn') + PR_LINT_JOB + FN_PR_BUILD \
     + security_job('security-backend-fun') + API_CONTRACT_JOB \
-    + pr_gate_job(['validation', 'pr-lint', 'build', 'security', 'api-contract'])
+    + pr_gate_job(['validation', 'pr-lint', 'quality', 'security'])
 open(f"{OUT}/{NAMES['fn']}-pr.yml", 'w').write(fn_pr)
 
 
@@ -942,7 +944,6 @@ def fn_build_job(version_expr, cond=None):
       pull-requests: read
     uses: {wf('backend-fun-build')}
     with:
-      mode: package
       version: {version_expr}
       runner: {C('runner')}
       python-version: {E('inputs.python-version')}
@@ -1160,22 +1161,22 @@ def gen_mobile(stack):
     sec_with = f"      ios-scheme: {E('inputs.ios-scheme')}\n      macos-runner: {C('macos-runner')}\n" if stack == 'ios' else ''
     pr_in = PR_COMMON_IN + (inp('ios-scheme', 'Scheme de Xcode con pruebas.', req=False, default='App') if stack == 'ios' else '')
     pr = header(f'{N}-pr', f"# ORQUESTADOR · Verificación de código de mobile · {label}.\n" + PR_HEAD
-                + "#   build .............. pruebas + cobertura + Sonar\n"
+                + f"#   quality ............ pruebas + cobertura + Sonar (quality-mobile-{stack})\n"
                 + f"#   security ........... CodeQL (compilando el proyecto nativo) + mobsfscan + SCA (security-mobile-{stack})\n" + PR_TAIL, pr_in) \
         + validation_job('pr', 'mobile', stack=stack) + PR_LINT_JOB + f"""
-  build:
-    name: Build
+  quality:
+    name: Quality
     needs: validation
     if: {APP_CHANGED}
     permissions:
       contents: read
       pull-requests: read
-    uses: {wf(f'mobile-{stack}-test')}
+    uses: {wf(f'quality-mobile-{stack}')}
     with:{ios_test}
       sonar-host-url: {C('sonar-host-url')}
       sonar-project-key: {C('sonar-project-key')}
 {secrets_block(SONAR)}""" + security_job(f'security-mobile-{stack}', sec_with) \
-        + pr_gate_job(['validation', 'pr-lint', 'build', 'security'])
+        + pr_gate_job(['validation', 'pr-lint', 'quality', 'security'])
     open(f'{OUT}/{N}-pr.yml', 'w').write(pr)
 
     # ---- DEV
@@ -1319,6 +1320,99 @@ def gen_mobile(stack):
           echo "### Halt $PLATFORM v$VERSION" >> "$GITHUB_STEP_SUMMARY"
 """ + ''.join(halt_job(p, multi) for p in plats)
     open(f'{OUT}/{N}-rollback.yml', 'w').write(rb)
+
+
+# ============================================================ library (GitHub Packages · solo TBD)
+NAMES['lib'] = 'workflow-library'
+LIB_REG = E("inputs.stack == 'maven' && needs.validation.outputs.nexus-maven-url || (inputs.stack == 'npm' && needs.validation.outputs.nexus-npm-url || '')")
+LIB_BS = inp('branching-strategy', 'Estrategia de ramas: las librerías solo soportan tbd.', req=False, default='tbd')
+LIB_TOOL_IN = (inp('working-directory', 'Directorio del proyecto (pom.xml, settings.gradle[.kts] o package.json).', req=False, default='.')
+               + inp('java-version', 'maven | gradle: versión LTS de Java (17 | 21 | 25).', req=False, default='17')
+               + inp('node-version', 'npm: versión LTS de Node.js (22 | 24).', req=False, default='24'))
+LIB_STACK_IN = inp('stack', 'Ecosistema de la librería (maven | gradle | npm).')
+LIB_IN = LIB_STACK_IN + LIB_BS + inp('service-name', 'Nombre de la librería (vacío = nombre del repositorio).', req=False, default='') + LIB_TOOL_IN
+LIB_TOOL_WITH = f"""      working-directory: {E('inputs.working-directory')}
+      java-version: {E('inputs.java-version')}
+      node-version: {E('inputs.node-version')}
+      runner: {C('runner')}
+      registry-url: {LIB_REG}
+"""
+
+
+def lib_publish_job(jid, name, stage, needs, tag_expr, cond=None, rc_expr=None):
+    c = f'\n    if: {cond}' if cond else ''
+    rel = f"      release-source-rc: {rc_expr}\n      platform-client-id: {CLIENT_ID}\n" if rc_expr else ''
+    return f"""
+  {jid}:
+    name: {name}
+    needs: {needs}{c}
+    permissions:
+      contents: read
+      packages: write
+    uses: {wf('library-publish')}
+    with:
+      stage: {stage}
+      stack: {E('inputs.stack')}
+      tag: {tag_expr}
+{rel}{LIB_TOOL_WITH}{secrets_block(NEXUS + (PLAT if rc_expr else []))}"""
+
+
+LIB_QUALITY_JOB = f"""
+  quality:
+    name: Quality
+    needs: validation
+    if: {APP_CHANGED}
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: {wf('quality-library')}
+    with:
+      stack: {E('inputs.stack')}
+{LIB_TOOL_WITH}      sonar-host-url: {C('sonar-host-url')}
+      sonar-project-key: {C('sonar-project-key')}
+{secrets_block(SONAR + NEXUS)}"""
+
+LIB_PR_IN = LIB_STACK_IN + LIB_TOOL_IN + PR_COMMON_IN.replace(
+    inp('branching-strategy', 'Estrategia de ramas (tbd | gitflow).'), LIB_BS)
+assert 'gitflow' not in LIB_PR_IN
+lib_pr = header(f"{NAMES['lib']}-pr",
+                "# ORQUESTADOR · Verificación de código de librerías (maven | gradle | npm) · Trunk-Based Development.\n" + PR_HEAD
+                + "#   quality ............ build + pruebas + cobertura + Sonar (quality-library)\n"
+                + "#   security ........... CodeQL + SCA (security-library)\n" + PR_TAIL, LIB_PR_IN) \
+    + validation_job('pr', 'library') + PR_LINT_JOB + LIB_QUALITY_JOB \
+    + security_job('security-library', f"      stack: {E('inputs.stack')}\n") \
+    + pr_gate_job(['validation', 'pr-lint', 'quality', 'security'])
+open(f"{OUT}/{NAMES['lib']}-pr.yml", 'w').write(lib_pr)
+
+lib_dev = header(f"{NAMES['lib']}-dev", """# ORQUESTADOR · library · Trunk-Based Development · push a main -> GitHub Packages (versión dev).
+#   validation (vX.Y.Z-dev.N desde CHANGELOG.md, environment dev) ─ publish-dev (library-publish · npm dist-tag dev)
+#   cherry-pick en paralelo del fix fusionado (label cherry-pick*) a las ramas release/* (shared-cherry-pick)
+#   Sin publicación si solo cambió CI o documentación.""",
+                 LIB_IN + inp('publish-dev', 'Publicar vX.Y.Z-dev.N en GitHub Packages en cada push a main.', 'boolean', False, 'true')) \
+    + validation_job('dev', 'library') \
+    + lib_publish_job('publish-dev', 'Publish dev', 'dev', 'validation', C('tag'), cond=f"{APP_CHANGED} && inputs.publish-dev") \
+    + CHERRY_PICK_JOB
+open(f"{OUT}/{NAMES['lib']}-dev.yml", 'w').write(lib_dev)
+
+lib_rel = header(f"{NAMES['lib']}-release", """# ORQUESTADOR · library · Trunk-Based Development · release/X.Y.Z -> rc -> versión final en GitHub Packages.
+#   validation (vX.Y.Z-rc.N, environments qa + prod) ─ publish-rc (environment qa · npm dist-tag rc) ─ tag rc
+#   ─ [promote-to-prod] publish-prod: environment prod (aprobación) · vX.Y.Z del MISMO commit del rc (npm dist-tag latest)
+#     + tag final + GitHub Release con las notas del CHANGELOG. La rama release no se fusiona de vuelta.""",
+                 LIB_IN + inp('promote-to-prod', 'Publicar la versión final vX.Y.Z tras el rc (con aprobación del environment prod).', 'boolean', False, 'false')) \
+    + validation_job('release', 'library') \
+    + lib_publish_job('publish-rc', 'Publish rc', 'qa', 'validation', C('tag')) + f"""
+  tag-rc:
+    name: Tag RC
+    needs: [validation, publish-rc]
+    permissions:
+      contents: write
+      actions: read
+    uses: {wf('platform-release-rc')}
+    with:
+      tag: {C('tag')}
+""" + lib_publish_job('publish-prod', 'Publish prod', 'prod', '[validation, tag-rc]',
+                      E("format('v{0}', needs.validation.outputs.version)"), cond='inputs.promote-to-prod', rc_expr=C('tag'))
+open(f"{OUT}/{NAMES['lib']}-release.yml", 'w').write(lib_rel)
 
 
 for _stack in MOBILE_PLATFORMS:

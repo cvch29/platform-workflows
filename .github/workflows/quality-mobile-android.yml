@@ -1,6 +1,6 @@
-name: mobile-react-native-test
+name: quality-mobile-android
 
-# [mobile · react-native] Calidad: type-check + ESLint + jest + expo-doctor, cobertura y SonarQube (Quality Gate).
+# [quality · mobile · android] Solo PR / nocturno / manual: Android Lint + JUnit (JVM) + JaCoCo, cobertura y SonarQube (Quality Gate).
 on:
   workflow_call:
     inputs:
@@ -21,8 +21,8 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: Test
+  quality:
+    name: Quality · android
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -37,7 +37,7 @@ jobs:
       - name: Test and Sonar
         uses: cvch29/platform-actions/domains/mobile/test@main
         with:
-          stack: react-native
+          stack: android
           sonar-host-url: ${{ inputs.sonar-host-url }}
           sonar-token: ${{ secrets.SONAR_TOKEN }}
           sonar-project-key: ${{ inputs.sonar-project-key }}

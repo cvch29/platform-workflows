@@ -1,0 +1,98 @@
+name: quality-library
+
+# [quality · library] Verificación de librerías (maven | gradle | npm) en el PR, el nocturno y el manual.
+# No publica nada: la publicación en GitHub Packages la hace library-publish desde dev (main) y release.
+#   quality ..... build + pruebas unitarias + cobertura + SonarQube (Quality Gate, decoración del PR)
+on:
+  workflow_call:
+    inputs:
+      stack:
+        description: "maven | gradle | npm."
+        type: string
+        required: true
+      working-directory:
+        description: "Directorio del proyecto."
+        type: string
+        required: false
+        default: "."
+      java-version:
+        description: "maven | gradle: versión LTS de Java (17 | 21 | 25)."
+        type: string
+        required: false
+        default: "17"
+      node-version:
+        description: "npm: versión LTS de Node.js (22 | 24)."
+        type: string
+        required: false
+        default: "24"
+      runner:
+        description: "Runner Linux de la plataforma."
+        type: string
+        required: false
+        default: "ubuntu-24.04"
+      sonar-host-url:
+        description: "URL https de SonarQube."
+        type: string
+        required: true
+      sonar-project-key:
+        description: "Clave del proyecto en SonarQube."
+        type: string
+        required: true
+      registry-url:
+        description: "Grupo de dependencias en Nexus (maven | npm). Vacío = registries públicos."
+        type: string
+        required: false
+        default: ""
+    secrets:
+      SONAR_TOKEN:
+        description: "Token de análisis de SonarQube."
+        required: true
+      NEXUS_USERNAME:
+        description: "Usuario de Nexus."
+        required: false
+      NEXUS_PASSWORD:
+        description: "Password de Nexus."
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Quality · ${{ inputs.stack }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      pull-requests: read # Sonar: decoración del PR
+    steps:
+      - name: Validate inputs
+        env:
+          STACK: ${{ inputs.stack }}
+          SONAR_URL: ${{ inputs.sonar-host-url }}
+          SONAR_KEY: ${{ inputs.sonar-project-key }}
+        run: |
+          set -euo pipefail
+          [[ "$STACK" =~ ^(maven|gradle|npm)$ ]] || { echo "::error::stack debe ser maven|gradle|npm"; exit 1; }
+          [[ "$SONAR_URL" =~ ^https:// && -n "$SONAR_KEY" ]] || { echo "::error::sonar-host-url (https) y sonar-project-key son obligatorios"; exit 1; }
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # Sonar: blame y new code
+          persist-credentials: false
+
+      - name: Build, test and Sonar
+        uses: cvch29/platform-actions/domains/library/build@main
+        with:
+          stack: ${{ inputs.stack }}
+          mode: verify
+          working-directory: ${{ inputs.working-directory }}
+          java-version: ${{ inputs.java-version }}
+          node-version: ${{ inputs.node-version }}
+          registry-url: ${{ inputs.registry-url }}
+          registry-username: ${{ secrets.NEXUS_USERNAME }}
+          registry-password: ${{ secrets.NEXUS_PASSWORD }}
+          sonar-host-url: ${{ inputs.sonar-host-url }}
+          sonar-token: ${{ secrets.SONAR_TOKEN }}
+          sonar-project-key: ${{ inputs.sonar-project-key }}

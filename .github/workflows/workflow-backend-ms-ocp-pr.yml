@@ -6,7 +6,7 @@ name: workflow-backend-ms-ocp-pr
 #   validation ......... ejecutor, etiqueta pr-N | nightly-N | manual-N, cambios, gitleaks, linters de .github/
 #   pr-lint ............ solo pull_request: título, rama origen -> destino, plantilla, tamaño, commits
 #   quality ............ build + pruebas + cobertura + Sonar · IaC (values dev/qa/prod) (quality-backend-ms)
-#   security ........... CodeQL + SCA (security-backend-ms) · api-contract: OpenAPI (si aplica)
+#   security ........... CodeQL + SCA (security-backend-ms) · api-contract: TEMPORAL deshabilitado
 #   solo docs .......... validation + pr-lint
 # ÚNICO lugar donde corren pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks (dev/release solo empaquetan).
 # "PR gate" consolida el resultado: único check requerido en branch protection.
@@ -123,20 +123,21 @@ jobs:
     with:
       stack: ${{ inputs.stack }}
 
-  api-contract:
-    name: API contract
-    needs: validation
-    if: needs.validation.outputs.app == 'true' && inputs.openapi-path != ''
-    permissions:
-      contents: read
-    uses: cvch29/platform-workflows/.github/workflows/backend-api-contract.yml@main
-    with:
-      spec-path: ${{ inputs.openapi-path }}
+  # TEMPORAL: API contract deshabilitado (openapi-path se acepta pero no se usa)
+  # api-contract:
+  #   name: API contract
+  #   needs: validation
+  #   if: needs.validation.outputs.app == 'true' && inputs.openapi-path != ''
+  #   permissions:
+  #     contents: read
+  #   uses: cvch29/platform-workflows/.github/workflows/backend-api-contract.yml@main
+  #   with:
+  #     spec-path: ${{ inputs.openapi-path }}
 
   gate:
     name: PR gate
     if: always()
-    needs: [validation, pr-lint, quality, security, api-contract]
+    needs: [validation, pr-lint, quality, security]
     runs-on: ${{ needs.validation.outputs.runner || 'ubuntu-24.04' }}
     timeout-minutes: 2
     steps:

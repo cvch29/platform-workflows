@@ -1,37 +1,19 @@
 name: backend-fun-build
 
-# [backend-fun] Azure Functions en Python.
-#   mode verify  (PR, nocturno, manual): lint, pruebas + cobertura, pip-audit, SonarQube (Quality Gate)
-#   mode package (dev, release): solo el zip Run-From-Package inmutable (artifact function-package);
-#                la calidad ya se verificó en el PR (al día con la rama base) y se revalida cada noche.
+# [backend-fun] Azure Functions en Python · solo dev / release: zip Run-From-Package inmutable (artifact
+# function-package). Pruebas, pip-audit y Sonar corren en el PR (quality-backend-fun) y se revalidan cada noche.
 on:
   workflow_call:
     inputs:
-      mode:
-        description: "verify (pruebas + Sonar) | package (solo zip; requiere version)."
-        type: string
-        required: false
-        default: "verify"
       version:
-        description: "Versión del paquete (vX.Y.Z-dev.N | vX.Y.Z-rc.N). Vacío = no empaquetar (PR)."
+        description: "Versión del paquete (vX.Y.Z-dev.N | vX.Y.Z-rc.N)."
         type: string
-        required: false
-        default: ""
+        required: true
       python-version:
         description: "Versión de Python del runtime (3.11 | 3.12 | 3.13)."
         type: string
         required: false
         default: "3.12"
-      sonar-host-url:
-        description: "URL https de SonarQube (obligatoria en mode verify)."
-        type: string
-        required: false
-        default: ""
-      sonar-project-key:
-        description: "Clave del proyecto en SonarQube (obligatoria en mode verify)."
-        type: string
-        required: false
-        default: ""
       pip-index-url:
         description: "Índice PyPI de Nexus (vacío = PyPI)."
         type: string
@@ -42,10 +24,6 @@ on:
         type: string
         required: false
         default: "ubuntu-24.04"
-    secrets:
-      SONAR_TOKEN:
-        description: "Token de SonarQube (obligatorio en mode verify)."
-        required: false
     outputs:
       package-artifact:
         description: "Artifact con el zip y su sha256."
@@ -64,56 +42,27 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-      pull-requests: read
     outputs:
       package-artifact: ${{ steps.pkg.outputs.artifact-name }}
       sha256: ${{ steps.pkg.outputs.sha256 }}
     steps:
       - name: Validate inputs
         env:
-          MODE: ${{ inputs.mode }}
           VERSION: ${{ inputs.version }}
-          SONAR_URL: ${{ inputs.sonar-host-url }}
-          SONAR_KEY: ${{ inputs.sonar-project-key }}
-          HAS_SONAR_TOKEN: ${{ secrets.SONAR_TOKEN != '' }}
         run: |
           set -euo pipefail
-          [[ "$MODE" =~ ^(verify|package)$ ]] || { echo "::error::mode debe ser verify|package"; exit 1; }
-          if [[ "$MODE" == "verify" ]]; then
-            [[ -n "$SONAR_URL" && -n "$SONAR_KEY" && "$HAS_SONAR_TOKEN" == "true" ]] || { echo "::error::mode verify requiere sonar-host-url, sonar-project-key y SONAR_TOKEN"; exit 1; }
-          else
-            [[ -n "$VERSION" ]] || { echo "::error::mode package requiere version"; exit 1; }
-          fi
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-(dev|rc)\.[0-9]+$ ]] || { echo "::error::version debe ser vX.Y.Z-dev.N o vX.Y.Z-rc.N"; exit 1; }
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
       - name: Setup Python
         uses: cvch29/platform-actions/domains/backend-fun/python/setup@main
         with:
           python-version: ${{ inputs.python-version }}
           pip-index-url: ${{ inputs.pip-index-url }}
-      - name: Test
-        if: inputs.mode == 'verify'
-        uses: cvch29/platform-actions/domains/backend-fun/python/build-test@main
-        with:
-          source-package: src
-      - name: Sonar
-        if: inputs.mode == 'verify'
-        uses: cvch29/platform-actions/quality/sonar-scan@main
-        with:
-          sonar-host-url: ${{ inputs.sonar-host-url }}
-          sonar-token: ${{ secrets.SONAR_TOKEN }}
-          project-key: ${{ inputs.sonar-project-key }}
-          extra-properties: |
-            sonar.sources=src,function_app.py
-            sonar.tests=tests
-            sonar.python.version=${{ inputs.python-version }}
-            sonar.python.coverage.reportPaths=coverage.xml
       - name: Package
         id: pkg
-        if: inputs.version != ''
         uses: cvch29/platform-actions/domains/backend-fun/python/package@main
         with:
           version: ${{ inputs.version }}

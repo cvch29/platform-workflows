@@ -1,0 +1,120 @@
+name: workflow-library-release
+
+# ORQUESTADOR · library · Trunk-Based Development · release/X.Y.Z -> rc -> versión final en GitHub Packages.
+#   validation (vX.Y.Z-rc.N, environments qa + prod) ─ publish-rc (environment qa · npm dist-tag rc) ─ tag rc
+#   ─ [promote-to-prod] publish-prod: environment prod (aprobación) · vX.Y.Z del MISMO commit del rc (npm dist-tag latest)
+#     + tag final + GitHub Release con las notas del CHANGELOG. La rama release no se fusiona de vuelta.
+#
+# Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
+# configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
+# El servicio solo declara qué es.
+on:
+  workflow_call:
+    inputs:
+      stack:
+        description: "Ecosistema de la librería (maven | gradle | npm)."
+        type: string
+        required: true
+      branching-strategy:
+        description: "Estrategia de ramas: las librerías solo soportan tbd."
+        type: string
+        required: false
+        default: "tbd"
+      service-name:
+        description: "Nombre de la librería (vacío = nombre del repositorio)."
+        type: string
+        required: false
+        default: ""
+      working-directory:
+        description: "Directorio del proyecto (pom.xml, settings.gradle[.kts] o package.json)."
+        type: string
+        required: false
+        default: "."
+      java-version:
+        description: "maven | gradle: versión LTS de Java (17 | 21 | 25)."
+        type: string
+        required: false
+        default: "17"
+      node-version:
+        description: "npm: versión LTS de Node.js (22 | 24)."
+        type: string
+        required: false
+        default: "24"
+      promote-to-prod:
+        description: "Publicar la versión final vX.Y.Z tras el rc (con aprobación del environment prod)."
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  validation:
+    name: Validate
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
+    with:
+      stage: release
+      family: library
+      stack: ${{ inputs.stack }}
+      branching-strategy: ${{ inputs.branching-strategy }}
+      service-name: ${{ inputs.service-name }}
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
+
+  publish-rc:
+    name: Publish rc
+    needs: validation
+    permissions:
+      contents: read
+      packages: write
+    uses: cvch29/platform-workflows/.github/workflows/library-publish.yml@main
+    with:
+      stage: qa
+      stack: ${{ inputs.stack }}
+      tag: ${{ needs.validation.outputs.tag }}
+      working-directory: ${{ inputs.working-directory }}
+      java-version: ${{ inputs.java-version }}
+      node-version: ${{ inputs.node-version }}
+      runner: ${{ needs.validation.outputs.runner }}
+      registry-url: ${{ inputs.stack == 'maven' && needs.validation.outputs.nexus-maven-url || (inputs.stack == 'npm' && needs.validation.outputs.nexus-npm-url || '') }}
+    secrets:
+      NEXUS_USERNAME: ${{ secrets.NEXUS_USERNAME }}
+      NEXUS_PASSWORD: ${{ secrets.NEXUS_PASSWORD }}
+
+  tag-rc:
+    name: Tag RC
+    needs: [validation, publish-rc]
+    permissions:
+      contents: write
+      actions: read
+    uses: cvch29/platform-workflows/.github/workflows/platform-release-rc.yml@main
+    with:
+      tag: ${{ needs.validation.outputs.tag }}
+
+  publish-prod:
+    name: Publish prod
+    needs: [validation, tag-rc]
+    if: inputs.promote-to-prod
+    permissions:
+      contents: read
+      packages: write
+    uses: cvch29/platform-workflows/.github/workflows/library-publish.yml@main
+    with:
+      stage: prod
+      stack: ${{ inputs.stack }}
+      tag: ${{ format('v{0}', needs.validation.outputs.version) }}
+      release-source-rc: ${{ needs.validation.outputs.tag }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+      working-directory: ${{ inputs.working-directory }}
+      java-version: ${{ inputs.java-version }}
+      node-version: ${{ inputs.node-version }}
+      runner: ${{ needs.validation.outputs.runner }}
+      registry-url: ${{ inputs.stack == 'maven' && needs.validation.outputs.nexus-maven-url || (inputs.stack == 'npm' && needs.validation.outputs.nexus-npm-url || '') }}
+    secrets:
+      NEXUS_USERNAME: ${{ secrets.NEXUS_USERNAME }}
+      NEXUS_PASSWORD: ${{ secrets.NEXUS_PASSWORD }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}

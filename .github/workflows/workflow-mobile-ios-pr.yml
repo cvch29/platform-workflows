@@ -5,7 +5,7 @@ name: workflow-mobile-ios-pr
 #                        CVEs nuevos, historial completo de secretos) · workflow_dispatch: manual, cualquier rama
 #   validation ......... ejecutor, etiqueta pr-N | nightly-N | manual-N, cambios, gitleaks, linters de .github/
 #   pr-lint ............ solo pull_request: título, rama origen -> destino, plantilla, tamaño, commits
-#   build .............. pruebas + cobertura + Sonar
+#   quality ............ pruebas + cobertura + Sonar (quality-mobile-ios)
 #   security ........... CodeQL (compilando el proyecto nativo) + mobsfscan + SCA (security-mobile-ios)
 #   solo docs .......... validation + pr-lint
 # ÚNICO lugar donde corren pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks (dev/release solo empaquetan).
@@ -81,14 +81,14 @@ jobs:
       max-changed-lines: ${{ inputs.max-changed-lines }}
       require-signed-commits: ${{ inputs.require-signed-commits }}
 
-  build:
-    name: Build
+  quality:
+    name: Quality
     needs: validation
     if: needs.validation.outputs.app == 'true'
     permissions:
       contents: read
       pull-requests: read
-    uses: cvch29/platform-workflows/.github/workflows/mobile-ios-test.yml@main
+    uses: cvch29/platform-workflows/.github/workflows/quality-mobile-ios.yml@main
     with:
       ios-scheme: ${{ inputs.ios-scheme }}
       macos-runner: ${{ needs.validation.outputs.macos-runner }}
@@ -114,7 +114,7 @@ jobs:
   gate:
     name: PR gate
     if: always()
-    needs: [validation, pr-lint, build, security]
+    needs: [validation, pr-lint, quality, security]
     runs-on: ${{ needs.validation.outputs.runner || 'ubuntu-24.04' }}
     timeout-minutes: 2
     steps:
