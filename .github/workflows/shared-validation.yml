@@ -1,15 +1,5 @@
 name: shared-validation
 
-# [shared] Job ÚNICO de validación con el que arranca todo pipeline (PR, dev, release, prod, rollback).
-# Reemplaza a los antiguos jobs Configuración, Contexto, Versión, Workflow linters, Secretos y Readiness:
-#   1) contexto ....... etapa vs evento y rama (TBD / GitFlow) → ambiente destino y runner
-#   2) configuración .. variables (vars) con defaults de plataforma + presencia de secretos por familia
-#   3) ejecutor ....... permiso en el repo; manual / prod / rollback: squad dueño o plataforma; bots de confianza
-#   4) environments ... el GitHub Environment del ambiente destino existe en el repo
-#   5) cambios ........ qué cambió (app / CI / docs) en PR y dev
-#   6) versión ........ dev vX.Y.Z-dev.N · release vX.Y.Z-rc.N (→ vX.Y.Z en el sign-off de QA) · prod: readiness de vX.Y.Z
-#   7) PR / nocturno .. gitleaks · linters de workflows si cambió .github/
-# Es el ÚNICO lugar que lee vars.* y comprueba secretos (recibe `secrets: inherit` del orquestador).
 on:
   workflow_call:
     inputs:
@@ -57,7 +47,6 @@ on:
         required: false
         default: ""
     outputs:
-      # ---- contexto
       environment:
         description: "Ambiente destino (dev | qa | prod; vacío en pr)."
         value: ${{ jobs.validation.outputs.environment }}
@@ -85,7 +74,6 @@ on:
       requester:
         description: "Ejecutor autorizado (auditoría)."
         value: ${{ jobs.validation.outputs.requester }}
-      # ---- versión
       version:
         description: "Versión X.Y.Z."
         value: ${{ jobs.validation.outputs.version }}
@@ -101,7 +89,6 @@ on:
       final-tag:
         description: "Solo prod: tag final vX.Y.Z (certificado por QA)."
         value: ${{ jobs.validation.outputs.final-tag }}
-      # ---- configuración
       service-name:
         description: "Nombre del servicio."
         value: ${{ jobs.validation.outputs.service-name }}
@@ -209,8 +196,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      actions: read # lectura de environments
-      pull-requests: read # archivos del PR
+      actions: read
+      pull-requests: read
     outputs:
       environment: ${{ steps.ctx.outputs.environment }}
       runner: ${{ steps.cfg.outputs.runner }}
@@ -259,7 +246,6 @@ jobs:
       testing-ref: ${{ steps.cfg.outputs.testing-ref }}
       chaos-ref: ${{ steps.cfg.outputs.chaos-ref }}
     steps:
-      # ------------------------------------------------------------------ 1) contexto
       - name: Check context
         id: ctx
         env:
@@ -308,7 +294,6 @@ jobs:
               ENVIRONMENT=dev ;;
             release)
               [[ "$EVENT" =~ ^(push|workflow_dispatch)$ ]] || { echo "::error::release: solo push / workflow_dispatch"; exit 1; }
-              # Rama release/X.Y.Z o release/vX.Y.Z (hotfix igual): la versión es X.Y.Z y el pipeline agrega la "v" a los tags
               RE='^release/v?[0-9]+\.[0-9]+\.[0-9]+$'; [[ "$STRATEGY" == "tbd" ]] || RE='^(release|hotfix)/v?[0-9]+\.[0-9]+\.[0-9]+$'
               [[ "$REF" =~ $RE ]] || { echo "::error::Rama $REF no es de estabilización válida para $STRATEGY (release/X.Y.Z o release/vX.Y.Z)"; exit 1; }
               EXPECTED="${REF#*/}"; EXPECTED="${EXPECTED#v}"; [[ "$REF" != hotfix/* ]] || HOTFIX=true
@@ -322,7 +307,6 @@ jobs:
               (( ${#REASON} >= 10 )) || { echo "::error::reason obligatorio (mín. 10 caracteres, incluye ticket/incidente)"; exit 1; }
               ENVIRONMENT="$ENV_IN" ;;
           esac
-          # Manual, prod y rollback: el ejecutor debe ser del squad dueño (o plataforma); bots no en prod/rollback
           SQUAD=false; [[ "$EVENT" == "workflow_dispatch" || "$STAGE" =~ ^(prod|rollback)$ ]] && SQUAD=true
           [[ "$EVENT" != "schedule" ]] || SQUAD=false
           BOTS=true; [[ ! "$STAGE" =~ ^(prod|rollback)$ ]] || BOTS=false
@@ -331,7 +315,6 @@ jobs:
             echo "require-squad=$SQUAD"; echo "allow-bots=$BOTS"
           } >> "$GITHUB_OUTPUT"
 
-      # ------------------------------------------------------------------ 2) configuración
       - name: Check config
         id: cfg
         env:
@@ -340,7 +323,6 @@ jobs:
           ENVIRONMENT: ${{ steps.ctx.outputs.environment }}
           SERVICE: ${{ inputs.service-name || github.event.repository.name }}
           OWNER: ${{ github.repository_owner }}
-          # ---- variables (org/repo) con defaults de plataforma
           RUNNER_LINUX: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
           MACOS_RUNNER: ${{ vars.MACOS_RUNNER || 'macos-15' }}
           SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL || 'https://sonarqube.mi-dominio.internal' }}
@@ -370,7 +352,6 @@ jobs:
           PLATFORM_CHARTS_REF: ${{ vars.PLATFORM_CHARTS_REF || 'v2.2.0' }}
           TESTING_REF: ${{ vars.PLATFORM_TESTING_REF || 'v3.0.0' }}
           CHAOS_REF: ${{ vars.PLATFORM_CHAOS_REF || 'v2.0.0' }}
-          # ---- presencia de secretos (nunca su valor)
           HAS_SONAR: ${{ secrets.SONAR_TOKEN != '' }}
           HAS_APP_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY != '' }}
           HAS_TENANT: ${{ secrets.AZURE_TENANT_ID != '' }}
@@ -391,9 +372,7 @@ jobs:
           need() { [[ "$2" == "true" ]] || MISSING+=("$1"); }
           MISSING=()
           need PLATFORM_APP_PRIVATE_KEY "$HAS_APP_KEY"
-          # Sonar solo se usa en el pipeline de verificación (pr)
           [[ "$STAGE" != "pr" ]] || need SONAR_TOKEN "$HAS_SONAR"
-          # El PR no despliega ni publica: sin credenciales de Azure (library publica en GitHub Packages con GITHUB_TOKEN)
           if [[ ! "$FAMILY" =~ ^(pr|library)$ && "$STAGE" != "pr" ]]; then
             need AZURE_TENANT_ID "$HAS_TENANT"
             if [[ "$FAMILY" != "mobile" ]]; then
@@ -437,11 +416,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # Base de la rama de estabilización: release/* y hotfix/* deben partir de main (TBD), develop (GitFlow release),
-      # main (GitFlow hotfix) o de una versión publicada vX.Y.Z (hotfix). Todo commit que la rama no comparte con
-      # esa base debe ser un merge de PR hecho en GitHub (committer noreply@github.com y "(#N)" / "Merge pull request
-      # #N") o un commit firmado de una App (release-cut, cherry-pick, fleet patch). Una rama cortada desde una
-      # feature/* u otra rama, o con commits locales empujados, falla aquí antes de desplegar en qa.
       - name: Check branch base
         if: inputs.stage == 'release'
         env:
@@ -451,7 +425,6 @@ jobs:
           set -euo pipefail
           BASE=main; [[ "$STRATEGY" != "gitflow" || "$REF" != release/* ]] || BASE=develop
           git rev-parse -q --verify "refs/remotes/origin/$BASE" >/dev/null || { echo "::error::No existe origin/$BASE"; exit 1; }
-          # Excluye la base y las versiones publicadas (vX.Y.Z finales): queda solo lo propio de la rama
           git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sed 's#^#^refs/tags/#' > "$RUNNER_TEMP/finals" || true
           echo "^refs/remotes/origin/$BASE" >> "$RUNNER_TEMP/finals"
           OWN=$(git log --format='%h%x09%ce%x09%ae%x09%s' HEAD --stdin < "$RUNNER_TEMP/finals")
@@ -467,9 +440,6 @@ jobs:
           fi
           echo "Base OK: $REF parte de $BASE (o de una versión publicada); $N commit(s) propios, todos PRs fusionados o commits de App"
 
-      # ------------------------------------------------------------------ token de lectura
-      # Lecturas de la API (permiso del ejecutor, environments, archivos del PR, readiness) con la App de plataforma.
-      # PRs de Dependabot / forks no reciben secrets: entonces se usa github.token (mismos permisos de lectura del job).
       - name: Token · read
         id: read-token
         if: steps.cfg.outputs.platform-client-id != ''
@@ -484,9 +454,6 @@ jobs:
           permission-actions: read
           permission-pull-requests: read
 
-      # ------------------------------------------------------------------ 3) ejecutor
-      # Cuenta personal (sin equipos ni Members) o instalación sin Members/Custom properties concedidos: sin token,
-      # actor-validate no puede comprobar el squad y exige maintain/admin en el repo (avisa en el log).
       - name: Token · org
         id: app-token
         if: steps.ctx.outputs.require-squad == 'true' && github.event.repository.owner.type == 'Organization'
@@ -513,7 +480,6 @@ jobs:
           trusted-bots: ${{ vars.PIPELINE_TRUSTED_BOTS || 'renovate[bot],dependabot[bot]' }}
           admin-team: ${{ vars.PLATFORM_ADMIN_TEAM || 'devsecops' }}
 
-      # ------------------------------------------------------------------ 4) environments
       - name: GitHub API client
         if: steps.ctx.outputs.environment != ''
         uses: cvch29/platform-actions/shared/github-api@main
@@ -528,7 +494,6 @@ jobs:
           ENVIRONMENT: ${{ steps.ctx.outputs.environment }}
         run: |
           set -euo pipefail
-          # release: qa (deploy / rc) + release (sign-off de QA que crea el tag final). Igual en todas las familias.
           github_api() { bash "$GITHUB_API_SH" "$@"; }
           ENVS="$ENVIRONMENT"; [[ "$STAGE" != "release" ]] || ENVS="qa release"
           for e in $ENVS; do
@@ -541,7 +506,6 @@ jobs:
             fi
           done
 
-      # ------------------------------------------------------------------ 5) cambios
       - name: Detect changes
         id: changes
         if: contains(fromJSON('["pr","dev"]'), inputs.stage)
@@ -550,7 +514,6 @@ jobs:
           github-token: ${{ steps.read-token.outputs.token || github.token }}
           app-pattern: '^(src/|app/|lib/|cmd/|internal/|tests?/|Sources/|Tests/|__tests__/|pom\.xml$|build\.gradle|settings\.gradle|gradle\.properties$|gradle/|package(-lock)?\.json$|go\.(mod|sum)$|requirements.*\.txt$|function_app\.py$|host\.json$|project\.yml$|app\.json$|Dockerfile$|\.dockerignore$|helm/|api/|openapi|\.trivyignore$|CHANGELOG\.md$)'
 
-      # ------------------------------------------------------------------ 6) versión
       - name: Version · ${{ inputs.stage == 'dev' && 'dev' || 'rc' }}
         id: version
         if: contains(fromJSON('["dev","release"]'), inputs.stage)
@@ -574,7 +537,6 @@ jobs:
             || { echo "::error::Indica release-tag (vX.Y.Z, creado por el sign-off de QA en release) o ejecuta prod desde ese tag"; exit 1; }
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
-      # Gates de qa y aprobación de QA ya ocurrieron: el tag final solo existe si el sign-off de release lo creó
       - name: Check release readiness
         id: readiness
         if: inputs.stage == 'prod'
@@ -585,7 +547,6 @@ jobs:
           require-merged-to: ${{ inputs.require-merged-to }}
           app-slug: ${{ steps.read-token.outputs.app-slug }}
 
-      # ------------------------------------------------------------------ 7) verificación (pr / nocturno / manual)
       - name: Secret scan
         if: inputs.stage == 'pr'
         uses: cvch29/platform-actions/security/secrets-scan@main

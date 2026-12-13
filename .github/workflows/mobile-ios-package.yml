@@ -1,8 +1,5 @@
 name: mobile-ios-package
 
-# [mobile · ios] IPA app-store-connect (TestFlight / App Store) y, si hay perfil ad hoc, IPA release-testing
-# (Firebase / Kobiton), nativo o React Native. Publica build-info-ios.json para promover el MISMO build a producción.
-# Si hay dynatrace-app-id, el job symbols (separado del firmado) sube los dSYM del build App Store a Dynatrace con DTXDssClient.
 on:
   workflow_call:
     inputs:
@@ -44,6 +41,11 @@ on:
         default: ""
       dynatrace-url:
         description: "URL del ambiente Dynatrace (variable DYNATRACE_URL)."
+        type: string
+        required: false
+        default: ""
+      crashlytics-app-id:
+        description: "Firebase App ID iOS para Crashlytics. Vacío = no sube dSYM a Crashlytics (la app debe incluir FirebaseCrashlytics)."
         type: string
         required: false
         default: ""
@@ -98,7 +100,8 @@ jobs:
       WORKDIR: ${{ inputs.framework == 'react-native' && 'ios' || '.' }}
     outputs:
       artifact: mobile-ios
-      has-symbols: ${{ inputs.dynatrace-app-id != '' && steps.ipa.outputs.dsyms-path != '' }}
+      has-dynatrace: ${{ inputs.dynatrace-app-id != '' && steps.ipa.outputs.dsyms-path != '' }}
+      has-crashlytics: ${{ inputs.crashlytics-app-id != '' && steps.ipa.outputs.dsyms-path != '' && steps.symbols.outputs.crashlytics == 'true' }}
     steps:
       - name: Validate inputs
         env:
@@ -171,6 +174,15 @@ jobs:
           jq -n --arg v "$VN" --arg b "$BN" --arg id "$BID" --arg sha "$GITHUB_SHA" \
             '{platform:"ios", versionName:$v, buildNumber:$b, bundleId:$id, commit:$sha}' > .mobile-dist/build-info-ios.json
           (cd .mobile-dist && shasum -a 256 -- * > SHA256SUMS-ios)
+      - name: App size
+        uses: cvch29/platform-actions/domains/mobile/app-size@main
+        with:
+          files: .mobile-dist/app-appstore.ipa
+      - name: Store compliance
+        uses: cvch29/platform-actions/domains/mobile/store-compliance@main
+        with:
+          platform: ios
+          artifact-path: .mobile-dist/app-appstore.ipa
       - name: Upload binaries
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -178,38 +190,57 @@ jobs:
           path: .mobile-dist/
           retention-days: 30
           if-no-files-found: error
+      - name: Collect symbols
+        id: symbols
+        if: steps.ipa.outputs.dsyms-path != '' && (inputs.dynatrace-app-id != '' || inputs.crashlytics-app-id != '')
+        working-directory: ${{ env.WORKDIR }}
+        env:
+          DSYMS: ${{ steps.ipa.outputs.dsyms-path }}
+          CRASHLYTICS: ${{ inputs.crashlytics-app-id != '' }}
+        run: |
+          set -euo pipefail
+          OUT="$GITHUB_WORKSPACE/.symbols-out"
+          mkdir -p "$OUT/dsyms"
+          cp -R "$GITHUB_WORKSPACE/$DSYMS"/. "$OUT/dsyms/"
+          if [[ "$CRASHLYTICS" == "true" ]]; then
+            UPLOADER=$(find Pods/FirebaseCrashlytics "$HOME/Library/Developer/Xcode/DerivedData" -type f -name upload-symbols \
+              \( -path '*FirebaseCrashlytics/upload-symbols' -o -path '*firebase-ios-sdk/Crashlytics/upload-symbols' \) 2>/dev/null | head -1 || true)
+            PLIST=$(find . -name GoogleService-Info.plist -not -path './Pods/*' -not -path './build/*' 2>/dev/null | head -1 || true)
+            if [[ -n "$UPLOADER" && -n "$PLIST" ]]; then
+              mkdir -p "$OUT/crashlytics/FirebaseCrashlytics"
+              cp "$UPLOADER" "$OUT/crashlytics/FirebaseCrashlytics/upload-symbols"
+              cp "$PLIST" "$OUT/crashlytics/GoogleService-Info.plist"
+              echo "crashlytics=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "::warning::crashlytics-app-id sin FirebaseCrashlytics (upload-symbols) o sin GoogleService-Info.plist: no se suben dSYM a Crashlytics"
+            fi
+          fi
       - name: Upload symbols
-        if: inputs.dynatrace-app-id != '' && steps.ipa.outputs.dsyms-path != ''
+        if: steps.symbols.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: symbols-ios
-          path: ${{ steps.ipa.outputs.dsyms-path }}
+          path: .symbols-out/
           retention-days: 7
           if-no-files-found: error
 
-  # Job propio: el token de Dynatrace no entra al job que tiene las llaves de firma, y un fallo de Dynatrace
-  # se reintenta sin recompilar. Necesita el artifact symbols-ios del job package.
   symbols:
-    name: Dynatrace symbols
+    name: Symbols
     needs: package
+    if: needs.package.outputs.has-dynatrace == 'true' || needs.package.outputs.has-crashlytics == 'true'
     runs-on: ${{ inputs.macos-runner }}
     timeout-minutes: 15
     permissions:
       contents: read
       actions: read
     steps:
-      - name: Dynatrace skipped
-        if: inputs.dynatrace-app-id == '' || needs.package.outputs.has-symbols != 'true'
-        run: |
-          echo "::notice::Sin dynatrace-app-id o sin dSYM: no se suben símbolos a Dynatrace"
       - name: Download symbols
-        if: needs.package.outputs.has-symbols == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: symbols-ios
           path: .symbols
       - name: Upload to Dynatrace
-        if: needs.package.outputs.has-symbols == 'true'
+        if: needs.package.outputs.has-dynatrace == 'true'
         uses: cvch29/platform-actions/domains/mobile/dynatrace-symbols@main
         with:
           platform: ios
@@ -219,7 +250,16 @@ jobs:
           package-name: ${{ inputs.bundle-id }}
           version-code: ${{ inputs.build-number }}
           version-name: ${{ inputs.version-name }}
-          symbols-path: .symbols
+          symbols-path: .symbols/dsyms
           app-name: ${{ inputs.app-name }}
           dss-client-url: ${{ inputs.dss-client-url }}
           dss-client-sha256: ${{ inputs.dss-client-sha256 }}
+      - name: Upload to Firebase Crashlytics
+        if: needs.package.outputs.has-crashlytics == 'true'
+        uses: cvch29/platform-actions/domains/mobile/crashlytics-symbols@main
+        with:
+          platform: ios
+          app-id: ${{ inputs.crashlytics-app-id }}
+          symbols-path: .symbols/dsyms
+          google-service-plist: .symbols/crashlytics/GoogleService-Info.plist
+          upload-symbols-path: .symbols/crashlytics/FirebaseCrashlytics/upload-symbols

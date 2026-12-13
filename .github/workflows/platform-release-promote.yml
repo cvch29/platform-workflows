@@ -1,11 +1,5 @@
 name: platform-release-promote
 
-# [platform-engineering] Sign-off de QA · último paso de los orquestadores workflow-*-release (todas las familias).
-#   Corre solo si los gates de qa pasaron y espera la aprobación del environment `release` (reviewers: QA).
-#   Tras la aprobación: promoción de la MISMA imagen del rc a vX.Y.Z (mismo digest) y tag final vX.Y.Z sobre el commit
-#   del rc + GitHub Release en PRE-RELEASE (Function / móvil: con los assets del rc, sha256 verificado).
-#   vX.Y.Z = versión certificada por QA: workflow-*-prod solo despliega estos tags y publica el Release (Latest) tras
-#   verificar prod. Una versión certificada no admite más rc: un arreglo posterior sale como nueva versión.
 on:
   workflow_call:
     inputs:
@@ -48,6 +42,12 @@ on:
       PLATFORM_APP_PRIVATE_KEY:
         description: "Llave privada de la GitHub App de plataforma."
         required: true
+      JIRA_API_TOKEN:
+        description: "API token (Jira Cloud, con JIRA_USER_EMAIL) o PAT (Data Center) de Jira. Vacío = sin Jira."
+        required: false
+      TEAMS_WEBHOOK_URL:
+        description: "Webhook (Workflows) del canal de Teams de releases. Vacío = sin notificación."
+        required: false
     outputs:
       digest:
         description: "Digest de la imagen promovida (vacío si artifact-kind no es image)."
@@ -64,10 +64,10 @@ jobs:
     name: QA sign-off · ${{ inputs.tag }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    environment: release # aprobación de QA (reviewers del environment)
+    environment: release
     permissions:
       contents: read
-      id-token: write # OIDC Azure (promoción de imagen)
+      id-token: write
     outputs:
       digest: ${{ steps.promote.outputs.digest }}
       tag: ${{ inputs.tag }}
@@ -86,7 +86,6 @@ jobs:
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$RC" =~ ^${TAG//./\\.}-rc\.[0-9]+$ ]] || { echo "::error::tag final o source-rc-tag inválido"; exit 1; }
           [[ "$CLIENT_ID" =~ ^([0-9]{1,12}|Iv[0-9A-Za-z.]{6,40})$ ]] || { echo "::error::platform-client-id requerido (variable PLATFORM_APP_CLIENT_ID)"; exit 1; }
 
-      # Token de la App de plataforma: el tag final y su Release quedan a nombre de la App (prod lo verifica)
       - name: Token · release
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -100,7 +99,6 @@ jobs:
       - name: GitHub API client
         uses: cvch29/platform-actions/shared/github-api@main
 
-      # Un run de release más nuevo (otro rc de la misma versión) invalida este sign-off: solo se certifica el último rc
       - name: Check latest RC
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
@@ -117,25 +115,6 @@ jobs:
             [[ "$STATE" != "published" ]] || { echo "::error::$TAG ya está liberada en prod"; exit 1; }
           fi
 
-      # - name: Azure login
-      #   if: inputs.artifact-kind == 'image'
-      #   uses: cvch29/platform-actions/shared/azure-login@main
-      #   with:
-      #     client-id: ${{ secrets.AZURE_CLIENT_ID }}
-      #     tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-      #     subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-
-      # - name: Promote image
-      #   id: promote
-      #   if: inputs.artifact-kind == 'image'
-      #   uses: cvch29/platform-actions/platform-engineering/image-promote@main
-      #   with:
-      #     registry: ${{ inputs.registry }}
-      #     image-name: ${{ inputs.service-name }}
-      #     source-tag: ${{ inputs.source-rc-tag }}
-      #     target-tag: ${{ inputs.tag }}
-
-      # Idempotente: re-ejecutar el job con el tag ya creado sobre el mismo commit continúa sin error
       - name: Tag ${{ inputs.tag }}
         uses: cvch29/platform-actions/shared/release-tag@main
         with:
@@ -144,6 +123,35 @@ jobs:
           source-rc-tag: ${{ inputs.source-rc-tag }}
           prerelease: "true"
           copy-rc-assets: ${{ inputs.artifact-kind == 'assets' && 'true' || 'false' }}
+
+      - name: Jira
+        if: vars.JIRA_BASE_URL != ''
+        uses: cvch29/platform-actions/shared/jira-sync@main
+        with:
+          base-url: ${{ vars.JIRA_BASE_URL }}
+          user-email: ${{ vars.JIRA_USER_EMAIL }}
+          api-token: ${{ secrets.JIRA_API_TOKEN }}
+          projects: ${{ vars.JIRA_PROJECT_KEYS }}
+          github-token: ${{ steps.token.outputs.token }}
+          from-ref: latest-release
+          to-ref: ${{ inputs.tag }}
+          fix-version: ${{ format('{0}-{1}', inputs.service-name, inputs.tag) }}
+          comment: "Certificado por QA en ${{ inputs.service-name }} ${{ inputs.tag }} (pendiente de producción)."
+          transition: ${{ vars.JIRA_TRANSITION_QA }}
+
+      - name: Teams
+        uses: cvch29/platform-actions/shared/notify-teams@main
+        with:
+          webhook-url: ${{ secrets.TEAMS_WEBHOOK_URL }}
+          status: success
+          title: "QA sign-off · ${{ inputs.service-name }} ${{ inputs.tag }}"
+          message: "Versión certificada por QA, lista para producción."
+          facts: |
+            Servicio: ${{ inputs.service-name }}
+            Versión: ${{ inputs.tag }}
+            Desde: ${{ inputs.source-rc-tag }}
+          links: |
+            Release|${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ inputs.tag }}
 
       - name: Summary
         env:

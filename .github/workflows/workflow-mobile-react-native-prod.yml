@@ -1,14 +1,5 @@
 name: workflow-mobile-react-native-prod
 
-# ORQUESTADOR · mobile · React Native (Android + iOS) · PRODUCCIÓN (stores) de una versión certificada por QA: se promueve el MISMO build del rc.
-#   Mismo modelo en TBD y GitFlow: prod.yml manual (workflow_dispatch) con release-tag vX.Y.Z o desde ese tag.
-#   vX.Y.Z lo crea SOLO el sign-off de QA del pipeline de release (gates en verde + aprobación del environment release).
-#   GitFlow además exige el commit integrado en main (PR release/* | hotfix/* -> main completado) y hace back-merge.
-#   validation (readiness de vX.Y.Z) ─ Play: internal -> production (rollout escalonado) · App Store: revisión + phased release (aprobación del environment prod) ─ publicar Release (Latest) ─ back-merge
-#
-# Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
-# configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
-# El servicio solo declara qué es.
 on:
   workflow_call:
     inputs:
@@ -68,6 +59,20 @@ jobs:
       require-merged-to: ${{ inputs.require-merged-to }}
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
+  change-open:
+    name: Change (Ivanti)
+    needs: validation
+    permissions:
+      contents: read
+    uses: cvch29/platform-workflows/.github/workflows/platform-change.yml@main
+    with:
+      operation: open
+      service-name: ${{ needs.validation.outputs.service-name }}
+      version: ${{ needs.validation.outputs.final-tag }}
+    secrets:
+      IVANTI_API_KEY: ${{ secrets.IVANTI_API_KEY }}
+      TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
+
   build-info:
     name: Read RC builds
     needs: validation
@@ -107,7 +112,7 @@ jobs:
 
   prod-android:
     name: Distribute prod android
-    needs: [validation, build-info]
+    needs: [validation, build-info, change-open]
     permissions:
       contents: read
       id-token: write
@@ -128,7 +133,7 @@ jobs:
 
   prod-ios:
     name: Distribute prod ios
-    needs: [validation, build-info]
+    needs: [validation, build-info, change-open]
     permissions:
       contents: read
       id-token: write
@@ -153,7 +158,7 @@ jobs:
     needs: [validation, prod-android, prod-ios]
     if: always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.prod-android.result == 'success' || needs.prod-ios.result == 'success')
     permissions:
-      contents: read # el Release (pre-release -> Latest) lo publica la App de plataforma
+      contents: read
     uses: cvch29/platform-workflows/.github/workflows/platform-release-publish.yml@main
     with:
       tag: ${{ needs.validation.outputs.final-tag }}
@@ -166,6 +171,25 @@ jobs:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
       PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
+      JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+      TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
+
+  change-close:
+    name: Change close
+    needs: [validation, change-open, prod-android, prod-ios]
+    if: always() && needs.validation.result == 'success'
+    permissions:
+      contents: read
+    uses: cvch29/platform-workflows/.github/workflows/platform-change.yml@main
+    with:
+      operation: close
+      service-name: ${{ needs.validation.outputs.service-name }}
+      version: ${{ needs.validation.outputs.final-tag }}
+      change-id: ${{ needs.change-open.outputs.change-id }}
+      result: ${{ (needs.prod-android.result == 'failure' || needs.prod-ios.result == 'failure') && 'failure' || ((needs.prod-android.result == 'cancelled' || needs.prod-ios.result == 'cancelled') && 'cancelled' || ((needs.prod-android.result == 'success' || needs.prod-ios.result == 'success') && 'success' || 'skipped')) }}
+    secrets:
+      IVANTI_API_KEY: ${{ secrets.IVANTI_API_KEY }}
+      TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
 
   backmerge:
     name: Back-merge
@@ -176,7 +200,6 @@ jobs:
     permissions:
       contents: read
     steps:
-      # Token de la App: un PR creado con GITHUB_TOKEN no dispara los checks
       - name: Token · repo
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0

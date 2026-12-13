@@ -1,7 +1,5 @@
 name: testing-backend-fun-performance
 
-# [testing-automation · backend-fun] Rendimiento con k6 (k6-operator dentro del AKS de qa) contra la URL de la
-# Function App. Los thresholds del script son el gate.
 on:
   workflow_call:
     inputs:
@@ -82,27 +80,3 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: platform-testing-automation
           permission-contents: read
-      # - name: Azure login
-      #   uses: cvch29/platform-actions/shared/azure-login@main
-      #   with:
-      #     client-id: ${{ secrets.AZURE_CLIENT_ID }}
-      #     tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-      #     subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-      # - name: AKS credentials
-      #   uses: cvch29/platform-actions/shared/aks-connect@main
-      #   with:
-      #     resource-group: ${{ inputs.aks-resource-group }}
-      #     cluster-name: ${{ inputs.aks-cluster-name }}
-      # - name: Run k6
-      #   uses: cvch29/platform-actions/testing-automation/k6-performance@main
-      #   with:
-      #     service-name: ${{ inputs.service-name }}
-      #     namespace: functions
-      #     service-port: 8080
-      #     target-url: ${{ inputs.target-url }}
-      #     script: ${{ inputs.script }}
-      #     profile: ${{ inputs.profile }}
-      #     parallelism: ${{ inputs.parallelism }}
-      #     testing-repository: ${{ github.repository_owner }}/platform-testing-automation
-      #     testing-ref: ${{ inputs.testing-ref }}
-      #     repo-token: ${{ steps.token.outputs.token }}

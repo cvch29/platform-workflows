@@ -1,7 +1,5 @@
 name: chaos-backend-ms
 
-# [chaos-engineering · backend-ms] LitmusChaos sobre el microservicio en el AKS de qa. Ejecuta los experimentos en serie (max-parallel 1)
-# para no solapar fallas, y bloquea si alguna hipótesis de estado estable no se cumple.
 on:
   workflow_call:
     inputs:
@@ -84,25 +82,3 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: platform-chaos-engineering
           permission-contents: read
-      # - name: Azure login
-      #   uses: cvch29/platform-actions/shared/azure-login@main
-      #   with:
-      #     client-id: ${{ secrets.AZURE_CLIENT_ID }}
-      #     tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-      #     subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-      # - name: AKS credentials
-      #   uses: cvch29/platform-actions/shared/aks-connect@main
-      #   with:
-      #     resource-group: ${{ inputs.aks-resource-group }}
-      #     cluster-name: ${{ inputs.aks-cluster-name }}
-      # - name: Run experiment
-      #   uses: cvch29/platform-actions/chaos-engineering/litmus-experiment@main
-      #   with:
-      #     experiment: ${{ matrix.experiment }}
-      #     service-name: ${{ inputs.service-name }}
-      #     service-port: ${{ inputs.service-port }}
-      #     probe-path: ${{ inputs.probe-path }}
-      #     target-namespace: ${{ inputs.target-namespace }}
-      #     chaos-repository: ${{ github.repository_owner }}/platform-chaos-engineering
-      #     chaos-ref: ${{ inputs.chaos-ref }}
-      #     repo-token: ${{ steps.token.outputs.token }}

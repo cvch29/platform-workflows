@@ -1,11 +1,5 @@
 name: selfservice-github-ownership-report
 
-# [github] Reporte semanal de gobierno de la organización (solo lectura):
-#   - repos activos sin tribu/squad (custom properties) o con un squad cuyo equipo no existe
-#   - squads sin maintainers o sin tribu padre · tribus sin squads
-# Resultado en el resumen del run + CSV (artifact 30 días) + warning si hay hallazgos.
-# Reutilizable: lo invoca platform-selfservice/.github/workflows/github-ownership-report.yml (Actions UI / Port), que conserva
-#   disparadores, run-name y concurrency. vars, environments y checkout se resuelven en el repo que llama.
 on:
   workflow_call:
     secrets:

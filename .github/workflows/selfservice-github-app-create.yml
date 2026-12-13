@@ -1,13 +1,5 @@
 name: selfservice-github-app-create
 
-# [github] Crea una GitHub App de plataforma desde su manifest (github-apps/manifests/<app>.json) y guarda su App ID
-# (variable) y su llave (secret) en la organización. Dos ejecuciones, porque GitHub exige que una persona confirme:
-#   1) sin code  → genera la página (artefacto) que envía el manifest a GitHub. La abres y confirmas.
-#   2) con code  → GitHub te devuelve a este workflow con ?code=… en la URL: lo pegas aquí y se guardan las credenciales
-#                  con la App de bootstrap, en el environment github-apps (aprobación DevSecOps). El code vence en 1 hora.
-# Solo plataforma (SELFSERVICE_ADMIN_TEAM). La App de bootstrap se crea una vez en local: create-app.py --app bootstrap.
-# Reutilizable: lo invoca platform-selfservice/.github/workflows/github-app-create.yml (Actions UI / Port), que conserva
-#   disparadores, run-name y concurrency. vars, environments y checkout se resuelven en el repo que llama.
 on:
   workflow_call:
     inputs:
@@ -83,7 +75,7 @@ jobs:
           teams: ${{ needs.config.outputs.admin-team }}
           role: member
           admin-team: ${{ needs.config.outputs.admin-team }}
-          trusted-dispatchers: "" # sin delegación: crear Apps no se expone en Port
+          trusted-dispatchers: ""
           requested-by: ${{ inputs.requested-by }}
 
   prepare:
@@ -135,7 +127,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment:
-      name: github-apps # reviewers: DevSecOps · solo main · aquí viven BOOTSTRAP_APP_CLIENT_ID y BOOTSTRAP_APP_PRIVATE_KEY
+      name: github-apps
     steps:
       - name: Configuración de bootstrap
         id: cfg
@@ -148,7 +140,6 @@ jobs:
           [[ "$CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::Falta BOOTSTRAP_APP_CLIENT_ID (Client ID, empieza con Iv) en el environment github-apps: create-app.py --app bootstrap"; exit 1; }
           [[ "$HAS_KEY" == "true" ]] || { echo "::error::Falta BOOTSTRAP_APP_PRIVATE_KEY en el environment github-apps"; exit 1; }
           echo "client-id=$CLIENT_ID" >> "$GITHUB_OUTPUT"
-      # Sin permission-*: la App de bootstrap ya tiene solo Secrets y Variables de organización (write)
       - name: Token de bootstrap
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0

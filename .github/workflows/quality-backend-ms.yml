@@ -1,9 +1,5 @@
 name: quality-backend-ms
 
-# [quality · backend-ms] Verificación de código de microservicios Java (Maven), Node.js (TypeScript) o Go en el PR,
-# el nocturno y el manual. No publica nada: dev / release solo empaquetan (backend-ms-{aks|ocp}-build).
-#   quality ..... build + pruebas unitarias + cobertura + SonarQube (Quality Gate, decoración del PR)
-#   iac ......... Helm: contrato + render por ambiente con helm/values-<env>.yaml contra platform-charts
 on:
   workflow_call:
     inputs:
@@ -61,6 +57,9 @@ on:
       NEXUS_PASSWORD:
         description: "Password/token de Nexus."
         required: false
+      PACT_BROKER_TOKEN:
+        description: "Token del Pact Broker (solo con las variables PACT_BROKER_URL y PACT_ENABLED)."
+        required: false
       PLATFORM_APP_PRIVATE_KEY:
         description: "Llave privada de la GitHub App de plataforma."
         required: true
@@ -75,7 +74,7 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
-      pull-requests: read # Sonar: decoración del PR
+      pull-requests: read
     steps:
       - name: Validate inputs
         env:
@@ -90,12 +89,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # Sonar: blame y new code
+          fetch-depth: 0
           persist-credentials: false
 
-      # Un solo paso con los pasos del stack dentro (composite): el job no lista los de otras tecnologías como skipped
       - name: Build, test and Sonar
         uses: cvch29/platform-actions/domains/backend-ms/build@main
+        env:
+          PACT_BROKER_BASE_URL: ${{ vars.PACT_ENABLED == 'true' && vars.PACT_BROKER_URL || '' }}
+          PACT_BROKER_TOKEN: ${{ vars.PACT_ENABLED == 'true' && secrets.PACT_BROKER_TOKEN || '' }}
+          PACT_PROVIDER_VERSION: ${{ github.event.pull_request.head.sha || github.sha }}
+          PACT_PROVIDER_BRANCH: ${{ github.head_ref || github.ref_name }}
         with:
           stack: ${{ inputs.stack }}
           mode: verify
@@ -106,6 +109,35 @@ jobs:
           sonar-host-url: ${{ inputs.sonar-host-url }}
           sonar-token: ${{ secrets.SONAR_TOKEN }}
           sonar-project-key: ${{ inputs.sonar-project-key }}
+
+      - name: Token · contracts
+        id: contracts-token
+        if: hashFiles('e2e/e2e.yaml') != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-contents: read
+
+      - name: E2E with mocks
+        if: hashFiles('e2e/e2e.yaml') != ''
+        timeout-minutes: 20
+        uses: cvch29/platform-actions/testing-automation/e2e-mocks@main
+        with:
+          stack: ${{ inputs.stack }}
+          repo-token: ${{ steps.contracts-token.outputs.token }}
+
+      - name: Publish contracts
+        if: github.event_name == 'pull_request' && vars.PACT_BROKER_URL != '' && vars.PACT_ENABLED == 'true'
+        uses: cvch29/platform-actions/testing-automation/contract-tests@main
+        with:
+          operation: publish
+          broker-url: ${{ vars.PACT_BROKER_URL }}
+          broker-token: ${{ secrets.PACT_BROKER_TOKEN }}
+          pacticipant: ${{ inputs.service-name }}
+          commit: ${{ github.event.pull_request.head.sha }}
+          branch: ${{ github.head_ref }}
 
   iac:
     name: IaC

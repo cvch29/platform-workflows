@@ -1,11 +1,5 @@
 name: shared-release-cut
 
-# [shared] TBD: corta la rama de estabilización release/X.Y.Z.
-#   Camino estándar: platform-selfservice/github-repo-release-cut (centralizado). Este reusable queda para un caller por repo.
-#   release: desde main, versión por commits (o indicada); CHANGELOG [Unreleased] -> [X.Y.Z] en la rama y PR chore(release) a main.
-#   hotfix : desde el tag publicado (último o from-tag), versión = patch siguiente; los fixes llegan de main con el
-#            label cherry-pick/X.Y.Z (github-repo-cherry-pick).
-#   La rama nueva dispara release.yml: rc.1 -> qa -> gates -> prod.
 on:
   workflow_call:
     inputs:
@@ -70,7 +64,6 @@ jobs:
           [[ "$TYPE" =~ ^(release|hotfix)$ ]] || { echo "::error::type debe ser release|hotfix"; exit 1; }
           [[ "$CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::platform-client-id requerido (variable PLATFORM_APP_CLIENT_ID)"; exit 1; }
 
-      # Token de la App: GitHub firma los commits de la API y la rama/PR creados sí disparan release.yml y pr.yml
       - name: Token · repo
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0

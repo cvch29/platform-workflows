@@ -1,13 +1,5 @@
 name: workflow-library-dev
 
-# ORQUESTADOR · library · Trunk-Based Development · push a main -> GitHub Packages (versión dev).
-#   validation (vX.Y.Z-dev.N desde CHANGELOG.md, environment dev) ─ publish-dev (library-publish · npm dist-tag dev)
-#   cherry-pick en paralelo del fix fusionado (label cherry-pick*) a las ramas release/* (shared-cherry-pick)
-#   Sin publicación si solo cambió CI o documentación.
-#
-# Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
-# configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
-# El servicio solo declara qué es.
 on:
   workflow_call:
     inputs:

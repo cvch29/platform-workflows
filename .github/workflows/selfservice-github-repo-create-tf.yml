@@ -1,12 +1,5 @@
 name: selfservice-github-repo-create-tf
 
-# [github · Terraform] Alta (o reconciliación) de un repositorio de componente con su tribu/squad dueño.
-#   Mismo contrato que github-repo-create, pero el estado deseado lo aplica Terraform (terraform/github/repository,
-#   state en Azure Storage: selfservice/github/repositories/<repo>.tfstate). Volver a ejecutarlo corrige el drift.
-#   Si el repo se creó con la versión gh, lo adopta (import) sin recrearlo.
-#   Autorizado: miembros del squad (o maintainers de la tribu). dry-run = solo plan.
-# Reutilizable: lo invoca platform-selfservice/.github/workflows/github-repo-create-tf.yml (Actions UI / Port), que conserva
-#   disparadores, run-name y concurrency. vars, environments y checkout se resuelven en el repo que llama.
 on:
   workflow_call:
     inputs:
@@ -169,7 +162,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment:
-      name: terraform-github # federated credential de Azure (state)
+      name: terraform-github
     permissions:
       contents: read
       id-token: write
@@ -196,7 +189,7 @@ jobs:
           permission-administration: write
           permission-contents: write
           permission-environments: write
-          permission-issues: write # label cherry-pick (TBD)
+          permission-issues: write
           permission-members: write
           permission-repository-custom-properties: write
 

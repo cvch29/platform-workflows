@@ -1,11 +1,5 @@
 name: workflow-backend-ms-ocp-rollback
 
-# ORQUESTADOR · backend-ms en OpenShift · ROLLBACK a un tag indicado. prod exige la aprobación del environment.
-#   ESQUELETO: el despliegue en OCP (backend-ms-ocp-deploy) falla a propósito hasta definir el mecanismo.
-#
-# Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
-# configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
-# El servicio solo declara qué es.
 on:
   workflow_call:
     inputs:

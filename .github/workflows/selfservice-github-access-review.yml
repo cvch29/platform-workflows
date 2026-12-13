@@ -1,0 +1,62 @@
+name: selfservice-github-access-review
+
+on:
+  workflow_call:
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de autoservicio."
+        required: true
+      TEAMS_WEBHOOK_URL:
+        description: "Webhook (Workflows) del canal de Teams de plataforma. Vacío = sin notificación."
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    name: Config
+    uses: cvch29/platform-workflows/.github/workflows/selfservice-shared-config.yml@main
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+
+  review:
+    name: Revisión de accesos
+    needs: config
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Token (lectura)
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ needs.config.outputs.client-id }}
+          private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+          owner: ${{ needs.config.outputs.organization }}
+          permission-members: read
+          permission-administration: read
+          permission-repository-custom-properties: read
+      - name: Revisión
+        id: review
+        uses: cvch29/platform-actions/self-service/github-access-review@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          admin-team: ${{ needs.config.outputs.admin-team }}
+      - name: Publicar evidencia
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: access-review
+          path: access-review.csv
+          retention-days: 90
+          if-no-files-found: error
+      - name: Teams
+        uses: cvch29/platform-actions/shared/notify-teams@main
+        with:
+          webhook-url: ${{ secrets.TEAMS_WEBHOOK_URL }}
+          status: info
+          title: "Revisión de accesos: ${{ steps.review.outputs.count }} hallazgo(s)"
+          message: "Revisar el CSV del run y retirar los accesos que no correspondan."
+          facts: ${{ steps.review.outputs.facts }}

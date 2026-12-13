@@ -1,0 +1,30 @@
+name: security-scorecard
+
+on:
+  workflow_call:
+    secrets:
+      SCORECARD_TOKEN:
+        description: "Token de solo lectura para los checks que GITHUB_TOKEN no puede leer (Branch-Protection). Vacío = GITHUB_TOKEN."
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  scorecard:
+    name: OpenSSF Scorecard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scorecard
+        uses: cvch29/platform-actions/security/scorecard@main
+        with:
+          repo-token: ${{ secrets.SCORECARD_TOKEN }}

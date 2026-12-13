@@ -1,15 +1,5 @@
 name: workflow-backend-ms-aks-prod
 
-# ORQUESTADOR · backend-ms · PRODUCCIÓN de una versión certificada por QA (vX.Y.Z).
-#   Mismo modelo en TBD y GitFlow: prod.yml manual (workflow_dispatch) con release-tag vX.Y.Z o desde ese tag.
-#   vX.Y.Z lo crea SOLO el sign-off de QA del pipeline de release (gates en verde + aprobación del environment release).
-#   GitFlow además exige el commit integrado en main (PR release/* | hotfix/* -> main completado) y hace back-merge.
-#   validation (ejecutor del squad, readiness de vX.Y.Z) ─ deploy prod (aprobación del environment prod -> imagen vX.Y.Z,
-#   mismo digest del rc -> canary + smoke) ─ APIM prod ─ publicar Release (Latest) + Port released ─ back-merge
-#
-# Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
-# configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
-# El servicio solo declara qué es.
 on:
   workflow_call:
     inputs:
@@ -82,9 +72,37 @@ jobs:
       require-merged-to: ${{ inputs.require-merged-to }}
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
+  contracts-check:
+    name: Contracts check
+    needs: validation
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: cvch29/platform-workflows/.github/workflows/platform-contracts.yml@main
+    with:
+      operation: check
+      service-name: ${{ needs.validation.outputs.service-name }}
+      version: ${{ needs.validation.outputs.final-tag }}
+    secrets:
+      PACT_BROKER_TOKEN: ${{ secrets.PACT_BROKER_TOKEN }}
+
+  change-open:
+    name: Change (Ivanti)
+    needs: [validation, contracts-check]
+    permissions:
+      contents: read
+    uses: cvch29/platform-workflows/.github/workflows/platform-change.yml@main
+    with:
+      operation: open
+      service-name: ${{ needs.validation.outputs.service-name }}
+      version: ${{ needs.validation.outputs.final-tag }}
+    secrets:
+      IVANTI_API_KEY: ${{ secrets.IVANTI_API_KEY }}
+      TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
+
   deploy-prod:
     name: Deploy prod
-    needs: [validation]
+    needs: [validation, change-open]
     permissions:
       contents: read
       id-token: write
@@ -106,34 +124,14 @@ jobs:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
       PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
-
-  # TEMPORAL · APIM desactivado (APIM_ENABLED = False en el generador)
-  # api-prod:
-  #   name: APIM prod
-  #   needs: [validation, deploy-prod]
-  #   if: inputs.openapi-path != ''
-  #   permissions:
-  #     contents: read
-  #     id-token: write
-  #   uses: cvch29/platform-workflows/.github/workflows/backend-api-publish.yml@main
-  #   with:
-  #     environment: prod
-  #     spec-path: ${{ inputs.openapi-path }}
-  #     api-id: ${{ needs.validation.outputs.service-name }}
-  #     api-path: ${{ inputs.api-path }}
-  #     service-url: http://${{ needs.validation.outputs.service-name }}.${{ inputs.namespace }}.svc.cluster.local:${{ inputs.service-port }}
-  #     version-label: ${{ needs.validation.outputs.final-tag }}
-  #     apim-resource-group: ${{ needs.validation.outputs.apim-resource-group }}
-  #     apim-name-prefix: ${{ needs.validation.outputs.apim-name-prefix }}
-  #   secrets:
-  #     AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      DYNATRACE_API_TOKEN: ${{ secrets.DYNATRACE_API_TOKEN }}
 
   publish:
     name: Publish release
     needs: [validation, deploy-prod]
     if: needs.deploy-prod.result == 'success'
     permissions:
-      contents: read # el Release (pre-release -> Latest) lo publica la App de plataforma
+      contents: read
     uses: cvch29/platform-workflows/.github/workflows/platform-release-publish.yml@main
     with:
       tag: ${{ needs.validation.outputs.final-tag }}
@@ -147,6 +145,39 @@ jobs:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
       PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
+      JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+      TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
+
+  contracts-record:
+    name: Contracts record
+    needs: [validation, deploy-prod]
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: cvch29/platform-workflows/.github/workflows/platform-contracts.yml@main
+    with:
+      operation: record
+      service-name: ${{ needs.validation.outputs.service-name }}
+      version: ${{ needs.validation.outputs.final-tag }}
+    secrets:
+      PACT_BROKER_TOKEN: ${{ secrets.PACT_BROKER_TOKEN }}
+
+  change-close:
+    name: Change close
+    needs: [validation, change-open, deploy-prod]
+    if: always() && needs.validation.result == 'success'
+    permissions:
+      contents: read
+    uses: cvch29/platform-workflows/.github/workflows/platform-change.yml@main
+    with:
+      operation: close
+      service-name: ${{ needs.validation.outputs.service-name }}
+      version: ${{ needs.validation.outputs.final-tag }}
+      change-id: ${{ needs.change-open.outputs.change-id }}
+      result: ${{ (needs.deploy-prod.result == 'failure') && 'failure' || ((needs.deploy-prod.result == 'cancelled') && 'cancelled' || ((needs.deploy-prod.result == 'success') && 'success' || 'skipped')) }}
+    secrets:
+      IVANTI_API_KEY: ${{ secrets.IVANTI_API_KEY }}
+      TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
 
   backmerge:
     name: Back-merge
@@ -157,7 +188,6 @@ jobs:
     permissions:
       contents: read
     steps:
-      # Token de la App: un PR creado con GITHUB_TOKEN no dispara los checks
       - name: Token · repo
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0

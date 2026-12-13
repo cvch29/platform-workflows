@@ -1,8 +1,5 @@
 name: quality-library
 
-# [quality · library] Verificación de librerías (maven | gradle | npm) en el PR, el nocturno y el manual.
-# No publica nada: la publicación en GitHub Packages la hace library-publish desde dev (main) y release.
-#   quality ..... build + pruebas unitarias + cobertura + SonarQube (Quality Gate, decoración del PR)
 on:
   workflow_call:
     inputs:
@@ -64,7 +61,7 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
-      pull-requests: read # Sonar: decoración del PR
+      pull-requests: read
     steps:
       - name: Validate inputs
         env:
@@ -79,7 +76,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # Sonar: blame y new code
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Build, test and Sonar

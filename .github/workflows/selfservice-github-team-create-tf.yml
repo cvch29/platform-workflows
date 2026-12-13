@@ -1,11 +1,5 @@
 name: selfservice-github-team-create-tf
 
-# [github · Terraform] Alta de una tribu (tribu-<tribu>) o de un squad (squad-<tribu>-<squad>, hijo de la tribu).
-#   Mismo contrato que github-team-create; lo aplica Terraform (terraform/github/team, state en Azure Storage:
-#   selfservice/github/teams/<slug>.tfstate). Conserva los miembros ya gestionados; adopta equipos creados con gh.
-#   tribu: solo el equipo de plataforma · squad: maintainers de la tribu. dry-run = solo plan.
-# Reutilizable: lo invoca platform-selfservice/.github/workflows/github-team-create-tf.yml (Actions UI / Port), que conserva
-#   disparadores, run-name y concurrency. vars, environments y checkout se resuelven en el repo que llama.
 on:
   workflow_call:
     inputs:
@@ -90,7 +84,6 @@ jobs:
           token: ${{ steps.token.outputs.token }}
           organization: ${{ needs.config.outputs.organization }}
           actor: ${{ github.actor }}
-          # tribu nueva: solo plataforma (admin-team) · squad nuevo: maintainers de su tribu
           teams: ${{ inputs.squad != '' && steps.owner.outputs.tribu-team || needs.config.outputs.admin-team }}
           role: ${{ inputs.squad != '' && 'maintainer' || 'member' }}
           admin-team: ${{ needs.config.outputs.admin-team }}
@@ -103,7 +96,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
-      name: terraform-github # federated credential de Azure (state)
+      name: terraform-github
     permissions:
       contents: read
       id-token: write

@@ -1,11 +1,5 @@
 name: selfservice-github-repo-access-tf
 
-# [github · Terraform] Otorga o revoca acceso de otro equipo (squad / tribu) a un repositorio. admin nunca por autoservicio.
-#   Mismo contrato que github-repo-access; lo aplica Terraform (terraform/github/repo-access, leer-modificar-aplicar
-#   sobre selfservice/github/repo-access/<repo>.tfstate). Adopta los accesos otorgados antes con gh.
-#   Autorizado: maintainers del squad dueño del repositorio (o de su tribu). dry-run = solo plan.
-# Reutilizable: lo invoca platform-selfservice/.github/workflows/github-repo-access-tf.yml (Actions UI / Port), que conserva
-#   disparadores, run-name y concurrency. vars, environments y checkout se resuelven en el repo que llama.
 on:
   workflow_call:
     inputs:
@@ -113,7 +107,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment:
-      name: terraform-github # federated credential de Azure (state)
+      name: terraform-github
     permissions:
       contents: read
       id-token: write

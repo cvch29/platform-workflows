@@ -1,0 +1,234 @@
+name: platform-infra-stack
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: "shared | dev | qa | prod | tools."
+        type: string
+        required: true
+      stack:
+        description: "Carpeta de environments/<ambiente>/ (ej. aks)."
+        type: string
+        required: true
+      command:
+        description: "plan | apply."
+        type: string
+        required: false
+        default: "plan"
+      runner:
+        description: "Runner (ej. arc-infra)."
+        type: string
+        required: false
+        default: "ubuntu-24.04"
+      mock-dependencies:
+        description: "plan: usar outputs simulados de las dependencias que aún no existen (PR)."
+        type: boolean
+        required: false
+        default: false
+      notify-drift:
+        description: "Avisar por Teams si el plan tiene cambios o falla (ejecución programada)."
+        type: boolean
+        required: false
+        default: false
+      tfstate-resource-group:
+        description: "Resource group de la Storage Account del state."
+        type: string
+        required: true
+      tfstate-storage-account:
+        description: "Storage Account del state."
+        type: string
+        required: true
+      platform-client-id:
+        description: "Client ID de la GitHub App de plataforma (variable PLATFORM_APP_CLIENT_ID)."
+        type: string
+        required: true
+      modules-repository:
+        description: "Repositorio privado de módulos."
+        type: string
+        required: false
+        default: "platform-terraform-modules"
+      max-monthly-increase:
+        description: "Aumento de costo mensual máximo en USD (solo con INFRACOST_API_KEY). Vacío = sin umbral."
+        type: string
+        required: false
+        default: ""
+    secrets:
+      AZURE_CLIENT_ID:
+        description: "Client ID de id-infra-plan-<ambiente> o id-infra-apply-<ambiente>."
+        required: false
+      AZURE_TENANT_ID:
+        description: "Tenant ID."
+        required: false
+      AZURE_SUBSCRIPTION_ID:
+        description: "Suscripción del ambiente."
+        required: false
+      PLATFORM_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de plataforma (lectura del repositorio de módulos)."
+        required: true
+      INFRACOST_API_KEY:
+        description: "API key de Infracost. Sin definir = sin estimación de costo."
+        required: false
+      TEAMS_WEBHOOK_URL:
+        description: "Webhook de Teams. Sin definir = sin aviso."
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Plan · ${{ inputs.environment }}/${{ inputs.stack }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 30
+    environment:
+      name: infra-${{ inputs.environment }}-plan
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      has-changes: ${{ steps.tf.outputs.has-changes }}
+      plan-hash: ${{ steps.tf.outputs.plan-hash }}
+    env:
+      HAS_INFRACOST: ${{ secrets.INFRACOST_API_KEY != '' }}
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      TFSTATE_RESOURCE_GROUP: ${{ inputs.tfstate-resource-group }}
+      TFSTATE_STORAGE_ACCOUNT: ${{ inputs.tfstate-storage-account }}
+    steps:
+      - name: Validate inputs
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          STACK: ${{ inputs.stack }}
+          CMD: ${{ inputs.command }}
+        run: |
+          set -euo pipefail
+          [[ "$ENVIRONMENT" =~ ^(shared|dev|qa|prod|tools)$ ]] || { echo "::error::environment debe ser shared|dev|qa|prod|tools"; exit 1; }
+          [[ "$STACK" =~ ^[a-z][a-z0-9-]{1,40}$ ]] || { echo "::error::stack inválido"; exit 1; }
+          [[ "$CMD" =~ ^(plan|apply)$ ]] || { echo "::error::command debe ser plan|apply"; exit 1; }
+          [[ -n "$ARM_CLIENT_ID" && -n "$ARM_SUBSCRIPTION_ID" ]] || { echo "::error::Faltan los secrets de Azure en el environment (scripts/bootstrap.sh)"; exit 1; }
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Token · modules
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ inputs.modules-repository }}
+          permission-contents: read
+      - name: Azure login
+        uses: cvch29/platform-actions/shared/azure-login@main
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Terragrunt plan
+        id: tf
+        uses: cvch29/platform-actions/platform-engineering/terragrunt@main
+        env:
+          INFRA_MOCKS: ${{ inputs.mock-dependencies && 'missing' || '' }}
+        with:
+          working-directory: environments/${{ inputs.environment }}/${{ inputs.stack }}
+          modules-token: ${{ steps.token.outputs.token }}
+          command: plan
+          lock: "false"
+      - name: Policies
+        if: steps.tf.outputs.has-changes == 'true'
+        uses: cvch29/platform-actions/platform-engineering/terraform-policy@main
+        with:
+          working-directory: ${{ steps.tf.outputs.module-dir }}
+      - name: Checkov
+        if: ${{ !cancelled() && steps.tf.outputs.has-changes == 'true' }}
+        uses: cvch29/platform-actions/security/checkov-scan@main
+        with:
+          plan-directory: ${{ steps.tf.outputs.module-dir }}
+      - name: Cost
+        id: cost
+        if: steps.tf.outputs.has-changes == 'true' && env.HAS_INFRACOST == 'true'
+        uses: cvch29/platform-actions/platform-engineering/terraform-cost@main
+        with:
+          working-directory: ${{ steps.tf.outputs.module-dir }}
+          project-name: ${{ inputs.environment }}/${{ inputs.stack }}
+          api-key: ${{ secrets.INFRACOST_API_KEY }}
+          max-monthly-increase: ${{ inputs.max-monthly-increase }}
+      - name: Upload cost report
+        if: ${{ !cancelled() && steps.cost.outputs.report != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: infracost-${{ inputs.environment }}-${{ inputs.stack }}
+          path: ${{ steps.cost.outputs.report }}
+          retention-days: 3
+      - name: Notify drift
+        if: ${{ !cancelled() && inputs.notify-drift && (steps.tf.outputs.has-changes == 'true' || failure()) }}
+        uses: cvch29/platform-actions/shared/notify-teams@main
+        with:
+          webhook-url: ${{ secrets.TEAMS_WEBHOOK_URL }}
+          status: warning
+          title: "Infraestructura · ${{ inputs.environment }}/${{ inputs.stack }} no coincide con el código"
+          message: "El plan programado tiene cambios pendientes o falló: revisar la ejecución."
+
+  apply:
+    name: Apply · ${{ inputs.environment }}/${{ inputs.stack }}
+    needs: plan
+    if: inputs.command == 'apply' && needs.plan.outputs.has-changes == 'true' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 150
+    environment:
+      name: infra-${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: infra-${{ inputs.environment }}-${{ inputs.stack }}
+      cancel-in-progress: false
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      TFSTATE_RESOURCE_GROUP: ${{ inputs.tfstate-resource-group }}
+      TFSTATE_STORAGE_ACCOUNT: ${{ inputs.tfstate-storage-account }}
+    steps:
+      - name: Validate inputs
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          STACK: ${{ inputs.stack }}
+          CMD: ${{ inputs.command }}
+        run: |
+          set -euo pipefail
+          [[ "$ENVIRONMENT" =~ ^(shared|dev|qa|prod|tools)$ ]] || { echo "::error::environment debe ser shared|dev|qa|prod|tools"; exit 1; }
+          [[ "$STACK" =~ ^[a-z][a-z0-9-]{1,40}$ ]] || { echo "::error::stack inválido"; exit 1; }
+          [[ "$CMD" =~ ^(plan|apply)$ ]] || { echo "::error::command debe ser plan|apply"; exit 1; }
+          [[ -n "$ARM_CLIENT_ID" && -n "$ARM_SUBSCRIPTION_ID" ]] || { echo "::error::Faltan los secrets de Azure en el environment (scripts/bootstrap.sh)"; exit 1; }
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Token · modules
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ inputs.modules-repository }}
+          permission-contents: read
+      - name: Azure login
+        uses: cvch29/platform-actions/shared/azure-login@main
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Terragrunt apply
+        uses: cvch29/platform-actions/platform-engineering/terragrunt@main
+        with:
+          working-directory: environments/${{ inputs.environment }}/${{ inputs.stack }}
+          modules-token: ${{ steps.token.outputs.token }}
+          command: apply
+          expected-plan-hash: ${{ needs.plan.outputs.plan-hash }}

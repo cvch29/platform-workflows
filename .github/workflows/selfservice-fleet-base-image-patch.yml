@@ -1,15 +1,5 @@
 name: selfservice-fleet-base-image-patch
 
-# [flota] Parche de imagen base en muchos servicios a la vez (p. ej. CVE en el runtime Java de la imagen base).
-#   Por repo seleccionado (custom properties family/stack, o lista explícita), desde la ÚLTIMA versión publicada:
-#   rama de parche X.Y.(Z+1) (TBD: release/X.Y.Z · GitFlow: hotfix/X.Y.Z) con un commit firmado (Dockerfile con el digest
-#   nuevo + "### Security" en el CHANGELOG). Cada repo sigue su propio pipeline: rc -> qa -> gates -> prod con aprobación.
-#   develop/main reciben el mismo digest por Renovate.
-#   Por olas: dry-run (por defecto) muestra el estado de toda la flota; cada ejecución real parcha hasta "limit" repos
-#   y es idempotente (parchados o en curso no se repiten). Aplicar la siguiente ola cuando la anterior esté sana en prod.
-#   Autorizado: SOLO el equipo admin de plataforma, sin delegación.
-# Reutilizable: lo invoca platform-selfservice/.github/workflows/fleet-base-image-patch.yml (Actions UI / Port), que conserva
-#   disparadores, run-name y concurrency. vars, environments y checkout se resuelven en el repo que llama.
 on:
   workflow_call:
     inputs:
@@ -76,7 +66,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      # Sin repositories: token sobre todos los repos de la instalación (la flota). contents write solo crea ramas/commits
       - name: Token (flota)
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -100,7 +89,7 @@ jobs:
           teams: ${{ needs.config.outputs.admin-team }}
           role: member
           admin-team: ${{ needs.config.outputs.admin-team }}
-          trusted-dispatchers: "" # sin delegación: lo ejecuta una persona del equipo de plataforma
+          trusted-dispatchers: ""
 
       - name: Parche de flota
         uses: cvch29/platform-actions/self-service/fleet-base-image-patch@main

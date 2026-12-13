@@ -1,0 +1,42 @@
+name: platform-tag-release
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Versión a publicar, X.Y.Z sin 'v' (mayor que la última)."
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: tag-release-${{ github.repository }}
+      cancel-in-progress: false
+    steps:
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "::error::version debe ser X.Y.Z"; exit 1; }
+          [[ "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" ]] || { echo "::error::Solo se publica desde $DEFAULT_BRANCH"; exit 1; }
+          api() { curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$@"; }
+          LAST=$(api "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" \
+            | jq -r '.[].ref | ltrimstr("refs/tags/v") | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' | sort -V | tail -1)
+          if [[ -n "$LAST" && "$(printf '%s\n' "$LAST" "$VERSION" | sort -V | tail -1)" == "$LAST" ]]; then
+            echo "::error::$VERSION debe ser mayor que la última versión publicada ($LAST)"; exit 1
+          fi
+          URL=$(jq -n --arg t "v$VERSION" --arg c "$GITHUB_SHA" '{tag_name: $t, target_commitish: $c, name: $t, generate_release_notes: true, make_latest: "true"}' \
+            | api -X POST --data @- "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases" | jq -r .html_url)
+          echo "### Publicado [v$VERSION]($URL)" >> "$GITHUB_STEP_SUMMARY"

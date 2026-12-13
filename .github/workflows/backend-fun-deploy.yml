@@ -1,9 +1,5 @@
 name: backend-fun-deploy
 
-# [backend-fun] Despliegue de Azure Functions (Run-From-Package) por ambiente + smoke + Port.
-#   dev / qa : despliega el zip en la Function App del ambiente (func-<servicio>-<env>).
-#   prod     : despliega al slot "staging", smoke sobre staging y SWAP a producción (blue/green).
-#   rollback : prod -> swap inverso (la versión anterior quedó en staging) o redeploy de un tag liberado.
 on:
   workflow_call:
     inputs:
@@ -235,19 +231,3 @@ jobs:
           RG: ${{ inputs.resource-group }}
           APP: func-${{ inputs.service-name }}-${{ inputs.environment }}
         run: echo "url=https://$(az functionapp show -g "$RG" -n "$APP" --query defaultHostName -o tsv)" >> "$GITHUB_OUTPUT"
-
-      # TEMPORAL: Port deshabilitado
-      # - name: Port · deploy
-      #   if: always() && inputs.port-enabled
-      #   uses: cvch29/platform-actions/platform-engineering/port-report@main
-      #   with:
-      #     client-id: ${{ secrets.PORT_CLIENT_ID }}
-      #     client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
-      #     blueprint: deployment
-      #     identifier: ${{ inputs.service-name }}-${{ inputs.environment }}
-      #     title: ${{ inputs.service-name }} @ ${{ inputs.environment }}
-      #     properties: >-
-      #       {"environment": "${{ inputs.environment }}", "version": "${{ inputs.version }}", "changeType": "${{ inputs.change-type }}",
-      #        "status": "${{ job.status }}", "runtime": "azure-functions",
-      #        "pipelineUrl": "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"}
-      #     relations: '{"service": "${{ inputs.service-name }}"}'

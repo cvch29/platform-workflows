@@ -1,0 +1,126 @@
+name: platform-terraform-test
+
+on:
+  workflow_call:
+    inputs:
+      directory:
+        description: "Módulo de Go con las pruebas."
+        type: string
+        required: false
+        default: "test"
+      suite:
+        description: "fast (go test -short) | full (incluye AKS)."
+        type: string
+        required: false
+        default: "fast"
+      environment:
+        description: "Environment de GitHub con los secrets AZURE_* de la suscripción de pruebas."
+        type: string
+        required: false
+        default: "terratest"
+      location:
+        description: "Región de Azure."
+        type: string
+        required: false
+        default: "eastus2"
+      aks-admin-group:
+        description: "Object ID del grupo de Entra ID administrador del AKS de prueba (suite full)."
+        type: string
+        required: false
+        default: ""
+    secrets:
+      AZURE_CLIENT_ID:
+        description: "Client ID OIDC."
+        required: false
+      AZURE_TENANT_ID:
+        description: "Tenant ID."
+        required: false
+      AZURE_SUBSCRIPTION_ID:
+        description: "Suscripción de pruebas."
+        required: false
+      TEAMS_WEBHOOK_URL:
+        description: "Webhook de Teams para avisar de fallos. Sin definir = sin aviso."
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Terratest · ${{ inputs.suite }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    environment:
+      name: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: terratest-${{ inputs.environment }}
+      cancel-in-progress: false
+    steps:
+      - name: Validate inputs
+        env:
+          SUITE: ${{ inputs.suite }}
+          HAS_SUB: ${{ secrets.AZURE_SUBSCRIPTION_ID != '' }}
+        run: |
+          set -euo pipefail
+          [[ "$SUITE" =~ ^(fast|full)$ ]] || { echo "::error::suite debe ser fast|full"; exit 1; }
+          [[ "$HAS_SUB" == true ]] || { echo "::error::Faltan los secrets de Azure en el environment"; exit 1; }
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ inputs.directory }}/go.mod
+          cache: false
+      - name: Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: "1.17.3"
+          terraform_wrapper: false
+      - name: Test
+        working-directory: ${{ inputs.directory }}
+        env:
+          SUITE: ${{ inputs.suite }}
+          ARM_USE_OIDC: "true"
+          ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          TEST_LOCATION: ${{ inputs.location }}
+          TEST_AKS_ADMIN_GROUP: ${{ inputs.aks-admin-group }}
+        run: |
+          set -euo pipefail
+          ARGS=(-count=1 -v -timeout 100m); [[ "$SUITE" == full ]] || ARGS+=(-short)
+          go test "${ARGS[@]}" ./... | tee "$RUNNER_TEMP/test.txt"
+      - name: Summary
+        if: always()
+        run: |
+          { echo "### Terratest"; grep -E '^ *--- (PASS|FAIL|SKIP)' "$RUNNER_TEMP/test.txt" | sed 's/^ *--- /- /' || echo "Sin resultados"; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Azure login
+        if: always()
+        uses: cvch29/platform-actions/shared/azure-login@main
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Clean up
+        if: always()
+        env:
+          SUB: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          set -euo pipefail
+          az group list --subscription "$SUB" --query "[?starts_with(name, 'rg-tt-') && tags.purpose=='terratest'].name" -o tsv | while read -r g; do
+            echo "::warning::$g quedó sin destruir: se elimina"
+            az group delete --subscription "$SUB" -n "$g" --yes --no-wait
+          done
+      - name: Notify
+        if: failure()
+        continue-on-error: true
+        uses: cvch29/platform-actions/shared/notify-teams@main
+        with:
+          webhook-url: ${{ secrets.TEAMS_WEBHOOK_URL }}
+          status: failure
+          title: "Terratest falló · ${{ github.repository }}"

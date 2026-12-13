@@ -102,28 +102,37 @@ Los fixes a `release/*` o `hotfix/*` entran por PR, así que también pasan por 
 | | `shared-cherry-pick.yml` | TBD: cherry-pick de un fix de `main` a `release/X.Y.Z`. Lo llama el job `cherry-pick` de `workflow-*-dev` (automático) |
 | | `shared-release-cut.yml` | TBD: crea `release/X.Y.Z`, para un caller por repo. El camino estándar es `platform-selfservice` (`github-repo-release-cut`) |
 | quality | `quality-pr-lint.yml` | Job `pr-lint`: título, rama origen → destino, plantilla, tamaño, CHANGELOG, commits firmados |
-| | `quality-backend-ms.yml` | PR / nocturno / manual de backend-ms: job `quality` (build + pruebas + cobertura + SonarQube Quality Gate, `stack: java \| nodejs \| golang`) en paralelo con `iac` (Helm `values-dev/qa/prod` contra platform-charts). No publica nada |
+| | `quality-backend-ms.yml` | PR / nocturno / manual de backend-ms: job `quality` (build + pruebas + cobertura + SonarQube Quality Gate, `stack: java \| nodejs \| golang`; si el repo tiene `e2e/e2e.yaml`, corre además `testing-automation/e2e-mocks` con un token de la App de solo lectura para los contratos remotos) en paralelo con `iac` (Helm `values-dev/qa/prod` contra platform-charts). No publica nada |
 | | `quality-backend-fun.yml` | PR / nocturno / manual de backend-fun: ruff + pytest + cobertura + pip-audit + Sonar |
-| | `quality-mobile-android.yml` · `quality-mobile-ios.yml` · `quality-mobile-react-native.yml` | PR / nocturno / manual de mobile: Android Lint + JUnit + JaCoCo · xcodebuild test + xccov (macOS) · tsc + eslint + jest + expo-doctor, y Sonar |
+| | `quality-mobile-android.yml` · `quality-mobile-ios.yml` · `quality-mobile-react-native.yml` | PR / nocturno / manual de mobile: Android Lint + JUnit + JaCoCo · xcodebuild test + xccov (macOS) · tsc + eslint + jest + expo-doctor, y Sonar; con `e2e/e2e.yaml`, también `testing-automation/e2e-mocks` (pruebas e2e de la app contra los contratos del backend) |
 | | `quality-library.yml` | PR / nocturno / manual de librerías: build + pruebas + cobertura + Sonar (`stack: maven \| gradle \| npm`) |
 | security | `security-backend-ms.yml` · `security-backend-fun.yml` | CodeQL del stack + Dependency Review + Trivy SCA |
 | | `security-mobile-android.yml` · `security-mobile-ios.yml` · `security-mobile-react-native.yml` | CodeQL compilando el nativo (Gradle `gradle-task` / Xcode) + mobsfscan + SCA. Android: el árbol de dependencias de Gradle se envía al Dependency Graph (`gradle/actions/dependency-submission`) para que Dependency Review lo reconozca (el job `security` del orquestador y el `pr.yml` del repo necesitan `contents: write`) |
 | | `security-library.yml` | CodeQL (maven: Maven · gradle: wrapper · npm: sin compilar) + Dependency Review + Trivy SCA |
 | | CodeQL (todos) | Archivo de análisis de plataforma por dominio y tecnología (`platform-actions/security/codeql-config/<dominio>/<tecnología>/`): `pr.yml` en el PR y `analysis.yml` en el nocturno / manual |
-| | `security-dast.yml` | ZAP |
+| | `security-dast.yml` | DAST en qa según `DAST_ENGINE` del repo: ZAP, Fortify ScanCentral DAST (espera el escaneo; resultados y política en SSC) o Fortify on Demand DAST Automated (asíncrono). Sin `DAST_ENGINE` no escanea |
 | library | `library-publish.yml` | Publica en GitHub Packages (`packages: write` con `GITHUB_TOKEN`). `stage: dev \| qa \| prod` = environment: dev `X.Y.Z-dev.N` (npm dist-tag `dev`) · qa `X.Y.Z-rc.N` (`rc`) · prod `X.Y.Z` desde el commit del tag certificado (`latest`); el tag y el Release los crea el sign-off de QA y `workflow-library-prod` publica el Release. Idempotente en maven y npm (versión ya publicada = no re-sube). maven: `versions:set` + `deploy -DaltDeploymentRepository` · gradle: `-Pversion` + init script con el repo `GitHubPackages` (el proyecto aplica `maven-publish`) · npm: el `name` debe ser `@<owner>/…` |
 | backend-ms | `backend-ms-aks-build.yml` · `backend-ms-ocp-build.yml` | Solo dev / release: job `build` único · `stack: java \| nodejs \| golang` · runtime (sin pruebas: ya corrieron en `quality-backend-ms`) → Helm `values-<env>` + Kyverno + Hadolint + Trivy config → imagen runtime + Trivy → push + SBOM + firma + Port |
 | | `backend-ms-aks-deploy.yml` · `backend-ms-ocp-deploy.yml` | GitOps en AKS + Argo Rollouts + smoke · OCP: **esqueleto** que falla con aviso hasta definir el despliegue. El build OCP hoy publica en el mismo registry que AKS |
 | backend-fun | `backend-fun-build.yml` · `backend-fun-deploy.yml` | Solo dev / release: zip Run-From-Package (pruebas y Sonar en `quality-backend-fun`) · deploy por ambiente, slot staging + smoke + swap en prod |
 | backend-api | `backend-api-contract.yml` · `backend-api-publish.yml` | Spectral + oasdiff · import en APIM |
-| mobile | `mobile-android-package.yml` · `mobile-ios-package.yml` | Binarios firmados + `build-info-<plataforma>.json`; `framework: native \| react-native` (react-native hace `expo prebuild` y usa ambos). Jobs `package` (firma) y `symbols`: con `dynatrace-app-id` el job `symbols` sube a Dynatrace el artifact `symbols-<plataforma>` (android `mapping.txt` · ios dSYM del build App Store, en el runner macOS). El token de Dynatrace no entra al job de firma |
+| mobile | `mobile-android-package.yml` · `mobile-ios-package.yml` | Binarios firmados + `build-info-<plataforma>.json`; `framework: native \| react-native` (react-native hace `expo prebuild` y usa ambos). Jobs `package` (firma) y `symbols`: con `dynatrace-app-id` el job `symbols` sube a Dynatrace el artifact `symbols-<plataforma>` (android `mapping.txt` · ios dSYM del build App Store, en el runner macOS) y con `crashlytics-app-id` (orquestador: `crashlytics: true` + `firebase-app-id-<plataforma>`) a Firebase Crashlytics (android: mapping + mapping file id compilado por el plugin de Gradle de Crashlytics, que debe tener `mappingFileUploadEnabled = false`, y `.so` nativas; ios: dSYM con `upload-symbols` del SDK). Ni el token de Dynatrace ni la identidad de GCP entran al job de firma. El tamaño de los binarios queda en el resumen (`app-size`) |
 | | `mobile-android-distribute.yml` · `mobile-ios-distribute.yml` | Un job por destino (`dev \| qa \| prod \| halt`): `firebase` (dev/qa; APK obligatorio con `firebase-app-id-android`, IPA ad hoc si existe) · `kobiton` (dev/qa; APK / IPA ad hoc al App Repository, outputs `kobiton-app` = `kobiton-store:v<id>`, `kobiton-app-id`, `kobiton-version-id`) · `store` (qa: Play internal / TestFlight · prod: promote / App Store · halt). Cada job recibe solo sus secretos y se reintenta por separado |
+| | `mobile-android-rollout-advance.yml` | Programado desde las apps Android / RN: recomienda avanzar, esperar o detener el rollout de Play según Android Vitals; con `MOBILE_ROLLOUT_MODE=auto` lo aplica |
 | testing | `testing-backend-ms-regression.yml` · `testing-backend-fun-regression.yml` | Karate @regression · ms: port-forward al Service en AKS · fun: URL de la Function + llave de función |
 | | `testing-backend-ms-performance.yml` · `testing-backend-fun-performance.yml` | k6-operator en el AKS de qa · ms: Service interno · fun: URL de la Function |
 | | `testing-mobile-android.yml` · `testing-mobile-ios.yml` | E2E en Kobiton (Appium) sobre la versión que ya subió `mobile-<plataforma>-distribute` (input `kobiton-app`, no re-sube) |
 | chaos | `chaos-backend-ms.yml` | Experimentos Litmus en serie sobre el microservicio en el AKS de qa (solo backend-ms: Functions y apps móviles no corren como pods) |
 | platform | `platform-release-rc.yml` · `platform-release-promote.yml` · `platform-release-publish.yml` | Tag rc (+ pre-release con assets) · **QA sign-off** (environment `release`): promoción de imagen + tag final `vX.Y.Z` + Release pre-release · publicación del Release final tras prod (Latest + Port). |
+| | `platform-change.yml` | Gestión de cambios de prod en **Ivanti** alrededor del deploy de todos los `workflow-*-prod`: job `change-open` (crea el cambio con las evidencias del pipeline; con `IVANTI_WAIT_APPROVAL=true` espera al CAB y, si lo rechaza, no se despliega) y `change-close` (resultado del deploy: éxito / fallo / cancelado; fallos y cancelaciones también a **Teams**). Sin `IVANTI_BASE_URL` no crea cambios. Antes, `deploy-freeze`: con una ventana vigente en `DEPLOY_FREEZE` no se despliega |
+| | `platform-contracts.yml` | Contratos Pact en prod de backend-ms: `contracts-check` (`can-i-deploy`, antes del cambio) y `contracts-record` (después). Los pactos los publica `quality-backend-ms` en el PR. Se activa con `PACT_BROKER_URL` + `PACT_ENABLED=true` |
+| | `security-scorecard.yml` | OpenSSF Scorecard del repo que llama (SARIF en Code scanning). Callers semanales en los repos de plataforma (`self-scorecard.yml` / `scorecard.yml`) |
+| selfservice (reportes) | `selfservice-github-terraform-drift.yml` · `selfservice-platform-credentials-expiry.yml` | Programados desde `platform-selfservice`: `terraform plan` de cada repo con state de Terraform (drift = cambios hechos a mano) · vencimientos de certificados / perfiles iOS, tokens de Sonar y Dynatrace y fechas de `CREDENTIALS_EXPIRY_DATES`. Ambos avisan por Teams. También `selfservice-github-security-alerts-report`, `-github-access-review`, `-fleet-engineering-report` (DORA + pruebas intermitentes) y `-fleet-sbom-monitor` (CVE nuevos en prod) |
 | | `platform-tools-install.yml` · `platform-tools-terraform.yml` | Manual: instala / actualiza / desinstala herramientas (SonarQube, Nexus, k6-operator, Litmus…) en el AKS de un ambiente con Terraform · reutilizable por herramienta (chart `platform-charts/tools/<tool>`, state `platform-tools/<env>/<tool>.tfstate`) |
+| infraestructura | `platform-infra-stack.yml` | Plan o apply de una unidad de Terragrunt en un ambiente, para `platform-infrastructure`: plan de solo lectura + políticas OPA + Checkov + costo → aprobación `infra-<env>` → apply solo si el plan no cambió |
+| | `platform-terraform-ci.yml` · `platform-tag-release.yml` | CI de repos de Terraform (validate, tests, TFLint, Trivy, Checkov, Terragrunt, terraform-docs) · versión de un repo de plataforma: tag `vX.Y.Z` + Release |
+| imágenes de runner | `platform-runner-image.yml` | Construye, prueba y escanea una imagen de `platform-runner-images`; con `publish`, la sube al ACR firmada y con SBOM |
+| | `platform-terraform-test.yml` | Terratest en una suscripción de pruebas: despliega, comprueba y destruye |
 
 ### Versión certificada (tag final) y GitHub Release
 
@@ -134,6 +143,12 @@ El tag `vX.Y.Z` se crea en el pipeline de **release**, después de los gates y d
 3. `prod.yml` → `validation`: `release-readiness` exige que el tag exista, que su Release siga en pre-release y lo haya creado la App (un tag creado a mano no se despliega), resuelve el rc de origen y, en GitFlow, que el commit esté en `main`.
 4. Deploy de prod con aprobación del environment **prod** (`backend-ms-aks-deploy` · `backend-fun-deploy` · `mobile-<plataforma>-distribute` · `library-publish`), verificación y smoke.
 5. `publish` (`platform-release-publish`): solo si prod pasó, `shared/release-publish` marca el Release como **Latest** y registra en Port `released`.
+
+Integraciones (cada una se activa al definir su variable; sin ella el flujo no cambia):
+
+- **Jira** (`JIRA_BASE_URL`): las claves de ticket (`PROJ-123`) de los commits entre lo que está en prod (último Release publicado) y la nueva versión reciben en el sign-off de QA la fixVersion `<servicio>-vX.Y.Z` (se crea si falta), un comentario y la transición `JIRA_TRANSITION_QA`; al publicar prod, comentario, transición `JIRA_TRANSITION_PROD` y la versión marcada como liberada. Un error de Jira avisa pero no corta el release.
+- **Ivanti** (`IVANTI_BASE_URL`): `change-open` antes del deploy de prod y `change-close` después (`platform-change.yml`).
+- **Teams** (`TEAMS_WEBHOOK_URL`): sign-off de QA, prod publicado, prod fallido o no ejecutado, drift de Terraform y credenciales por vencer.
 
 Si prod falla, el Release queda en pre-release y se reintenta ejecutando `prod.yml` con la misma versión. Si `vX.Y.Z` ya está publicada, prod se niega: para volver atrás se usa `rollback`. Si hace falta un cambio de código después del sign-off, sale como `vX.Y.(Z+1)`. Un sign-off que espera aprobación vence a los 30 días (límite de GitHub): se re-ejecuta el job `QA sign-off` del run o se lanza un nuevo release.
 
@@ -146,7 +161,7 @@ En TBD los fixes van primero a `main`. Para llevar un fix a la rama de estabiliz
 1. El PR a `main` se titula `fix(...): ... [TICKET]` y lleva uno de estos labels **antes del merge**:
    - `cherry-pick`: todas las ramas `release/X.Y.Z` activas, es decir, cuyo `vX.Y.Z` aún no está publicado.
    - `cherry-pick/X.Y.Z`: esa rama concreta.
-2. Al fusionarse, el push a `main` dispara `dev.yml`. En TBD, `workflow-<familia>-dev` tiene un job **`cherry-pick`** en paralelo a build/deploy (no los bloquea) que llama a `shared-cherry-pick.yml`. Este busca el PR que fusionó el commit y, si tiene el label, abre el PR `cherry-pick/pr-<N>-<X.Y.Z> → release/X.Y.Z`:
+2. Al fusionarse, el push a `main` dispara `dev.yml`. En TBD, `workflow-<familia>-dev` tiene un job **`cherry-pick`** en paralelo a build/deploy (no los bloquea) que llama a `shared-cherry-pick.yml`. Este busca el PR que fusionó el commit y, si tiene el label, abre el PR `hotfix/<X.Y.Z>-pr-<N> → release/X.Y.Z`:
    - Lleva el mismo título y la misma descripción que el PR original.
    - El commit lo crea la App por la API, así que queda firmado y sus checks corren.
    - La entrada del CHANGELOG se copia bajo `## [X.Y.Z]` / `### Fixed` de la rama.
@@ -157,13 +172,13 @@ No requiere ningún workflow extra en el repo del servicio: todo vive en los pip
 
 **Con conflictos** (fuera del CHANGELOG):
 - El PR se abre igual, **en borrador**, con un commit que contiene las marcas `<<<<<<<` / `>>>>>>>` y la lista de archivos.
-- El autor del fix recibe un comentario con los pasos: `git switch cherry-pick/pr-N-X.Y.Z`, resolver, commit firmado, push y *Ready for review*.
+- El autor del fix recibe un comentario con los pasos: `git switch hotfix/X.Y.Z-pr-N`, resolver, commit firmado, push y *Ready for review*.
 - `pr-governance` bloquea el PR mientras queden marcas de conflicto.
 - Si el conflicto no es representable (archivo binario o borrado), comenta los pasos de `git cherry-pick -x` a mano y el job falla. También falla si el commit toca ejecutables, symlinks o submódulos.
 
 **A demanda: platform-selfservice → `github-repo-cherry-pick`** (repositorio + número del PR). Sirve si el label se puso después del merge, para reintentar o para elegir otra rama (`target-branch`). Es idempotente: si el PR de cherry-pick ya existe o el cambio ya está en la rama, no hace nada.
 
-**Controles:** en un PR `cherry-pick/* → release/*`, `pr-governance` exige al menos un commit con la marca `(cherry picked from commit <sha>)` y que cada sha marcado ya esté en `main`. Los commits sin marca encima (resolución de conflictos) se permiten y se listan para la revisión. En cualquier PR, bloquea marcas de conflicto sin resolver.
+**Controles:** en un PR `hotfix/* → release/*`, `pr-governance` exige al menos un commit con la marca `(cherry picked from commit <sha>)` y que cada sha marcado ya esté en `main`. Los commits sin marca encima (resolución de conflictos) se permiten y se listan para la revisión. En cualquier PR, bloquea marcas de conflicto sin resolver.
 
 **Excepción: bug que solo existe en la release.** Si en `main` ese código ya cambió y el fix no aplica, se abre un PR `fix/* → release/X.Y.Z` directo. `pr-governance` solo lo acepta con el label `release-only`, puesto por alguien con rol *maintain* o *admin* que no sea el autor del PR. Tras poner el label, se re-ejecuta el check (lee los labels en vivo).
 

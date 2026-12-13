@@ -1,14 +1,5 @@
 name: selfservice-github-repo-cherry-pick
 
-# [github] TBD: lleva un fix ya fusionado en main a la rama de estabilización release/X.Y.Z de un repositorio.
-#   Lo normal es que lo haga solo el pipeline de dev al fusionar el fix con un label cherry-pick*. Esto es a demanda:
-#   label puesto después del merge, reintentos u otra rama destino. Con conflictos abre el PR en borrador.
-#   Abre el PR cherry-pick/pr-<N>-<X.Y.Z> -> release/X.Y.Z (commit firmado por la App, auto-merge tras revisión);
-#   al fusionarse, release.yml del servicio genera el rc.N+1. Destino: target-branch o, si está vacío, los labels
-#   del PR original: cherry-pick/X.Y.Z (rama explícita) o cherry-pick (ramas release/* activas).
-#   Autorizado: miembros del squad dueño del repositorio (o de su tribu).
-# Reutilizable: lo invoca platform-selfservice/.github/workflows/github-repo-cherry-pick.yml (Actions UI / Port), que conserva
-#   disparadores, run-name y concurrency. vars, environments y checkout se resuelven en el repo que llama.
 on:
   workflow_call:
     inputs:
@@ -60,7 +51,6 @@ jobs:
           [[ "$REPO" != platform-* ]] || { echo "::error::Los repos platform-* no usan este flujo"; exit 1; }
           [[ "$PR" =~ ^[0-9]+$ ]] || { echo "::error::pr-number inválido"; exit 1; }
 
-      # Token de la App: GitHub firma los commits de la API y el PR que abre sí dispara pr.yml del servicio
       - name: Token
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0

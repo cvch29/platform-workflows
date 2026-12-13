@@ -1,14 +1,5 @@
 name: workflow-backend-ms-ocp-release
 
-# ORQUESTADOR · backend-ms en OpenShift · rama de estabilización -> QA -> versión certificada vX.Y.Z.
-#   validation (vX.Y.Z-rc.N) ─ build (imagen + SBOM + firma) ─ tag rc ─ deploy qa (OCP) ─ DAST ─ gates
-#   ─ QA sign-off (environment release → tag vX.Y.Z + Release pre-release). Prod: workflow-backend-ms-ocp-prod con ese tag.
-#   Pendiente en OCP: regresión, k6 y chaos (hoy dependen de AKS).
-#   ESQUELETO: el despliegue en OCP (backend-ms-ocp-deploy) falla a propósito hasta definir el mecanismo.
-#
-# Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
-# configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
-# El servicio solo declara qué es.
 on:
   workflow_call:
     inputs:
@@ -108,7 +99,7 @@ jobs:
     needs: [validation, build]
     permissions:
       contents: read
-      actions: read # assets del run (el tag y el Release los crea la App de plataforma)
+      actions: read
     uses: cvch29/platform-workflows/.github/workflows/platform-release-rc.yml@main
     with:
       tag: ${{ needs.validation.outputs.tag }}
@@ -143,6 +134,9 @@ jobs:
     with:
       target-url: ${{ inputs.qa-base-url }}
       scan-type: api
+    secrets:
+      FORTIFY_SSC_TOKEN: ${{ secrets.FORTIFY_SSC_TOKEN }}
+      FORTIFY_FOD_CLIENT_SECRET: ${{ secrets.FORTIFY_FOD_CLIENT_SECRET }}
 
   gates:
     name: QA gates
@@ -155,7 +149,6 @@ jobs:
     outputs:
       passed: ${{ steps.eval.outputs.passed }}
     steps:
-      # skipped solo se permite en pruebas opcionales de hotfix
       - name: Evaluate gates
         id: eval
         env:
@@ -171,18 +164,6 @@ jobs:
           done
           echo "passed=$PASSED" >> "$GITHUB_OUTPUT"
           [[ "$PASSED" == "true" ]] || { echo "::error::Gates de qa no aprobados: el rc no puede liberarse"; exit 1; }
-      # TEMPORAL: Port deshabilitado
-      # - name: Port · gates
-      #   if: always() && needs.validation.outputs.port-enabled == 'true'
-      #   uses: cvch29/platform-actions/platform-engineering/port-report@main
-      #   with:
-      #     client-id: ${{ secrets.PORT_CLIENT_ID }}
-      #     client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
-      #     blueprint: release
-      #     identifier: ${{ needs.validation.outputs.service-name }}-${{ needs.validation.outputs.tag }}
-      #     title: ${{ needs.validation.outputs.service-name }} ${{ needs.validation.outputs.tag }}
-      #     properties: '{"dast": "${{ needs.dast-qa.result }}"}'
-      #     relations: '{"service": "${{ needs.validation.outputs.service-name }}"}'
 
   qa-signoff:
     name: QA sign-off
@@ -190,7 +171,7 @@ jobs:
     if: needs.gates.outputs.passed == 'true'
     permissions:
       contents: read
-      id-token: write # OIDC Azure (promoción de imagen)
+      id-token: write
     uses: cvch29/platform-workflows/.github/workflows/platform-release-promote.yml@main
     with:
       tag: ${{ format('v{0}', needs.validation.outputs.version) }}
@@ -204,3 +185,5 @@ jobs:
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+      TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}

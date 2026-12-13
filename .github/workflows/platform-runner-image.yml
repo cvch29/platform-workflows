@@ -1,0 +1,138 @@
+name: platform-runner-image
+
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: "Imagen: carpeta de images/ (ej. backend)."
+        type: string
+        required: true
+      tag:
+        description: "Tag: vX.Y.Z (con publish) o pr-N / check-N."
+        type: string
+        required: true
+      publish:
+        description: "Subirla al ACR y firmarla."
+        type: boolean
+        required: false
+        default: false
+      registry:
+        description: "Login server del ACR (obligatorio con publish)."
+        type: string
+        required: false
+        default: ""
+      severity:
+        description: "Severidades con parche disponible que bloquean (CRITICAL | CRITICAL,HIGH)."
+        type: string
+        required: false
+        default: "CRITICAL"
+    secrets:
+      AZURE_CLIENT_ID:
+        description: "Client ID OIDC con AcrPush (solo con publish)."
+        required: false
+      AZURE_TENANT_ID:
+        description: "Tenant ID (solo con publish)."
+        required: false
+      AZURE_SUBSCRIPTION_ID:
+        description: "Suscripción del ACR (solo con publish)."
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    name: Image · ${{ inputs.image }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+      security-events: write
+    steps:
+      - name: Validate inputs
+        id: cfg
+        env:
+          IMAGE: ${{ inputs.image }}
+          TAG: ${{ inputs.tag }}
+          PUBLISH: ${{ inputs.publish }}
+          REG: ${{ inputs.registry }}
+          DEFAULT_REF: refs/heads/${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          [[ "$IMAGE" =~ ^[a-z][a-z0-9-]{1,30}$ ]] || { echo "::error::image inválido"; exit 1; }
+          if [[ "$PUBLISH" == true ]]; then
+            [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::tag debe ser vX.Y.Z"; exit 1; }
+            [[ "$REG" =~ ^[a-z0-9]+\.azurecr\.io$ ]] || { echo "::error::registry debe ser un ACR"; exit 1; }
+            [[ "$GITHUB_REF" == "$DEFAULT_REF" ]] || { echo "::error::Solo se publica desde $DEFAULT_REF"; exit 1; }
+          else
+            [[ "$TAG" =~ ^(pr|check)-[0-9]+$ ]] || { echo "::error::sin publish, tag debe ser pr-N o check-N"; exit 1; }
+            REG=local
+          fi
+          { echo "registry=$REG"; echo "ref=$REG/runner-$IMAGE:$TAG"; } >> "$GITHUB_OUTPUT"
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lint Dockerfile
+        uses: cvch29/platform-actions/security/iac-scan@main
+        with:
+          dockerfile: images/${{ inputs.image }}/Dockerfile
+          manifests-dir: ""
+          sarif-category: trivy-iac-runner-${{ inputs.image }}
+      - name: Free disk space
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/hostedtoolcache/CodeQL
+      - name: Setup Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build
+        env:
+          IMAGE: ${{ inputs.image }}
+          REGISTRY: ${{ steps.cfg.outputs.registry }}
+          VERSION: ${{ inputs.tag }}
+        run: docker buildx bake --load --pull "$IMAGE"
+      - name: Test
+        env:
+          IMAGE: ${{ inputs.image }}
+          REF: ${{ steps.cfg.outputs.ref }}
+        run: |
+          set -euo pipefail
+          TESTS=(base); [[ "$IMAGE" == base ]] || TESTS+=("$IMAGE")
+          for t in "${TESTS[@]}"; do
+            echo "::group::tests/$t.sh"
+            docker run --rm -i "$REF" bash -s < "tests/$t.sh"
+            echo "::endgroup::"
+          done
+          SIZE=$(docker image inspect --format '{{.Size}}' "$REF" | awk '{printf "%.1f GB", $1/1e9}')
+          echo "### \`$REF\` · $SIZE" >> "$GITHUB_STEP_SUMMARY"
+      - name: Scan
+        uses: cvch29/platform-actions/security/container-scan@main
+        with:
+          image-ref: ${{ steps.cfg.outputs.ref }}
+          severity: ${{ inputs.severity }}
+          sarif-category: trivy-runner-${{ inputs.image }}
+      - name: Azure login
+        if: inputs.publish
+        uses: cvch29/platform-actions/shared/azure-login@main
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Push
+        id: push
+        if: inputs.publish
+        env:
+          REG: ${{ steps.cfg.outputs.registry }}
+          REF: ${{ steps.cfg.outputs.ref }}
+        run: |
+          set -euo pipefail
+          az acr login --name "${REG%%.*}"
+          if docker manifest inspect "$REF" > /dev/null 2>&1; then echo "::error::$REF ya existe: usar otra versión"; exit 1; fi
+          docker push --quiet "$REF"
+          DIGEST=$(docker image inspect "$REF" | jq -r --arg r "${REF%:*}@" '.[0].RepoDigests[] | select(startswith($r)) | ltrimstr($r)' | head -1)
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::No se obtuvo el digest"; exit 1; }
+          echo "image-ref=${REF%:*}@$DIGEST" >> "$GITHUB_OUTPUT"
+      - name: SBOM and signature
+        if: inputs.publish
+        uses: cvch29/platform-actions/security/sbom-sign@main
+        with:
+          image-ref: ${{ steps.push.outputs.image-ref }}

@@ -1,9 +1,5 @@
 name: selfservice-azure-functionapp-restart
 
-# [azure] Reinicio de una Function App (func-<servicio>-<ambiente>) sin redeploy, con verificación de estado y
-# health check opcional. Autorizado: miembros del squad dueño. prod: además aprobación del environment `prod`.
-# Reutilizable: lo invoca platform-selfservice/.github/workflows/azure-functionapp-restart.yml (Actions UI / Port), que conserva
-#   disparadores, run-name y concurrency. vars, environments y checkout se resuelven en el repo que llama.
 on:
   workflow_call:
     inputs:
@@ -114,7 +110,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
-      name: ${{ inputs.environment }} # prod: reviewers requeridos
+      name: ${{ inputs.environment }}
     permissions:
       contents: read
       id-token: write

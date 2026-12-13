@@ -1,0 +1,173 @@
+name: platform-terraform-ci
+
+on:
+  workflow_call:
+    inputs:
+      root:
+        description: "Carpeta cuyos subdirectorios son los módulos o stacks (ej. modules, stacks)."
+        type: string
+        required: true
+      require-lockfile:
+        description: "Exigir .terraform.lock.hcl: true para stacks, false para módulos."
+        type: boolean
+        required: false
+        default: false
+      checkov:
+        description: "Checkov sobre el código. false si ya se ejecuta sobre los planes (platform-infra-stack)."
+        type: boolean
+        required: false
+        default: true
+      terragrunt-directory:
+        description: "Carpeta con las unidades de Terragrunt (ej. environments). Vacío = no usa Terragrunt."
+        type: string
+        required: false
+        default: ""
+      docs:
+        description: "Comprobar el README de cada módulo (terraform-docs)."
+        type: boolean
+        required: false
+        default: false
+      terratest-directory:
+        description: "Módulo de Go con las pruebas de Terratest (ej. test): se compilan y validan sus fixtures. Vacío = no hay."
+        type: string
+        required: false
+        default: ""
+      modules-repository:
+        description: "Nombre del repositorio privado de módulos que se descarga (ej. platform-terraform-modules). Vacío = ninguno."
+        type: string
+        required: false
+        default: ""
+      platform-client-id:
+        description: "Client ID de la GitHub App de plataforma (solo con modules-repository)."
+        type: string
+        required: false
+        default: ""
+    secrets:
+      PLATFORM_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de plataforma (solo con modules-repository)."
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  workflows:
+    name: Workflows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lint workflows
+        uses: cvch29/platform-actions/quality/workflow-lint@main
+
+  validate:
+    name: Validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Token · modules
+        id: token
+        if: inputs.modules-repository != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ inputs.modules-repository }}
+          permission-contents: read
+      - name: Validate
+        uses: cvch29/platform-actions/platform-engineering/terraform-validate@main
+        with:
+          root: ${{ inputs.root }}
+          require-lockfile: ${{ inputs.require-lockfile }}
+          modules-token: ${{ steps.token.outputs.token }}
+      - name: TFLint
+        if: ${{ !cancelled() }}
+        uses: cvch29/platform-actions/quality/tflint@main
+        with:
+          root: ${{ inputs.root }}
+      - name: terraform-docs
+        if: ${{ !cancelled() && inputs.docs }}
+        uses: cvch29/platform-actions/quality/terraform-docs@main
+        with:
+          root: ${{ inputs.root }}
+
+  terragrunt:
+    name: Terragrunt
+    if: inputs.terragrunt-directory != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Token · modules
+        id: token
+        if: inputs.modules-repository != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ inputs.modules-repository }}
+          permission-contents: read
+      - name: Validate
+        uses: cvch29/platform-actions/platform-engineering/terragrunt-validate@main
+        with:
+          working-directory: ${{ inputs.terragrunt-directory }}
+          modules-token: ${{ steps.token.outputs.token }}
+
+  terratest:
+    name: Terratest (sin desplegar)
+    if: inputs.terratest-directory != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ inputs.terratest-directory }}/go.mod
+          cache-dependency-path: ${{ inputs.terratest-directory }}/go.sum
+      - name: Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: "1.17.3"
+          terraform_wrapper: false
+      - name: Vet + fixtures
+        working-directory: ${{ inputs.terratest-directory }}
+        run: go vet ./... && go test -count=1 -run TestFixturesValidate ./...
+
+  scan:
+    name: Scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Trivy config
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: ${{ inputs.root }}
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+          trivyignores: .trivyignore
+      - name: Checkov
+        if: ${{ !cancelled() && inputs.checkov }}
+        uses: cvch29/platform-actions/security/checkov-scan@main
+        with:
+          directory: ${{ inputs.root }}

@@ -1,7 +1,5 @@
 name: testing-mobile-android
 
-# [testing-automation · android] E2E en dispositivos reales (Kobiton + Appium/WebdriverIO) sobre el MISMO build
-# que se distribuye en qa: reutiliza la versión que mobile-android-distribute ya subió a Kobiton (no re-sube el binario).
 on:
   workflow_call:
     inputs:

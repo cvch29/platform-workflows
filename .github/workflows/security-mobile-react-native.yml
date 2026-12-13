@@ -1,8 +1,5 @@
 name: security-mobile-react-native
 
-# [security] Seguridad del código de una app React Native (Expo):
-#   SAST CodeQL javascript-typescript (capa JS/TS) · [android-native] CodeQL java-kotlin sobre el proyecto Android
-#   generado (expo prebuild + Gradle) · mobsfscan (OWASP MASVS) · SCA (Dependency Review + Trivy fs).
 on:
   workflow_call:
     inputs:
@@ -79,7 +76,6 @@ jobs:
         with:
           java-version: ${{ inputs.java-version }}
           working-directory: android
-      # CodeQL java-kotlin necesita compilar: el análisis cubre el código Android nativo (Kotlin/Java)
       - name: CodeQL
         uses: cvch29/platform-actions/security/codeql-scan@main
         with:
@@ -123,6 +119,10 @@ jobs:
           fail-on-severity: high
           deny-licenses: AGPL-1.0, AGPL-3.0, GPL-2.0, GPL-3.0, SSPL-1.0
           comment-summary-in-pr: on-failure
+      - name: Licenses
+        uses: cvch29/platform-actions/security/license-check@main
+        with:
+          mode: ${{ vars.LICENSE_GATE == 'true' && 'block' || 'report' }}
       - name: Trivy
         uses: cvch29/platform-actions/security/sca-scan@main
         with:

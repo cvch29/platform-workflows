@@ -1,7 +1,5 @@
 name: selfservice-shared-config
 
-# [selfservice] Configuración central del autoservicio (vars del repo que llama: platform-selfservice). ÚNICO lugar que lee vars.* y comprueba secretos; el resto de
-# workflows consume sus outputs. Prioridad: variable de repo > variable de organización > default.
 on:
   workflow_call:
     inputs:
@@ -33,6 +31,12 @@ on:
       gitops-repository:
         description: "Repositorio GitOps owner/nombre."
         value: ${{ jobs.resolve.outputs.gitops-repository }}
+      gitops-repository-name:
+        description: "Nombre del repositorio GitOps (sin owner, para limitar tokens)."
+        value: ${{ jobs.resolve.outputs.gitops-repository-name }}
+      func-service-plan:
+        description: "App Service plan de las Function Apps del ambiente."
+        value: ${{ jobs.resolve.outputs.func-service-plan }}
       gitops-ref:
         description: "Rama del repo GitOps."
         value: ${{ jobs.resolve.outputs.gitops-ref }}
@@ -70,6 +74,8 @@ jobs:
       trusted-dispatchers: ${{ steps.cfg.outputs.trusted-dispatchers }}
       template-prefix: ${{ steps.cfg.outputs.template-prefix }}
       gitops-repository: ${{ steps.cfg.outputs.gitops-repository }}
+      gitops-repository-name: ${{ steps.cfg.outputs.gitops-repository-name }}
+      func-service-plan: ${{ steps.cfg.outputs.func-service-plan }}
       gitops-ref: ${{ steps.cfg.outputs.gitops-ref }}
       aks-resource-group: ${{ steps.cfg.outputs.aks-resource-group }}
       aks-cluster-name: ${{ steps.cfg.outputs.aks-cluster-name }}
@@ -98,6 +104,9 @@ jobs:
           FUNC_RG_DEV: ${{ vars.FUNC_RESOURCE_GROUP_DEV || 'rg-func-dev' }}
           FUNC_RG_QA: ${{ vars.FUNC_RESOURCE_GROUP_QA || 'rg-func-qa' }}
           FUNC_RG_PROD: ${{ vars.FUNC_RESOURCE_GROUP_PROD || 'rg-func-prod' }}
+          FUNC_PLAN_DEV: ${{ vars.FUNC_SERVICE_PLAN_DEV || 'asp-func-dev' }}
+          FUNC_PLAN_QA: ${{ vars.FUNC_SERVICE_PLAN_QA || 'asp-func-qa' }}
+          FUNC_PLAN_PROD: ${{ vars.FUNC_SERVICE_PLAN_PROD || 'asp-func-prod' }}
           TFSTATE_RG: ${{ vars.TFSTATE_RESOURCE_GROUP || '' }}
           TFSTATE_SA: ${{ vars.TFSTATE_STORAGE_ACCOUNT || '' }}
           TFSTATE_CT: ${{ vars.TFSTATE_CONTAINER || 'tfstate' }}
@@ -111,19 +120,19 @@ jobs:
           [[ "$ADMIN_TEAM" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "::error::SELFSERVICE_ADMIN_TEAM inválido"; exit 1; }
           [[ -z "$TRUSTED" || "$TRUSTED" =~ ^[A-Za-z0-9-]+(\[bot\])?(,[A-Za-z0-9-]+(\[bot\])?)*$ ]] || { echo "::error::SELFSERVICE_TRUSTED_DISPATCHERS inválido"; exit 1; }
           [[ "$TEMPLATE_PREFIX" =~ ^[a-z][a-z0-9-]{0,20}$ ]] || { echo "::error::SELFSERVICE_TEMPLATE_PREFIX inválido"; exit 1; }
-          # State de Terraform: opcional aquí (solo lo exigen los workflows *-tf, vía platform-engineering/terraform)
           [[ -z "$TFSTATE_RG" || "$TFSTATE_RG" =~ ^[A-Za-z0-9._()-]{1,90}$ ]] || { echo "::error::TFSTATE_RESOURCE_GROUP inválido"; exit 1; }
           [[ -z "$TFSTATE_SA" || "$TFSTATE_SA" =~ ^[a-z0-9]{3,24}$ ]] || { echo "::error::TFSTATE_STORAGE_ACCOUNT inválido"; exit 1; }
           [[ "$TFSTATE_CT" =~ ^[a-z0-9-]{3,63}$ ]] || { echo "::error::TFSTATE_CONTAINER inválido"; exit 1; }
           case "$ENVIRONMENT" in
-            dev)  AKS_RG="$AKS_RG_DEV";  AKS="$AKS_DEV";  FUNC_RG="$FUNC_RG_DEV" ;;
-            qa)   AKS_RG="$AKS_RG_QA";   AKS="$AKS_QA";   FUNC_RG="$FUNC_RG_QA" ;;
-            prod) AKS_RG="$AKS_RG_PROD"; AKS="$AKS_PROD"; FUNC_RG="$FUNC_RG_PROD" ;;
-            *)    AKS_RG=""; AKS=""; FUNC_RG="" ;;
+            dev)  AKS_RG="$AKS_RG_DEV";  AKS="$AKS_DEV";  FUNC_RG="$FUNC_RG_DEV"; FUNC_PLAN="$FUNC_PLAN_DEV" ;;
+            qa)   AKS_RG="$AKS_RG_QA";   AKS="$AKS_QA";   FUNC_RG="$FUNC_RG_QA"; FUNC_PLAN="$FUNC_PLAN_QA" ;;
+            prod) AKS_RG="$AKS_RG_PROD"; AKS="$AKS_PROD"; FUNC_RG="$FUNC_RG_PROD"; FUNC_PLAN="$FUNC_PLAN_PROD" ;;
+            *)    AKS_RG=""; AKS=""; FUNC_RG=""; FUNC_PLAN="" ;;
           esac
           {
             echo "organization=$OWNER"; echo "client-id=$CLIENT_ID"; echo "admin-team=$ADMIN_TEAM"
             echo "trusted-dispatchers=$TRUSTED"; echo "template-prefix=$TEMPLATE_PREFIX"
+            echo "gitops-repository-name=${GITOPS_REPO#*/}"; echo "func-service-plan=$FUNC_PLAN"
             echo "gitops-repository=$GITOPS_REPO"; echo "gitops-ref=$GITOPS_REF"
             echo "aks-resource-group=$AKS_RG"; echo "aks-cluster-name=$AKS"; echo "func-resource-group=$FUNC_RG"
             echo "tfstate-resource-group=$TFSTATE_RG"; echo "tfstate-storage-account=$TFSTATE_SA"; echo "tfstate-container=$TFSTATE_CT"

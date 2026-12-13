@@ -1,10 +1,5 @@
 name: platform-tools-install
 
-# [platform-engineering] Manual (Actions -> platform-tools-install -> Run workflow): instala, actualiza o desinstala
-# herramientas de plataforma (SonarQube, Nexus, k6-operator, Litmus, ...) en el AKS de un ambiente con Terraform.
-#   resolve ..... valida la lista de herramientas y resuelve el AKS del ambiente (vars AKS_*_<ENV>) y el state
-#   tool ........ una ejecución de platform-tools-terraform por herramienta (en serie: comparten el clúster)
-# Cada herramienta tiene su state (platform-tools/<env>/<tool>.tfstate) y su aprobación (environment platform-tools-<env>).
 run-name: "Herramientas ${{ inputs.tools }} → ${{ inputs.environment }} · ${{ inputs.command }} · ${{ github.actor }}"
 on:
   workflow_dispatch:

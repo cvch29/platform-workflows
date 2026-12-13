@@ -1,19 +1,5 @@
 name: workflow-backend-fun-pr
 
-# ORQUESTADOR · Verificación de código de backend-fun (python).
-#   pull_request ....... sobre el PR · schedule: nocturno sobre la rama por defecto (baseline Sonar/CodeQL,
-#                        CVEs nuevos, historial completo de secretos) · workflow_dispatch: manual, cualquier rama
-#   validation ......... ejecutor, etiqueta pr-N | nightly-N | manual-N, cambios, gitleaks, linters de .github/
-#   pr-lint ............ solo pull_request: título, rama origen -> destino, plantilla, tamaño, commits
-#   quality ............ lint + pruebas + pip-audit + Sonar (quality-backend-fun)
-#   security ........... CodeQL + SCA (security-backend-fun) · api-contract: TEMPORAL deshabilitado
-#   solo docs .......... validation + pr-lint
-# ÚNICO lugar donde corren pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks (dev/release solo empaquetan).
-# "PR gate" consolida el resultado: único check requerido en branch protection.
-#
-# Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
-# configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
-# El servicio solo declara qué es.
 on:
   workflow_call:
     inputs:
@@ -111,17 +97,6 @@ jobs:
       actions: read
       pull-requests: write
     uses: cvch29/platform-workflows/.github/workflows/security-backend-fun.yml@main
-
-  # TEMPORAL: API contract deshabilitado (openapi-path se acepta pero no se usa)
-  # api-contract:
-  #   name: API contract
-  #   needs: validation
-  #   if: needs.validation.outputs.app == 'true' && inputs.openapi-path != ''
-  #   permissions:
-  #     contents: read
-  #   uses: cvch29/platform-workflows/.github/workflows/backend-api-contract.yml@main
-  #   with:
-  #     spec-path: ${{ inputs.openapi-path }}
 
   gate:
     name: PR gate

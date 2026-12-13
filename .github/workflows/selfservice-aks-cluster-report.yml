@@ -1,16 +1,5 @@
 name: selfservice-aks-cluster-report
 
-# [aks] Reporte de solo lectura de un clúster AKS, una sección por ejecución para no cargar el clúster:
-#   cluster : solo Azure (ARM), no toca el API server: versión, SKU, red (plugin, policy, CIDRs, DNS, IPs de salida),
-#             API server, identidad, add-ons y node pools (VM, familia, vCPU, RAM, nodos, autoscaling, zonas).
-#   nodes   : estado, IP, zona, CPU/memoria usada vs. asignable y pods por nodo.
-#   pods    : pods por namespace y fase, capacidad del clúster y pods con problemas.
-#   network : Services LoadBalancer e Ingress con sus IPs.
-#   all     : todo lo anterior.
-#   Cada sección de Kubernetes hace una sola lectura por recurso; una ejecución por ambiente a la vez.
-#   Autorizado: solo el equipo admin de plataforma (información de infraestructura de todo el clúster).
-# Reutilizable: lo invoca platform-selfservice/.github/workflows/aks-cluster-report.yml (Actions UI / Port), que conserva
-#   disparadores, run-name y concurrency. vars, environments y checkout se resuelven en el repo que llama.
 on:
   workflow_call:
     inputs:
@@ -79,7 +68,6 @@ jobs:
     needs: [config, authorize]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    # Solo lectura: misma identidad que aks-diagnostics (environment sin aprobación)
     environment:
       name: ${{ inputs.environment }}-readonly
     permissions:

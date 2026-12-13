@@ -1,7 +1,5 @@
 name: backend-api-contract
 
-# [backend-api] Gobierno del contrato OpenAPI en el PR: reglas de diseño (Spectral) y detección de
-# cambios incompatibles contra la rama base (oasdiff).
 on:
   workflow_call:
     inputs:

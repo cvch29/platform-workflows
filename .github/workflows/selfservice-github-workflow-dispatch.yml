@@ -1,13 +1,5 @@
 name: selfservice-github-workflow-dispatch
 
-# [github] Ejecuta el workflow de un repositorio (workflow_dispatch) indicando rama/tag e inputs, sin entrar al repo.
-#   Valida antes de disparar: el workflow existe, está activo y acepta workflow_dispatch; los inputs existen, los
-#   obligatorios están y los choice/boolean tienen valores válidos. Opcional: esperar el resultado.
-#   El run queda a nombre de la App de self-service (<org>-platform-selfservice[bot]): los pipelines de plataforma lo
-#   aceptan en dev/release solo si el bot está en PIPELINE_TRUSTED_BOTS; prod y rollback rechazan bots (los lanza una
-#   persona desde el repo). Autorizado: miembros del squad dueño del repositorio (o de su tribu).
-# Reutilizable: lo invoca platform-selfservice/.github/workflows/github-workflow-dispatch.yml (Actions UI / Port), que conserva
-#   disparadores, run-name y concurrency. vars, environments y checkout se resuelven en el repo que llama.
 on:
   workflow_call:
     inputs:

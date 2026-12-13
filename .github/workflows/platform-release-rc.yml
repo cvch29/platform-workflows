@@ -1,8 +1,5 @@
 name: platform-release-rc
 
-# [platform-engineering] Tag de release candidate creado SOLO por el pipeline (orquestadores workflow-*-release).
-#   Crea vX.Y.Z-rc.N sobre el commit construido y, con assets (zip de Function, AAB/IPA, build-info), el pre-release.
-#   Un solo job (antes: platform-release mode=rc, que dibujaba los 4 jobs de modo en el grafo).
 on:
   workflow_call:
     inputs:
@@ -34,7 +31,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      actions: read # assets del run
+      actions: read
     steps:
       - name: Validate inputs
         env:
@@ -47,7 +44,6 @@ jobs:
           pattern: ${{ inputs.assets-artifact }}
           merge-multiple: true
           path: .release-assets
-      # Token de la App de plataforma: el Release queda a nombre de la App y dispara los workflows de 'release'
       - name: Token · release
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0

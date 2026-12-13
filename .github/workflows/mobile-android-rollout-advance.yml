@@ -1,0 +1,51 @@
+name: mobile-android-rollout-advance
+
+on:
+  workflow_call:
+    inputs:
+      android-package:
+        description: "applicationId."
+        type: string
+        required: true
+      steps:
+        description: "Fracciones del rollout."
+        type: string
+        required: false
+        default: "0.1,0.2,0.5,1"
+    secrets:
+      PLAY_SERVICE_ACCOUNT_JSON:
+        description: "Service account de Play Console."
+        required: true
+      TEAMS_WEBHOOK_URL:
+        description: "Webhook (Workflows) del canal de Teams."
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  rollout:
+    name: Rollout · ${{ inputs.android-package }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Rollout
+        id: rollout
+        uses: cvch29/platform-actions/domains/mobile/rollout-advance@main
+        with:
+          package-name: ${{ inputs.android-package }}
+          service-account-json: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          mode: ${{ vars.MOBILE_ROLLOUT_MODE == 'auto' && 'auto' || 'report' }}
+          steps: ${{ inputs.steps }}
+      - name: Teams
+        if: contains(fromJSON('["advance","hold","halt"]'), steps.rollout.outputs.decision)
+        uses: cvch29/platform-actions/shared/notify-teams@main
+        with:
+          webhook-url: ${{ secrets.TEAMS_WEBHOOK_URL }}
+          status: ${{ steps.rollout.outputs.decision == 'halt' && 'failure' || (steps.rollout.outputs.decision == 'hold' && 'warning' || 'info') }}
+          title: "Google Play · ${{ inputs.android-package }} ${{ steps.rollout.outputs.version }}"
+          message: ${{ steps.rollout.outputs.detail }}
+          facts: |
+            Aplicado: ${{ steps.rollout.outputs.applied == 'true' && 'sí' || 'no (solo recomendación)' }}

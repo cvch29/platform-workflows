@@ -1,11 +1,5 @@
 name: selfservice-github-repo-archive-tf
 
-# [github · Terraform] Baja (archivado) de un repositorio. Mismo contrato que github-repo-archive; lo aplica Terraform
-# (terraform/github/repository con archived=true sobre selfservice/github/repositories/<repo>.tfstate; si el repo se
-# creó con gh, primero lo adopta). Autorizado: maintainers del squad dueño; requiere además la aprobación del
-# environment `governance` (DevSecOps). No archiva repos con despliegues GitOps vigentes. dry-run = solo plan.
-# Reutilizable: lo invoca platform-selfservice/.github/workflows/github-repo-archive-tf.yml (Actions UI / Port), que conserva
-#   disparadores, run-name y concurrency. vars, environments y checkout se resuelven en el repo que llama.
 on:
   workflow_call:
     inputs:
@@ -106,7 +100,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
-      name: governance # reviewers: DevSecOps · federated credential de Azure (state)
+      name: governance
     permissions:
       contents: read
       id-token: write
@@ -134,7 +128,7 @@ jobs:
           permission-administration: write
           permission-contents: write
           permission-environments: write
-          permission-issues: write # label cherry-pick (TBD)
+          permission-issues: write
           permission-members: read
           permission-repository-custom-properties: write
 

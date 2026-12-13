@@ -1,14 +1,5 @@
 name: selfservice-github-package-download
 
-# [github] Descarga la ÚLTIMA versión final (X.Y.Z) de un package de GitHub Packages de la organización y la publica
-#   como artifact del run (3 días) con sus SHA-256: maven (pom + jar/war/aar, -sources si existe), npm (tarball) o
-#   container (docker save .tar.gz + digest). Las pre-releases (-rc, -dev, SNAPSHOT) se ignoran.
-#   Token: la API de packages no acepta tokens de GitHub App. Usa el secreto PACKAGES_READ_TOKEN (PAT clásico con
-#   read:packages de una cuenta de servicio) o, si no existe, el GITHUB_TOKEN (el package debe dar acceso de lectura a
-#   platform-selfservice: Package settings → Manage Actions access).
-#   Autorizado: miembros del squad dueño del repositorio vinculado al package (o de su tribu); sin repo, solo plataforma.
-# Reutilizable: lo invoca platform-selfservice/.github/workflows/github-package-download.yml (Actions UI / Port), que conserva
-#   disparadores, run-name y concurrency. vars, environments y checkout se resuelven en el repo que llama.
 on:
   workflow_call:
     inputs:

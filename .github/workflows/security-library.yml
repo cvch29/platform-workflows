@@ -1,7 +1,5 @@
 name: security-library
 
-# [security] Seguridad del código de librerías (maven | gradle | npm):
-#   SAST CodeQL (maven: compila con Maven · gradle: compila con el wrapper · npm: sin compilar) · SCA (Dependency Review + Trivy fs).
 on:
   workflow_call:
     inputs:
@@ -59,6 +57,10 @@ jobs:
           fail-on-severity: high
           deny-licenses: AGPL-1.0, AGPL-3.0, GPL-2.0, GPL-3.0, SSPL-1.0
           comment-summary-in-pr: on-failure
+      - name: Licenses
+        uses: cvch29/platform-actions/security/license-check@main
+        with:
+          mode: ${{ vars.LICENSE_GATE == 'true' && 'block' || 'report' }}
       - name: Trivy
         uses: cvch29/platform-actions/security/sca-scan@main
         with:

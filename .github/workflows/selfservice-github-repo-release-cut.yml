@@ -1,14 +1,5 @@
 name: selfservice-github-repo-release-cut
 
-# [github] Corta la rama de estabilización de un repositorio desde la base correcta y dispara su release.yml.
-#   Camino recomendado; una rama creada a mano desde otra base la rechaza shared-validation (Check branch base).
-#   TBD     · release: release/X.Y.Z desde main; CHANGELOG [Unreleased] -> [X.Y.Z] en la rama y PR chore(release) a main.
-#             hotfix : release/X.Y.Z desde la versión publicada; cada fix con github-repo-cherry-pick.
-#   GitFlow · release: release/X.Y.Z desde develop; PR chore(release) a develop.
-#             hotfix : hotfix/X.Y.Z desde la versión publicada (main); los fixes entran por PR a hotfix/X.Y.Z.
-#   Autorizado: miembros del squad dueño del repositorio (o de su tribu).
-# Reutilizable: lo invoca platform-selfservice/.github/workflows/github-repo-release-cut.yml (Actions UI / Port), que conserva
-#   disparadores, run-name y concurrency. vars, environments y checkout se resuelven en el repo que llama.
 on:
   workflow_call:
     inputs:
@@ -64,7 +55,6 @@ jobs:
           [[ "$REPO" =~ ^[A-Za-z0-9_.-]{1,100}$ ]] || { echo "::error::repository inválido"; exit 1; }
           [[ "$REPO" != platform-* ]] || { echo "::error::Los repos platform-* no usan este flujo"; exit 1; }
 
-      # Token de la App: GitHub firma los commits de la API y la rama/PR creados sí disparan release.yml y pr.yml
       - name: Token
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0

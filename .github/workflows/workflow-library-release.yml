@@ -1,13 +1,5 @@
 name: workflow-library-release
 
-# ORQUESTADOR · library · Trunk-Based Development · release/X.Y.Z -> rc -> versión certificada vX.Y.Z.
-#   validation (vX.Y.Z-rc.N, environments qa + release) ─ publish-rc (environment qa · npm dist-tag rc) ─ tag rc
-#   ─ QA sign-off (environment release: aprobación de QA → tag vX.Y.Z sobre el commit del rc + Release pre-release).
-#   Publicación de vX.Y.Z en GitHub Packages: workflow-library-prod con ese tag. La rama release no se fusiona de vuelta.
-#
-# Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
-# configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
-# El servicio solo declara qué es.
 on:
   workflow_call:
     inputs:
@@ -85,7 +77,7 @@ jobs:
     needs: [validation, publish-rc]
     permissions:
       contents: read
-      actions: read # el tag rc lo crea la App de plataforma
+      actions: read
     uses: cvch29/platform-workflows/.github/workflows/platform-release-rc.yml@main
     with:
       tag: ${{ needs.validation.outputs.tag }}
@@ -98,7 +90,7 @@ jobs:
     needs: [validation, tag-rc]
     permissions:
       contents: read
-      id-token: write # OIDC Azure (promoción de imagen)
+      id-token: write
     uses: cvch29/platform-workflows/.github/workflows/platform-release-promote.yml@main
     with:
       tag: ${{ format('v{0}', needs.validation.outputs.version) }}
@@ -108,3 +100,5 @@ jobs:
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
     secrets:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+      TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}

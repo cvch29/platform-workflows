@@ -1,7 +1,5 @@
 name: backend-api-publish
 
-# [backend-api] Publica el contrato OpenAPI del servicio en Azure API Management del ambiente
-# (apim-<prefijo>-<env>) apuntando al backend desplegado. Se ejecuta después de cada despliegue.
 on:
   workflow_call:
     inputs:

@@ -1,12 +1,5 @@
 name: library-publish
 
-# [library] Publica la librería (maven | gradle | npm) en GitHub Packages del propio repositorio.
-#   dev ..... vX.Y.Z-dev.N desde main            (environment dev · npm dist-tag dev)
-#   qa ...... vX.Y.Z-rc.N desde release/X.Y.Z    (environment qa  · npm dist-tag rc)
-#   prod .... vX.Y.Z desde el commit del tag final (environment prod con aprobación · npm dist-tag latest).
-#             El tag vX.Y.Z (= commit del rc) y su Release en pre-release los crea el sign-off de QA de release;
-#             workflow-library-prod publica el Release (Latest) después de este job.
-# Pruebas y Sonar corren en el PR (quality-library). Las versiones son inmutables: si ya existe, no se re-sube.
 on:
   workflow_call:
     inputs:
@@ -81,7 +74,7 @@ jobs:
       url: ${{ steps.build.outputs.url }}
     permissions:
       contents: read
-      packages: write # GitHub Packages del repositorio
+      packages: write
     outputs:
       package: ${{ steps.build.outputs.package }}
       version: ${{ steps.v.outputs.version }}
@@ -104,7 +97,6 @@ jobs:
           [[ "$TAG" =~ $RE ]] || { echo "::error::tag '$TAG' no corresponde a la etapa $STAGE"; exit 1; }
           { echo "version=${TAG#v}"; echo "dist-tag=$DIST"; } >> "$GITHUB_OUTPUT"
 
-      # prod: el commit del tag final certificado (= commit del rc publicado en qa), no la punta de la rama
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

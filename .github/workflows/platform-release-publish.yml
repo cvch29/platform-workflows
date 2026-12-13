@@ -1,9 +1,5 @@
 name: platform-release-publish
 
-# [platform-engineering] Producción · último paso de los orquestadores workflow-*-prod: tras deploy + verificación + smoke
-# en prod, publica el GitHub Release vX.Y.Z (creado en pre-release por el sign-off de QA del pipeline de release) como
-# "Latest" y lo registra en Port como released. Si prod falla, el orquestador no lo llama y el Release queda en
-# pre-release (reintento de prod con la misma versión).
 on:
   workflow_call:
     inputs:
@@ -48,6 +44,12 @@ on:
       PORT_CLIENT_SECRET:
         description: "Client secret de Port."
         required: false
+      JIRA_API_TOKEN:
+        description: "API token (Jira Cloud, con JIRA_USER_EMAIL) o PAT (Data Center) de Jira. Vacío = sin Jira."
+        required: false
+      TEAMS_WEBHOOK_URL:
+        description: "Webhook (Workflows) del canal de Teams de releases. Vacío = sin notificación."
+        required: false
 
 permissions:
   contents: read
@@ -67,7 +69,6 @@ jobs:
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$RC" == "$TAG"-rc.* ]] || { echo "::error::tag final o source-rc-tag inválido"; exit 1; }
 
-      # Token de la App de plataforma: el Release queda a nombre de la App y dispara los workflows de 'release'
       - name: Token · release
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -77,6 +78,23 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
+
+      - name: Jira
+        if: vars.JIRA_BASE_URL != ''
+        uses: cvch29/platform-actions/shared/jira-sync@main
+        with:
+          base-url: ${{ vars.JIRA_BASE_URL }}
+          user-email: ${{ vars.JIRA_USER_EMAIL }}
+          api-token: ${{ secrets.JIRA_API_TOKEN }}
+          projects: ${{ vars.JIRA_PROJECT_KEYS }}
+          github-token: ${{ steps.token.outputs.token }}
+          from-ref: latest-release
+          to-ref: ${{ inputs.tag }}
+          fix-version: ${{ format('{0}-{1}', inputs.service-name, inputs.tag) }}
+          comment: "Desplegado en producción: ${{ inputs.service-name }} ${{ inputs.tag }}."
+          transition: ${{ vars.JIRA_TRANSITION_PROD }}
+          release-version: "true"
+
       - name: Publish GitHub release
         id: publish
         uses: cvch29/platform-actions/shared/release-publish@main
@@ -84,18 +102,16 @@ jobs:
           github-token: ${{ steps.token.outputs.token }}
           tag: ${{ inputs.tag }}
 
-      # TEMPORAL: Port deshabilitado
-      # - name: Port · release
-      #   if: inputs.port-enabled
-      #   uses: cvch29/platform-actions/platform-engineering/port-report@main
-      #   with:
-      #     client-id: ${{ secrets.PORT_CLIENT_ID }}
-      #     client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
-      #     blueprint: release
-      #     identifier: ${{ inputs.service-name }}-${{ inputs.tag }}
-      #     title: ${{ inputs.service-name }} ${{ inputs.tag }}
-      #     properties: >-
-      #       {"version": "${{ inputs.tag }}", "status": "released", "promotedFrom": "${{ inputs.source-rc-tag }}", "artifactKind": "${{ inputs.artifact-kind }}",
-      #        "image": "${{ inputs.artifact-kind == 'image' && format('{0}/{1}:{2}', inputs.registry, inputs.service-name, inputs.tag) || 'github-release-assets' }}",
-      #        "releaseUrl": "${{ steps.publish.outputs.url }}"}
-      #     relations: '{"service": "${{ inputs.service-name }}"}'
+      - name: Teams
+        uses: cvch29/platform-actions/shared/notify-teams@main
+        with:
+          webhook-url: ${{ secrets.TEAMS_WEBHOOK_URL }}
+          status: success
+          title: "Producción · ${{ inputs.service-name }} ${{ inputs.tag }}"
+          message: "Desplegado y verificado en producción; Release publicado como Latest."
+          facts: |
+            Servicio: ${{ inputs.service-name }}
+            Versión: ${{ inputs.tag }}
+            Desde: ${{ inputs.source-rc-tag }}
+          links: |
+            Release|${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ inputs.tag }}

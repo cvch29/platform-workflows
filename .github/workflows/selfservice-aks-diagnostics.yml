@@ -1,10 +1,5 @@
 name: selfservice-aks-diagnostics
 
-# [aks] Diagnóstico de solo lectura de un microservicio: Rollout, pods, reinicios y motivo de terminación, consumo,
-# HPA y eventos. Logs opcionales solo en dev/qa (artifact de 3 días). Autorizado: miembros del squad dueño.
-# Ojo: el resultado lo puede ver quien tenga lectura sobre platform-selfservice; por eso no hay describe ni logs de prod.
-# Reutilizable: lo invoca platform-selfservice/.github/workflows/aks-diagnostics.yml (Actions UI / Port), que conserva
-#   disparadores, run-name y concurrency. vars, environments y checkout se resuelven en el repo que llama.
 on:
   workflow_call:
     inputs:
@@ -109,7 +104,6 @@ jobs:
     needs: [config, authorize]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    # Solo lectura: environment propio sin aprobación (identidad con rol de lectura en el clúster)
     environment:
       name: ${{ inputs.environment }}-readonly
     permissions:

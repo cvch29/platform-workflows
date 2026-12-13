@@ -1,13 +1,5 @@
 name: selfservice-github-repo-adopt
 
-# [github] Regulariza un repositorio EXISTENTE creado fuera del self-service (sin custom property ni topic de squad):
-#   le asigna tribu/squad y aplica lo mismo que github-repo-create sin crearlo: custom properties y topics, permisos
-#   (squad maintain, tribu read, plataforma admin), merge solo squash, secret scanning, Dependabot, CODEOWNERS
-#   y, con apply-governance, rulesets + environments dev/qa/release/prod (github-repo-protect).
-#   Nunca reasigna un repo que ya es de otro squad. Idempotente.
-#   Autorizado: SOLO el equipo admin de plataforma (asignar dueño define quién aprueba prod).
-# Reutilizable: lo invoca platform-selfservice/.github/workflows/github-repo-adopt.yml (Actions UI / Port), que conserva
-#   disparadores, run-name y concurrency. vars, environments y checkout se resuelven en el repo que llama.
 on:
   workflow_call:
     inputs:
@@ -102,11 +94,10 @@ jobs:
           permission-administration: write
           permission-contents: write
           permission-environments: write
-          permission-issues: write # labels cherry-pick / release-only (TBD)
+          permission-issues: write
           permission-members: write
           permission-repository-custom-properties: write
 
-      # Solo plataforma: teams = equipo admin (sin bypass adicional)
       - name: Autorizar (equipo de plataforma)
         id: authz
         uses: cvch29/platform-actions/self-service/authorize@main
@@ -117,10 +108,9 @@ jobs:
           teams: ${{ needs.config.outputs.admin-team }}
           role: member
           admin-team: ${{ needs.config.outputs.admin-team }}
-          trusted-dispatchers: "" # sin delegación: lo ejecuta una persona del equipo de plataforma
+          trusted-dispatchers: ""
           requested-by: ${{ inputs.requested-by }}
 
-      # Exige que existan tribu-<tribu> y squad-<tribu>-<squad> (permisos, CODEOWNERS y reviewers de prod)
       - name: Resolver tribu / squad
         id: owner
         uses: cvch29/platform-actions/self-service/ownership-resolve@main
@@ -155,7 +145,7 @@ jobs:
           organization: ${{ needs.config.outputs.organization }}
           repository: ${{ inputs.repository }}
           branching-strategy: ${{ inputs.branching-strategy }}
-          release-reviewers-team: ${{ vars.SELFSERVICE_QA_TEAM || steps.owner.outputs.squad-team }} # sign-off de QA (tag final vX.Y.Z)
+          release-reviewers-team: ${{ vars.SELFSERVICE_QA_TEAM || steps.owner.outputs.squad-team }}
           prod-reviewers-team: ${{ steps.owner.outputs.squad-team }}
           platform-reviewers-team: ${{ needs.config.outputs.admin-team }}
 

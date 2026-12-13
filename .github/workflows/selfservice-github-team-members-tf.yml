@@ -1,12 +1,5 @@
 name: selfservice-github-team-members-tf
 
-# [github · Terraform] Alta / baja de usuarios en un squad o en una tribu.
-#   Mismo contrato que github-team-members; lo aplica Terraform (terraform/github/team, leer-modificar-aplicar sobre
-#   selfservice/github/teams/<slug>.tfstate). Si el equipo se creó con gh, lo adopta con sus miembros actuales.
-#   squad: maintainers del squad o de su tribu · tribu (squad vacío): maintainers de la tribu.
-#   Solo usuarios ya presentes en la organización (el alta en la org la hace el IdP / SSO). dry-run = solo plan.
-# Reutilizable: lo invoca platform-selfservice/.github/workflows/github-team-members-tf.yml (Actions UI / Port), que conserva
-#   disparadores, run-name y concurrency. vars, environments y checkout se resuelven en el repo que llama.
 on:
   workflow_call:
     inputs:
@@ -109,7 +102,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
-      name: terraform-github # federated credential de Azure (state)
+      name: terraform-github
     permissions:
       contents: read
       id-token: write

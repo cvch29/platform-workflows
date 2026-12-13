@@ -1,13 +1,5 @@
 name: workflow-mobile-ios-rollback
 
-# ORQUESTADOR · mobile · iOS nativo · "ROLLBACK" en stores.
-#   Las apps instaladas no se pueden revertir: se DETIENE la exposición de la versión defectuosa
-#   (Play: halt del rollout escalonado · App Store: pausa del phased release) y se corrige con un hotfix (nuevo build).
-#   Mitigación inmediata recomendada: feature flags / remote config para apagar la funcionalidad afectada.
-#
-# Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
-# configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
-# El servicio solo declara qué es.
 on:
   workflow_call:
     inputs:

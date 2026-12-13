@@ -1,13 +1,5 @@
 name: workflow-mobile-android-dev
 
-# ORQUESTADOR · mobile · Android nativo · integración + DESARROLLO.
-#   validation (ejecutor, X.Y.Z + build number, environment dev) ─ build firmado + símbolos a Dynatrace ─ Firebase App Distribution (dev-team)
-#   TBD: cherry-pick en paralelo del fix fusionado (label cherry-pick*) a las ramas release/* (shared-cherry-pick)
-#   Pruebas, cobertura, SonarQube, CodeQL/SCA, mobsfscan y gitleaks: en workflow-mobile-android-pr, no aquí.
-#
-# Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
-# configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
-# El servicio solo declara qué es.
 on:
   workflow_call:
     inputs:
@@ -25,6 +17,11 @@ on:
         type: string
         required: false
         default: ""
+      crashlytics:
+        description: "Subir símbolos (mapping / dSYM) a Firebase Crashlytics con firebase-app-id-<plataforma>: true | false."
+        type: string
+        required: false
+        default: "false"
       android-package:
         description: "applicationId Android."
         type: string
@@ -61,6 +58,8 @@ jobs:
     if: needs.validation.outputs.app == 'true'
     permissions:
       contents: read
+      actions: read
+      id-token: write
     uses: cvch29/platform-workflows/.github/workflows/mobile-android-package.yml@main
     with:
       framework: native
@@ -69,6 +68,9 @@ jobs:
       bundle-id: ${{ inputs.android-package }}
       dynatrace-app-id: ${{ inputs.dynatrace-app-id }}
       dynatrace-url: ${{ needs.validation.outputs.dynatrace-url }}
+      crashlytics-app-id: ${{ inputs.crashlytics == 'true' && inputs.firebase-app-id-android || '' }}
+      gcp-wif-provider: ${{ needs.validation.outputs.gcp-wif-provider }}
+      gcp-service-account: ${{ needs.validation.outputs.gcp-service-account }}
     secrets:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}

@@ -1,13 +1,5 @@
 name: workflow-library-prod
 
-# ORQUESTADOR · library · PRODUCCIÓN de una versión certificada por QA (vX.Y.Z).
-#   Mismo modelo que el resto de familias: prod.yml manual (workflow_dispatch) con release-tag vX.Y.Z o desde ese tag.
-#   validation (ejecutor del squad, readiness de vX.Y.Z) ─ publish-prod (environment prod con aprobación · vX.Y.Z desde el
-#   commit del tag, el MISMO del rc · npm dist-tag latest) ─ publicar Release (Latest).
-#
-# Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
-# configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
-# El servicio solo declara qué es.
 on:
   workflow_call:
     inputs:
@@ -66,9 +58,23 @@ jobs:
       require-merged-to: ${{ inputs.require-merged-to }}
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
+  change-open:
+    name: Change (Ivanti)
+    needs: validation
+    permissions:
+      contents: read
+    uses: cvch29/platform-workflows/.github/workflows/platform-change.yml@main
+    with:
+      operation: open
+      service-name: ${{ needs.validation.outputs.service-name }}
+      version: ${{ needs.validation.outputs.final-tag }}
+    secrets:
+      IVANTI_API_KEY: ${{ secrets.IVANTI_API_KEY }}
+      TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
+
   publish-prod:
     name: Publish prod
-    needs: validation
+    needs: [validation, change-open]
     permissions:
       contents: read
       packages: write
@@ -91,7 +97,7 @@ jobs:
     needs: [validation, publish-prod]
     if: needs.publish-prod.result == 'success'
     permissions:
-      contents: read # el Release (pre-release -> Latest) lo publica la App de plataforma
+      contents: read
     uses: cvch29/platform-workflows/.github/workflows/platform-release-publish.yml@main
     with:
       tag: ${{ needs.validation.outputs.final-tag }}
@@ -104,3 +110,22 @@ jobs:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
       PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
+      JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+      TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
+
+  change-close:
+    name: Change close
+    needs: [validation, change-open, publish-prod]
+    if: always() && needs.validation.result == 'success'
+    permissions:
+      contents: read
+    uses: cvch29/platform-workflows/.github/workflows/platform-change.yml@main
+    with:
+      operation: close
+      service-name: ${{ needs.validation.outputs.service-name }}
+      version: ${{ needs.validation.outputs.final-tag }}
+      change-id: ${{ needs.change-open.outputs.change-id }}
+      result: ${{ (needs.publish-prod.result == 'failure') && 'failure' || ((needs.publish-prod.result == 'cancelled') && 'cancelled' || ((needs.publish-prod.result == 'success') && 'success' || 'skipped')) }}
+    secrets:
+      IVANTI_API_KEY: ${{ secrets.IVANTI_API_KEY }}
+      TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}

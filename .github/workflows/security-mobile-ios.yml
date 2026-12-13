@@ -1,7 +1,5 @@
 name: security-mobile-ios
 
-# [security] Seguridad del código de una app iOS nativa:
-#   SAST CodeQL swift compilando con xcodebuild (runner macOS) · mobsfscan (OWASP MASVS) · SCA (Dependency Review + Trivy fs).
 on:
   workflow_call:
     inputs:
@@ -80,6 +78,10 @@ jobs:
           fail-on-severity: high
           deny-licenses: AGPL-1.0, AGPL-3.0, GPL-2.0, GPL-3.0, SSPL-1.0
           comment-summary-in-pr: on-failure
+      - name: Licenses
+        uses: cvch29/platform-actions/security/license-check@main
+        with:
+          mode: ${{ vars.LICENSE_GATE == 'true' && 'block' || 'report' }}
       - name: Trivy
         uses: cvch29/platform-actions/security/sca-scan@main
         with:

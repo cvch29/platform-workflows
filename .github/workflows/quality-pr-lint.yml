@@ -1,8 +1,5 @@
 name: quality-pr-lint
 
-# [quality] Job ÚNICO de gobierno del PR (solo pull_request): título tipo(scope): asunto [TICKET],
-# rama origen → destino según la estrategia (TBD / GitFlow), plantilla, tamaño, CHANGELOG,
-# commitlint y commits firmados.
 on:
   workflow_call:
     inputs:
@@ -47,7 +44,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      pull-requests: write # comentario de gobierno en el PR
+      pull-requests: write
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -69,5 +66,4 @@ jobs:
         with:
           github-token: ${{ github.token }}
           require-signed-commits: ${{ inputs.require-signed-commits }}
-          # GitFlow: release/hotfix -> main y back-merge main -> develop traen merge commits de PRs ya revisados
           allow-merge-commits: ${{ github.head_ref == 'main' || startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/') }}

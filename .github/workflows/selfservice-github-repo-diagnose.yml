@@ -1,11 +1,5 @@
 name: selfservice-github-repo-diagnose
 
-# [github] Diagnóstico de la configuración de plataforma de un repositorio: properties, auto-merge, secretos
-#   requeridos (solo nombres), variables y sus valores, environments, rulesets, labels y workflows esperados.
-#   No lee valores de secretos (no es posible desde fuera del repo). Solo lectura.
-#   Autorizado: miembros del squad dueño del repositorio (o de su tribu).
-# Reutilizable: lo invoca platform-selfservice/.github/workflows/github-repo-diagnose.yml (Actions UI / Port), que conserva
-#   disparadores, run-name y concurrency. vars, environments y checkout se resuelven en el repo que llama.
 on:
   workflow_call:
     inputs:
@@ -45,8 +39,6 @@ jobs:
         run: |
           [[ "$REPO" =~ ^[A-Za-z0-9_.-]{1,100}$ ]] || { echo "::error::repository inválido"; exit 1; }
 
-      # Solo lectura. Sin permission-*: el token hereda los permisos de la instalación (secrets/variables read
-      # incluidos), limitado al repo y a los repos de plataforma cuyas refs se verifican.
       - name: Token
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0

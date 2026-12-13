@@ -1,10 +1,5 @@
 name: mobile-android-distribute
 
-# [mobile · android] Distribución por ambiente del MISMO build firmado, un job por destino (fallan, se reintentan y
-# reciben secretos por separado: el job de Firebase no ve las llaves de la store ni el de Kobiton las de GCP).
-#   firebase (dev | qa) .. Firebase App Distribution del APK (grupos dev-team / qa-team) · obligatorio
-#   kobiton (dev | qa) ... APK al App Repository de Kobiton (outputs para pruebas manuales y E2E)
-#   store (qa|prod|halt) . qa: Play internal · prod: promote internal -> production (rollout) · halt: detener rollout
 on:
   workflow_call:
     inputs:
@@ -115,7 +110,7 @@ jobs:
       name: ${{ inputs.stage }}
     permissions:
       contents: read
-      id-token: write # WIF de GCP
+      id-token: write
       actions: read
     steps:
       - name: Download binaries
@@ -169,7 +164,6 @@ jobs:
           kobiton-username: ${{ secrets.KOBITON_USERNAME }}
           kobiton-api-key: ${{ secrets.KOBITON_API_KEY }}
 
-  # Store: qa (internal / TestFlight), prod (aprobación del environment prod, versión certificada por QA) y halt
   store:
     name: Google Play
     if: contains(fromJSON('["qa","prod","halt"]'), inputs.stage)
@@ -228,14 +222,3 @@ jobs:
           service-account-json: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           track: production
           version-code: ${{ inputs.build-number }}
-
-      # TEMPORAL: Port deshabilitado
-      # - name: Port · distribution
-      #   if: always() && inputs.port-enabled
-      #   uses: cvch29/platform-actions/platform-engineering/port-report@main
-      #   with:
-      #     client-id: ${{ secrets.PORT_CLIENT_ID }}
-      #     client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
-      #     blueprint: deployment
-      #     identifier: ${{ inputs.service-name }}-android-${{ inputs.stage == 'halt' && 'prod' || inputs.stage }}
-      #     title: ${{ inputs.service-name }} android @ ${{ inputs.stage == 'halt' && 'prod' || inputs.stage }}

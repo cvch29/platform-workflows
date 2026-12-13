@@ -1,12 +1,5 @@
 name: platform-tools-terraform
 
-# [platform-engineering] Instala / actualiza / desinstala UNA herramienta de plataforma (SonarQube, Nexus, k6-operator,
-# Litmus, ...) en el AKS de un ambiente con Terraform (helm_release del umbrella chart platform-charts/tools/<tool>).
-#   - Módulo: platform-charts/terraform/platform-tools · state en Azure Storage: platform-tools/<env>/<tool>.tfstate
-#   - values.yaml + values-<env>.yaml del chart; namespace e injection de Istio desde argocd/values.yaml (tools.<tool>)
-#   - Una herramienta la gestiona Argo CD (app-of-apps) O Terraform, nunca ambos: si tools.<tool>.enabled es true en
-#     argocd/values.yaml + values-<env>.yaml, el workflow se niega (desactívala en Argo antes de pasarla a Terraform).
-#   - environment platform-tools-<env>: aprobación + federated credential de Azure (state y AKS).
 on:
   workflow_call:
     inputs:
@@ -60,8 +53,6 @@ on:
         required: false
         default: "tfstate"
     secrets:
-      # Normalmente son secrets del environment platform-tools-<env>: GitHub los resuelve en el job que declara el
-      # environment (prevalecen sobre lo que pase el caller), por eso no son obligatorios aquí.
       AZURE_CLIENT_ID:
         description: "Client ID OIDC con Storage Blob Data Contributor en el state y admin de clúster (o RBAC equivalente) en el AKS."
         required: false

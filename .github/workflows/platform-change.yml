@@ -1,0 +1,128 @@
+name: platform-change
+
+on:
+  workflow_call:
+    inputs:
+      operation:
+        description: "open | close."
+        type: string
+        required: true
+      service-name:
+        description: "Servicio que se despliega."
+        type: string
+        required: true
+      version:
+        description: "Versión que se despliega (vX.Y.Z)."
+        type: string
+        required: true
+      change-id:
+        description: "close: RecId del cambio (output change-id de open; vacío = sin cambio en Ivanti)."
+        type: string
+        required: false
+        default: ""
+      result:
+        description: "close: resultado del deploy (needs.<job>.result: success | failure | cancelled | skipped)."
+        type: string
+        required: false
+        default: ""
+    secrets:
+      IVANTI_API_KEY:
+        description: "REST API key de Ivanti."
+        required: false
+      TEAMS_WEBHOOK_URL:
+        description: "Webhook (Workflows) del canal de Teams de producción."
+        required: false
+    outputs:
+      change-id:
+        description: "RecId del cambio creado (vacío si Ivanti no está configurado)."
+        value: ${{ jobs.change.outputs.change-id }}
+      change-number:
+        description: "Número del cambio."
+        value: ${{ jobs.change.outputs.change-number }}
+
+permissions:
+  contents: read
+
+jobs:
+  change:
+    name: Change · ${{ inputs.operation }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ inputs.operation == 'open' && 1450 || 10 }}
+    permissions:
+      contents: read
+    outputs:
+      change-id: ${{ steps.open.outputs.change-id }}
+      change-number: ${{ steps.open.outputs.change-number }}
+    steps:
+      - name: Validate inputs
+        env:
+          OP: ${{ inputs.operation }}
+          VERSION: ${{ inputs.version }}
+          RESULT: ${{ inputs.result }}
+        run: |
+          [[ "$OP" =~ ^(open|close)$ ]] || { echo "::error::operation debe ser open|close"; exit 1; }
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version debe ser vX.Y.Z"; exit 1; }
+          [[ "$OP" == open || "$RESULT" =~ ^(success|failure|cancelled|skipped)$ ]] || { echo "::error::result inválido"; exit 1; }
+
+      - name: Deploy freeze
+        if: inputs.operation == 'open'
+        uses: cvch29/platform-actions/platform-engineering/deploy-freeze@main
+        with:
+          operation: check
+          freeze-json: ${{ vars.DEPLOY_FREEZE }}
+
+      - name: Ivanti · open
+        id: open
+        if: inputs.operation == 'open' && vars.IVANTI_BASE_URL != ''
+        uses: cvch29/platform-actions/platform-engineering/ivanti-change@main
+        with:
+          operation: open
+          base-url: ${{ vars.IVANTI_BASE_URL }}
+          api-key: ${{ secrets.IVANTI_API_KEY }}
+          service-name: ${{ inputs.service-name }}
+          version: ${{ inputs.version }}
+          environment: prod
+          description: "Notas de la versión: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ inputs.version }}"
+          fields-json: ${{ vars.IVANTI_CHANGE_FIELDS }}
+
+      - name: Ivanti · wait approval
+        if: inputs.operation == 'open' && vars.IVANTI_BASE_URL != '' && vars.IVANTI_WAIT_APPROVAL == 'true'
+        uses: cvch29/platform-actions/platform-engineering/ivanti-change@main
+        with:
+          operation: wait-approval
+          base-url: ${{ vars.IVANTI_BASE_URL }}
+          api-key: ${{ secrets.IVANTI_API_KEY }}
+          change-id: ${{ steps.open.outputs.change-id }}
+          approved-statuses: ${{ vars.IVANTI_APPROVED_STATUSES || 'Scheduled,Approved,Implementation In Progress' }}
+          rejected-statuses: ${{ vars.IVANTI_REJECTED_STATUSES || 'Rejected,Cancelled' }}
+          timeout-minutes: ${{ vars.IVANTI_APPROVAL_TIMEOUT || '120' }}
+
+      - name: Ivanti · close
+        if: inputs.operation == 'close' && vars.IVANTI_BASE_URL != '' && inputs.change-id != ''
+        uses: cvch29/platform-actions/platform-engineering/ivanti-change@main
+        with:
+          operation: close
+          base-url: ${{ vars.IVANTI_BASE_URL }}
+          api-key: ${{ secrets.IVANTI_API_KEY }}
+          change-id: ${{ inputs.change-id }}
+          service-name: ${{ inputs.service-name }}
+          version: ${{ inputs.version }}
+          result: ${{ inputs.result == 'success' && 'success' || (inputs.result == 'failure' && 'failure' || 'cancelled') }}
+          close-fields-json: ${{ vars.IVANTI_CLOSE_FIELDS }}
+          success-status: ${{ vars.IVANTI_SUCCESS_STATUS || 'Implemented' }}
+          failure-status: ${{ vars.IVANTI_FAILURE_STATUS || 'Failed' }}
+          cancelled-status: ${{ vars.IVANTI_CANCELLED_STATUS || 'Cancelled' }}
+
+      - name: Teams
+        if: inputs.operation == 'close' && inputs.result != 'success'
+        uses: cvch29/platform-actions/shared/notify-teams@main
+        with:
+          webhook-url: ${{ secrets.TEAMS_WEBHOOK_URL }}
+          status: ${{ inputs.result == 'failure' && 'failure' || 'warning' }}
+          title: "Producción · ${{ inputs.service-name }} ${{ inputs.version }}: ${{ inputs.result == 'failure' && 'despliegue fallido' || 'despliegue no ejecutado' }}"
+          message: "Revisar la ejecución; el Release sigue en pre-release y se puede reintentar con la misma versión."
+          facts: |
+            Servicio: ${{ inputs.service-name }}
+            Versión: ${{ inputs.version }}
+            Resultado: ${{ inputs.result }}
+            Cambio Ivanti: ${{ inputs.change-id != '' && inputs.change-id || '-' }}

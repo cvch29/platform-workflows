@@ -1,8 +1,5 @@
 name: mobile-android-package
 
-# [mobile · android] AAB (stores) + APK (Firebase / Kobiton) firmados con el upload keystore, nativo o React Native.
-# Publica build-info-android.json (versionName / versionCode) para promover el MISMO build a producción.
-# Si hay dynatrace-app-id, el job symbols (separado del firmado) sube el mapping.txt de R8 a Dynatrace (desofuscación de crashes de esta versión).
 on:
   workflow_call:
     inputs:
@@ -33,6 +30,21 @@ on:
         type: string
         required: false
         default: ""
+      crashlytics-app-id:
+        description: "Firebase App ID Android para Crashlytics. Vacío = no sube símbolos a Crashlytics."
+        type: string
+        required: false
+        default: ""
+      gcp-wif-provider:
+        description: "Proveedor WIF de GCP (variable GCP_WIF_PROVIDER; obligatorio con crashlytics-app-id)."
+        type: string
+        required: false
+        default: ""
+      gcp-service-account:
+        description: "Service account de GCP con rol Firebase Crashlytics Admin (variable GCP_SERVICE_ACCOUNT)."
+        type: string
+        required: false
+        default: ""
     secrets:
       ANDROID_KEYSTORE_BASE64:
         description: "Upload keystore."
@@ -60,7 +72,7 @@ permissions:
 jobs:
   package:
     name: Signed build
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
     timeout-minutes: 60
     permissions:
       contents: read
@@ -68,7 +80,8 @@ jobs:
       WORKDIR: ${{ inputs.framework == 'react-native' && 'android' || '.' }}
     outputs:
       artifact: mobile-android
-      has-symbols: ${{ inputs.dynatrace-app-id != '' && steps.aab.outputs.mapping-path != '' }}
+      has-dynatrace: ${{ inputs.dynatrace-app-id != '' && steps.aab.outputs.mapping-path != '' }}
+      has-crashlytics: ${{ inputs.crashlytics-app-id != '' && steps.aab.outputs.mapping-path != '' && steps.aab.outputs.crashlytics-resource-path != '' }}
     steps:
       - name: Validate inputs
         env:
@@ -121,6 +134,16 @@ jobs:
           jq -n --arg v "$VN" --arg b "$BN" --arg id "$BID" --arg sha "$GITHUB_SHA" \
             '{platform:"android", versionName:$v, buildNumber:$b, bundleId:$id, commit:$sha}' > .mobile-dist/build-info-android.json
           (cd .mobile-dist && shasum -a 256 -- * > SHA256SUMS-android)
+      - name: App size
+        uses: cvch29/platform-actions/domains/mobile/app-size@main
+        with:
+          files: .mobile-dist/app-release.aab .mobile-dist/app-release.apk
+      - name: Store compliance
+        uses: cvch29/platform-actions/domains/mobile/store-compliance@main
+        with:
+          platform: android
+          artifact-path: .mobile-dist/app-release.aab
+          min-target-sdk: ${{ vars.ANDROID_MIN_TARGET_SDK || '35' }}
       - name: Upload binaries
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -128,38 +151,50 @@ jobs:
           path: .mobile-dist/
           retention-days: 30
           if-no-files-found: error
+      - name: Collect symbols
+        id: symbols
+        if: steps.aab.outputs.mapping-path != '' && (inputs.dynatrace-app-id != '' || inputs.crashlytics-app-id != '')
+        env:
+          MAPPING: ${{ steps.aab.outputs.mapping-path }}
+          RES: ${{ steps.aab.outputs.crashlytics-resource-path }}
+          NATIVE: ${{ steps.aab.outputs.native-libs-path }}
+          CRASHLYTICS: ${{ inputs.crashlytics-app-id != '' }}
+        run: |
+          set -euo pipefail
+          mkdir -p .symbols-out
+          cp "$MAPPING" .symbols-out/mapping.txt
+          if [[ "$CRASHLYTICS" == "true" ]]; then
+            if [[ -n "$RES" ]]; then cp "$RES" .symbols-out/crashlytics-mapping-id.xml
+            else echo "::warning::crashlytics-app-id sin el plugin de Gradle de Crashlytics (no hay mapping file id compilado): no se suben símbolos a Crashlytics"; fi
+            if [[ -n "$NATIVE" ]]; then cp -R "$NATIVE" .symbols-out/native; fi
+          fi
       - name: Upload symbols
-        if: inputs.dynatrace-app-id != '' && steps.aab.outputs.mapping-path != ''
+        if: steps.symbols.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: symbols-android
-          path: ${{ steps.aab.outputs.mapping-path }}
+          path: .symbols-out/
           retention-days: 7
           if-no-files-found: error
 
-  # Job propio: el token de Dynatrace no entra al job que tiene las llaves de firma, y un fallo de Dynatrace
-  # se reintenta sin recompilar. Necesita el artifact symbols-android del job package.
   symbols:
-    name: Dynatrace symbols
+    name: Symbols
     needs: package
+    if: needs.package.outputs.has-dynatrace == 'true' || needs.package.outputs.has-crashlytics == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
       actions: read
+      id-token: write
     steps:
-      - name: Dynatrace skipped
-        if: inputs.dynatrace-app-id == '' || needs.package.outputs.has-symbols != 'true'
-        run: |
-          echo "::notice::Sin dynatrace-app-id o sin mapping.txt: no se suben símbolos a Dynatrace"
       - name: Download symbols
-        if: needs.package.outputs.has-symbols == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: symbols-android
           path: .symbols
       - name: Upload to Dynatrace
-        if: needs.package.outputs.has-symbols == 'true'
+        if: needs.package.outputs.has-dynatrace == 'true'
         uses: cvch29/platform-actions/domains/mobile/dynatrace-symbols@main
         with:
           platform: android
@@ -170,3 +205,19 @@ jobs:
           version-code: ${{ inputs.build-number }}
           version-name: ${{ inputs.version-name }}
           symbols-path: .symbols/mapping.txt
+      - name: Native symbols
+        id: native
+        if: needs.package.outputs.has-crashlytics == 'true'
+        run: |
+          if [[ -d .symbols/native ]]; then echo "path=.symbols/native" >> "$GITHUB_OUTPUT"; fi
+      - name: Upload to Firebase Crashlytics
+        if: needs.package.outputs.has-crashlytics == 'true'
+        uses: cvch29/platform-actions/domains/mobile/crashlytics-symbols@main
+        with:
+          platform: android
+          app-id: ${{ inputs.crashlytics-app-id }}
+          symbols-path: .symbols/mapping.txt
+          resource-file: .symbols/crashlytics-mapping-id.xml
+          native-symbols-path: ${{ steps.native.outputs.path }}
+          workload-identity-provider: ${{ inputs.gcp-wif-provider }}
+          service-account: ${{ inputs.gcp-service-account }}

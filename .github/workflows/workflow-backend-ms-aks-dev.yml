@@ -1,16 +1,5 @@
 name: workflow-backend-ms-aks-dev
 
-# ORQUESTADOR · backend-ms (Java | Node.js | Go en AKS) · integración + DESARROLLO.
-#   TBD: push a main · GitFlow: push a develop.
-#   validation (ejecutor, vX.Y.Z-dev.N, environment dev) ─ build (runtime ─ IaC values-dev ─ imagen + Trivy + SBOM + firma)
-#   ─ deploy dev (+smoke) ─ APIM dev ─ regresión dev
-#   TBD: cherry-pick en paralelo del fix fusionado (label cherry-pick*) a las ramas release/* (shared-cherry-pick)
-#   Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks corren en workflow-<familia>-pr (PR al día con la rama base + nocturno),
-#   no aquí: este pipeline solo empaqueta lo ya verificado.
-#
-# Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
-# configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
-# El servicio solo declara qué es.
 on:
   workflow_call:
     inputs:
@@ -128,29 +117,7 @@ jobs:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
       PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
-
-  # TEMPORAL · APIM desactivado (APIM_ENABLED = False en el generador)
-  # api-dev:
-  #   name: APIM dev
-  #   needs: [validation, deploy-dev]
-  #   if: inputs.openapi-path != ''
-  #   permissions:
-  #     contents: read
-  #     id-token: write
-  #   uses: cvch29/platform-workflows/.github/workflows/backend-api-publish.yml@main
-  #   with:
-  #     environment: dev
-  #     spec-path: ${{ inputs.openapi-path }}
-  #     api-id: ${{ needs.validation.outputs.service-name }}
-  #     api-path: ${{ inputs.api-path }}
-  #     service-url: http://${{ needs.validation.outputs.service-name }}.${{ inputs.namespace }}.svc.cluster.local:${{ inputs.service-port }}
-  #     version-label: ${{ needs.validation.outputs.tag }}
-  #     apim-resource-group: ${{ needs.validation.outputs.apim-resource-group }}
-  #     apim-name-prefix: ${{ needs.validation.outputs.apim-name-prefix }}
-  #   secrets:
-  #     AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_DEV }}
-  #     AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-  #     AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
+      DYNATRACE_API_TOKEN: ${{ secrets.DYNATRACE_API_TOKEN }}
 
   regression-dev:
     name: Regression dev

@@ -1,0 +1,50 @@
+name: platform-contracts
+
+on:
+  workflow_call:
+    inputs:
+      operation:
+        description: "check | record."
+        type: string
+        required: true
+      service-name:
+        description: "Servicio (pacticipant en el Pact Broker)."
+        type: string
+        required: true
+      version:
+        description: "Versión (vX.Y.Z)."
+        type: string
+        required: true
+    secrets:
+      PACT_BROKER_TOKEN:
+        description: "Token del Pact Broker."
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    name: Contracts · ${{ inputs.operation }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Validate inputs
+        env:
+          OP: ${{ inputs.operation }}
+        run: |
+          [[ "$OP" =~ ^(check|record)$ ]] || { echo "::error::operation debe ser check|record"; exit 1; }
+      - name: Pact
+        if: vars.PACT_BROKER_URL != '' && vars.PACT_ENABLED == 'true'
+        uses: cvch29/platform-actions/testing-automation/contract-tests@main
+        with:
+          operation: ${{ inputs.operation == 'check' && 'can-i-deploy' || 'record-deployment' }}
+          broker-url: ${{ vars.PACT_BROKER_URL }}
+          broker-token: ${{ secrets.PACT_BROKER_TOKEN }}
+          pacticipant: ${{ inputs.service-name }}
+          release-tag: ${{ inputs.version }}
+          github-token: ${{ github.token }}
+          environment: prod

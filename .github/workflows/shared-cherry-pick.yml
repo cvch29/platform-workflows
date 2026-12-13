@@ -1,13 +1,5 @@
 name: shared-cherry-pick
 
-# [shared] TBD: cherry-pick de un fix de main a la rama de estabilización release/X.Y.Z.
-#   Automático: workflow-<familia>-dev lo llama en el push a main (commit-sha + only-labeled): si el PR fusionado
-#   es "fix: ..." y tiene el label "cherry-pick" (ramas release/* activas) o "cherry-pick/X.Y.Z" (rama explícita).
-#   A demanda (label puesto después del merge, reintentos, otra rama): platform-selfservice/github-repo-cherry-pick.
-#   main (fix fusionado) ─ PR cherry-pick/pr-<N>-<X.Y.Z> → release/X.Y.Z (commit firmado por la App, pr.yml,
-#   auto-merge tras revisión) ─ push a release/* ─ release.yml: rc.N+1 → qa → gates → prod.
-#   Con conflictos (fuera del CHANGELOG) abre el PR en borrador con las marcas y avisa al autor del fix;
-#   pr-governance lo bloquea mientras queden marcas.
 on:
   workflow_call:
     inputs:
@@ -80,7 +72,6 @@ jobs:
           [[ "$PR" =~ ^[0-9]+$ || ( -z "$PR" && "$SHA" =~ ^[0-9a-f]{40}$ ) ]] || { echo "::error::Indica pr-number o commit-sha válidos"; exit 1; }
           [[ "$CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::platform-client-id requerido (variable PLATFORM_APP_CLIENT_ID)"; exit 1; }
 
-      # Token de la App: GitHub firma los commits creados por la API y los PRs que abre sí disparan pr.yml
       - name: Token · repo
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0

@@ -1,13 +1,5 @@
 name: workflow-mobile-ios-release
 
-# ORQUESTADOR · mobile · iOS nativo · rama de estabilización -> QA -> versión certificada vX.Y.Z.
-#   validation (rc + build number, environments qa/release) ─ build firmado + símbolos a Dynatrace ─ tag rc (pre-release con binarios)
-#   ─ TestFlight + Firebase qa-team + Kobiton ─ E2E Kobiton ─ gates
-#   ─ QA sign-off (environment release → tag vX.Y.Z + Release pre-release con los binarios del rc). Stores: workflow-mobile-ios-prod con ese tag.
-#
-# Todo pipeline arranca con UN job `validation` (shared-validation): ejecutor, ambiente, runner, versión,
-# configuración (vars) y secretos de la plataforma (`secrets: inherit` desde el repo del servicio).
-# El servicio solo declara qué es.
 on:
   workflow_call:
     inputs:
@@ -25,6 +17,11 @@ on:
         type: string
         required: false
         default: ""
+      crashlytics:
+        description: "Subir símbolos (mapping / dSYM) a Firebase Crashlytics con firebase-app-id-<plataforma>: true | false."
+        type: string
+        required: false
+        default: "false"
       ios-bundle-id:
         description: "Bundle identifier iOS."
         type: string
@@ -74,6 +71,7 @@ jobs:
     needs: validation
     permissions:
       contents: read
+      actions: read
     uses: cvch29/platform-workflows/.github/workflows/mobile-ios-package.yml@main
     with:
       framework: native
@@ -82,6 +80,7 @@ jobs:
       bundle-id: ${{ inputs.ios-bundle-id }}
       dynatrace-app-id: ${{ inputs.dynatrace-app-id }}
       dynatrace-url: ${{ needs.validation.outputs.dynatrace-url }}
+      crashlytics-app-id: ${{ inputs.crashlytics == 'true' && inputs.firebase-app-id-ios || '' }}
       apple-team-id: ${{ inputs.apple-team-id }}
       ios-scheme: ${{ inputs.ios-scheme }}
       macos-runner: ${{ needs.validation.outputs.macos-runner }}
@@ -100,7 +99,7 @@ jobs:
     needs: [validation, build-ios]
     permissions:
       contents: read
-      actions: read # binarios del run (el tag y el pre-release los crea la App de plataforma)
+      actions: read
     uses: cvch29/platform-workflows/.github/workflows/platform-release-rc.yml@main
     with:
       tag: ${{ needs.validation.outputs.tag }}
@@ -181,7 +180,7 @@ jobs:
     if: needs.gates.outputs.passed == 'true'
     permissions:
       contents: read
-      id-token: write # OIDC Azure (promoción de imagen)
+      id-token: write
     uses: cvch29/platform-workflows/.github/workflows/platform-release-promote.yml@main
     with:
       tag: ${{ format('v{0}', needs.validation.outputs.version) }}
@@ -191,3 +190,5 @@ jobs:
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
     secrets:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+      TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}

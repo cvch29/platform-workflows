@@ -1,13 +1,5 @@
 name: selfservice-github-org-custom-properties
 
-# [github] Define las custom properties de organización que usa la plataforma: tribu, squad (texto) y family, stack,
-#   branching (listas cerradas), editables solo por la organización (self-service), no por los admins del repo.
-#   Requisito de github-repo-create / github-repo-adopt (custom properties) y de la validación de squad de los pipelines.
-#   Idempotente y no destructivo: nunca quita valores permitidos existentes; un tipo distinto falla sin tocar nada.
-#   dry-run (por defecto) solo muestra el plan.
-#   Autorizado: SOLO el equipo admin de plataforma, sin delegación.
-# Reutilizable: lo invoca platform-selfservice/.github/workflows/github-org-custom-properties.yml (Actions UI / Port), que conserva
-#   disparadores, run-name y concurrency. vars, environments y checkout se resuelven en el repo que llama.
 on:
   workflow_call:
     inputs:
@@ -56,7 +48,7 @@ jobs:
           teams: ${{ needs.config.outputs.admin-team }}
           role: member
           admin-team: ${{ needs.config.outputs.admin-team }}
-          trusted-dispatchers: "" # sin delegación: lo ejecuta una persona del equipo de plataforma
+          trusted-dispatchers: ""
 
       - name: Custom properties
         uses: cvch29/platform-actions/self-service/github-org-custom-properties@main

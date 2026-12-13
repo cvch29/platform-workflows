@@ -1,10 +1,5 @@
 name: backend-ms-ocp-deploy
 
-# [backend-ms · OpenShift] ESQUELETO · despliegue de backend-ms en OpenShift (OCP) por ambiente.
-#   Pendiente de definir el mecanismo (ej. OpenShift GitOps/Argo CD con platform-charts y values de OCP: Route,
-#   SCC restricted; o helm/oc directo). Mientras tanto FALLA a propósito con un mensaje claro: nunca simula un
-#   despliegue exitoso. La interfaz (inputs/secrets) ya es la definitiva para
-#   que los orquestadores workflow-backend-ms-ocp-* no cambien al implementarlo.
 on:
   workflow_call:
     inputs:

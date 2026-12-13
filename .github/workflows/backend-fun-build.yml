@@ -1,7 +1,5 @@
 name: backend-fun-build
 
-# [backend-fun] Azure Functions en Python · solo dev / release: zip Run-From-Package inmutable (artifact
-# function-package). Pruebas, pip-audit y Sonar corren en el PR (quality-backend-fun) y se revalidan cada noche.
 on:
   workflow_call:
     inputs:

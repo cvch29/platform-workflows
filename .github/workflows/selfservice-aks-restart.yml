@@ -1,10 +1,5 @@
 name: selfservice-aks-restart
 
-# [aks] Reinicio de los pods de un microservicio en AKS (sin cambiar versión), p. ej. para recargar secretos de
-# Key Vault / CSI o recuperar un pod degradado. Namespace y Rollout se leen de platform-charts (envs/<env>/<svc>).
-#   Autorizado: miembros del squad dueño del servicio. prod: además aprobación del environment `prod`.
-# Reutilizable: lo invoca platform-selfservice/.github/workflows/aks-restart.yml (Actions UI / Port), que conserva
-#   disparadores, run-name y concurrency. vars, environments y checkout se resuelven en el repo que llama.
 on:
   workflow_call:
     inputs:
@@ -114,7 +109,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment:
-      name: ${{ inputs.environment }} # prod: reviewers requeridos
+      name: ${{ inputs.environment }}
     permissions:
       contents: read
       id-token: write
