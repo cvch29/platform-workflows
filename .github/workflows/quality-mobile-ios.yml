@@ -60,6 +60,13 @@ jobs:
           sonar-token: ${{ secrets.SONAR_TOKEN }}
           sonar-project-key: ${{ inputs.sonar-project-key }}
 
+      - name: Lint
+        if: ${{ !cancelled() }}
+        uses: cvch29/platform-actions/quality/code-lint@main
+        with:
+          stack: ios
+          dockerfile: ""
+
       - name: Token · contracts
         id: contracts-token
         if: hashFiles('e2e/e2e.yaml') != '' && inputs.platform-client-id != ''

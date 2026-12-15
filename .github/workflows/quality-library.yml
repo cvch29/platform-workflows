@@ -93,3 +93,11 @@ jobs:
           sonar-host-url: ${{ inputs.sonar-host-url }}
           sonar-token: ${{ secrets.SONAR_TOKEN }}
           sonar-project-key: ${{ inputs.sonar-project-key }}
+
+      - name: Lint
+        if: ${{ !cancelled() && inputs.stack != 'gradle' }}
+        uses: cvch29/platform-actions/quality/code-lint@main
+        with:
+          stack: ${{ inputs.stack == 'maven' && 'java' || inputs.stack }}
+          working-directory: ${{ inputs.working-directory }}
+          dockerfile: ""
