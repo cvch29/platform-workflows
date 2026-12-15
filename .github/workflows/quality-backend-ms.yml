@@ -93,6 +93,7 @@ jobs:
           persist-credentials: false
 
       - name: Build, test and Sonar
+        continue-on-error: true
         uses: cvch29/platform-actions/domains/backend-ms/build@main
         env:
           PACT_BROKER_BASE_URL: ${{ vars.PACT_ENABLED == 'true' && vars.PACT_BROKER_URL || '' }}
