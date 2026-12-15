@@ -149,6 +149,7 @@ jobs:
           prod-reviewers-team: ${{ steps.owner.outputs.squad-team }}
           platform-reviewers-team: ${{ needs.config.outputs.admin-team }}
           release-bypass-apps: ${{ needs.config.outputs.platform-app-slug }}
+          required-reviewers: ${{ needs.config.outputs.required-reviewers }}
 
       - name: Resumen
         env:

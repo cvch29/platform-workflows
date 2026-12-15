@@ -209,7 +209,7 @@ No requiere ningún workflow extra en el repo del servicio: todo vive en los pip
 
 **Ramas `release/*` y `hotfix/*`** (ruleset `platform-release-branches`):
 - Las puede crear cualquiera con write; la validación exige que partan de su base (ver *Base de la rama*).
-- Todo entra por PR revisado con el check `PR / PR gate`. La única excepción es la App de pipelines (bypass), que agrega directo el cherry-pick sin conflictos de un fix ya revisado en `main`.
+- Todo entra por PR revisado con el check `PR / PR gate`; con `PLATFORM_REQUIRED_REVIEWERS` cada equipo (QA, Seguridad, DevSecOps en `.github/`) aprueba por separado, sin que la aprobación del codeowner cuente por otro. La única excepción es la App de pipelines (bypass), que agrega directo el cherry-pick sin conflictos de un fix ya revisado en `main`.
 - Riesgo del bypass: `PLATFORM_APP_PRIVATE_KEY` llega a los workflows del servicio (`secrets: inherit`), así que quien pueda cambiar un workflow que la use podría empujar a `release/*` sin revisión. Lo acotan *Check branch base* y la revisión de `.github/` por CODEOWNERS de plataforma.
 - Se pueden borrar tras liberar.
 - En TBD el corte lo hace `release-cut` (ver arriba): crea la rama sobre un commit firmado con el CHANGELOG ya ajustado y lleva ese cambio a `main` por PR.

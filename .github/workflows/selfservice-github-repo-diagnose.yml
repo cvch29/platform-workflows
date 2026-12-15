@@ -75,3 +75,4 @@ jobs:
           organization: ${{ needs.config.outputs.organization }}
           repository: ${{ inputs.repository }}
           release-bypass-apps: ${{ needs.config.outputs.platform-app-slug }}
+          required-reviewers: ${{ needs.config.outputs.required-reviewers }}
