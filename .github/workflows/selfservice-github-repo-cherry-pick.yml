@@ -113,3 +113,4 @@ jobs:
           repository: ${{ needs.config.outputs.organization }}/${{ inputs.repository }}
           pr-number: ${{ inputs.pr-number }}
           target-branch: ${{ inputs.target-branch }}
+          on-clean: pr

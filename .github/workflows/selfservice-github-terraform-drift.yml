@@ -139,6 +139,7 @@ jobs:
           branching-strategy: ${{ fromJSON(steps.repo.outputs.json).branching }}
           admin-team: ${{ needs.config.outputs.admin-team }}
           gitops-repository: ${{ needs.config.outputs.gitops-repository }}
+          release-bypass-apps: ${{ needs.config.outputs.platform-app-slug }}
           state-resource-group: ${{ needs.config.outputs.tfstate-resource-group }}
           state-storage-account: ${{ needs.config.outputs.tfstate-storage-account }}
           state-container: ${{ needs.config.outputs.tfstate-container }}

@@ -64,7 +64,7 @@ Un solo job, el único que lee `vars.*` y comprueba secretos. Recibe `stage` (`p
 |---|---|
 | Contexto | Evento y rama por etapa y estrategia (TBD `main` · GitFlow `develop`; `release/*`, `hotfix/*`), stack válido para la familia → **ambiente** (`dev`, `qa`, `prod` o el del rollback), etiqueta `pr-N \| nightly-N \| manual-N`, versión esperada y hotfix |
 | Configuración | Sonar, Nexus (vacío sin credenciales), ACR, AKS y Functions **del ambiente destino** (y de los tres), APIM, Firebase, **runner** (`RUNNER_LINUX`, `MACOS_RUNNER`), Port, refs de repos de plataforma; falla si falta un secreto requerido por la familia |
-| Ejecutor | `shared/actor-validate`: push → permiso write/maintain/admin; `workflow_dispatch`, prod y rollback → miembro del squad dueño (`squad-<tribu>-<squad>` desde custom properties o topics) o de `PLATFORM_ADMIN_TEAM`; bots solo de `PIPELINE_TRUSTED_BOTS` y nunca en prod/rollback; `schedule` = sistema |
+| Ejecutor | `shared/actor-validate`: push → permiso write/maintain/admin; `workflow_dispatch`, prod y rollback → miembro del squad dueño (`squad-<tribu>-<squad>` desde custom properties o topics) o de `PLATFORM_ADMIN_TEAM`; bots solo de `PIPELINE_TRUSTED_BOTS` o el de la App de pipelines (cherry-pick directo, merges automáticos), y nunca en prod/rollback; `schedule` = sistema |
 | Environments | Existe el GitHub Environment destino (release, todas las familias: `qa` y `release`) |
 | Cambios | PR y dev: app / CI / docs (`changed-files`); dev sin cambios de app no construye |
 | Versión | dev `vX.Y.Z-dev.N` (X.Y.Z = la del CHANGELOG o, si ya se liberó, la siguiente según los commits desde su tag, igual que release-cut; N = número de run de `dev.yml`) · release `vX.Y.Z-rc.N` (versión de la rama `release/X.Y.Z` o `release/vX.Y.Z`; el pipeline agrega la `v` a los tags) · prod: `vX.Y.Z` (input `release-tag` o el tag del run) + **release readiness** (tag y Release pre-release de la App, rc de origen, integrado en `main` en GitFlow) → `final-tag`, `rc-tag` |
@@ -161,24 +161,24 @@ En TBD los fixes van primero a `main`. Para llevar un fix a la rama de estabiliz
 1. El PR a `main` se titula `fix(...): ... [TICKET]` y lleva uno de estos labels **antes del merge**:
    - `cherry-pick`: todas las ramas `release/X.Y.Z` activas, es decir, cuyo `vX.Y.Z` aún no está publicado.
    - `cherry-pick/X.Y.Z`: esa rama concreta.
-2. Al fusionarse, el push a `main` dispara `dev.yml`. En TBD, `workflow-<familia>-dev` tiene un job **`cherry-pick`** en paralelo a build/deploy (no los bloquea) que llama a `shared-cherry-pick.yml`. Este busca el PR que fusionó el commit y, si tiene el label, abre el PR `hotfix/<X.Y.Z>-pr-<N> → release/X.Y.Z`:
-   - Lleva el mismo título y la misma descripción que el PR original.
-   - El commit lo crea la App por la API, así que queda firmado y sus checks corren.
+2. Al fusionarse, el push a `main` dispara `dev.yml`. En TBD, `workflow-<familia>-dev` tiene un job **`cherry-pick`** en paralelo a build/deploy (no los bloquea) que llama a `shared-cherry-pick.yml`. Este busca el PR que fusionó el commit y, si tiene el label, aplica el cambio en `release/X.Y.Z`:
+   - **Sin conflictos:** la App agrega el commit **directo** en `release/X.Y.Z`, sin PR (el código ya se revisó en el PR a `main`). Lleva el título del PR original y la marca `(cherry picked from commit <sha>)`, y el PR original recibe un comentario con el sha.
+   - El commit lo crea la App por la API, así que queda firmado.
    - La entrada del CHANGELOG se copia bajo `## [X.Y.Z]` / `### Fixed` de la rama.
-   - Queda con auto-merge (squash): se fusiona al pasar `pr.yml` y la revisión.
-3. Ese merge es un push a `release/*`, así que `release.yml` genera el `rc.N+1` y el flujo sigue: qa → gates → prod.
+   - Si el ruleset rechaza el push (la App no está en su bypass), abre el PR `hotfix/<X.Y.Z>-pr-<N> → release/X.Y.Z` con auto-merge (squash), como con `on-clean: pr`.
+3. Ese push a `release/*` dispara `release.yml`, que genera el `rc.N+1`, y el flujo sigue: qa → gates → prod.
 
 No requiere ningún workflow extra en el repo del servicio: todo vive en los pipelines centrales.
 
 **Con conflictos** (fuera del CHANGELOG):
-- El PR se abre igual, **en borrador**, con un commit que contiene las marcas `<<<<<<<` / `>>>>>>>` y la lista de archivos.
+- Se abre el PR `hotfix/<X.Y.Z>-pr-<N> → release/X.Y.Z` **en borrador**, con el título y la descripción del PR original, con un commit que contiene las marcas `<<<<<<<` / `>>>>>>>` y la lista de archivos.
 - El autor del fix recibe un comentario con los pasos: `git switch hotfix/X.Y.Z-pr-N`, resolver, commit firmado, push y *Ready for review*.
 - `pr-governance` bloquea el PR mientras queden marcas de conflicto.
 - Si el conflicto no es representable (archivo binario o borrado), comenta los pasos de `git cherry-pick -x` a mano y el job falla. También falla si el commit toca ejecutables, symlinks o submódulos.
 
-**A demanda: platform-selfservice → `github-repo-cherry-pick`** (repositorio + número del PR). Sirve si el label se puso después del merge, para reintentar o para elegir otra rama (`target-branch`). Es idempotente: si el PR de cherry-pick ya existe o el cambio ya está en la rama, no hace nada.
+**A demanda: platform-selfservice → `github-repo-cherry-pick`** (repositorio + número del PR). Sirve si el label se puso después del merge, para reintentar o para elegir otra rama (`target-branch`). Corre con la App de selfservice, que no está en el bypass, así que siempre abre PR (`on-clean: pr`). Es idempotente: si el PR de cherry-pick ya existe o el cambio ya está en la rama, no hace nada.
 
-**Controles:** en un PR `hotfix/* → release/*`, `pr-governance` exige al menos un commit con la marca `(cherry picked from commit <sha>)` y que cada sha marcado ya esté en `main`. Los commits sin marca encima (resolución de conflictos) se permiten y se listan para la revisión. En cualquier PR, bloquea marcas de conflicto sin resolver.
+**Controles:** el commit directo pasa por *Check branch base* de `release.yml` (commit firmado de la App). En un PR `hotfix/* → release/*`, `pr-governance` exige al menos un commit con la marca `(cherry picked from commit <sha>)` y que cada sha marcado ya esté en `main`. Los commits sin marca encima (resolución de conflictos) se permiten y se listan para la revisión. En cualquier PR, bloquea marcas de conflicto sin resolver.
 
 **Excepción: bug que solo existe en la release.** Si en `main` ese código ya cambió y el fix no aplica, se abre un PR `fix/* → release/X.Y.Z` directo. `pr-governance` solo lo acepta con el label `release-only`, puesto por alguien con rol *maintain* o *admin* que no sea el autor del PR. Tras poner el label, se re-ejecuta el check (lee los labels en vivo).
 
@@ -205,10 +205,12 @@ No requiere ningún workflow extra en el repo del servicio: todo vive en los pip
 - Labels `cherry-pick` y `release-only` en los repos TBD. Los `cherry-pick/X.Y.Z` se crean a mano si se usan.
 - *Allow auto-merge* activado. Si no lo está, el PR queda esperando el merge manual.
 - La App de selfservice con *Contents* y *Pull requests: write* (cherry-pick y release-cut se ejecutan desde platform-selfservice).
+- La App de pipelines en el bypass del ruleset `platform-release-branches` (variable `PLATFORM_APP_SLUG`, default `<owner>-platform-pipelines`). Sin ella, el cherry-pick sin conflictos abre PR. `github-repo-diagnose` lo comprueba.
 
 **Ramas `release/*` y `hotfix/*`** (ruleset `platform-release-branches`):
 - Las puede crear cualquiera con write; la validación exige que partan de su base (ver *Base de la rama*).
-- Todo entra por PR revisado con el check `PR / PR gate`. No hay push directo, así que nadie se salta la revisión ni el control de procedencia del cherry-pick.
+- Todo entra por PR revisado con el check `PR / PR gate`. La única excepción es la App de pipelines (bypass), que agrega directo el cherry-pick sin conflictos de un fix ya revisado en `main`.
+- Riesgo del bypass: `PLATFORM_APP_PRIVATE_KEY` llega a los workflows del servicio (`secrets: inherit`), así que quien pueda cambiar un workflow que la use podría empujar a `release/*` sin revisión. Lo acotan *Check branch base* y la revisión de `.github/` por CODEOWNERS de plataforma.
 - Se pueden borrar tras liberar.
 - En TBD el corte lo hace `release-cut` (ver arriba): crea la rama sobre un commit firmado con el CHANGELOG ya ajustado y lleva ese cambio a `main` por PR.
 - En GitFlow también las corta `release-cut` (release desde `develop`, hotfix desde el tag publicado). Los cambios posteriores entran por PR.

@@ -28,6 +28,11 @@ on:
         type: string
         required: false
         default: "main"
+      on-clean:
+        description: "Sin conflictos. Valores: push (commit directo a release/X.Y.Z; PR si el ruleset lo rechaza) | pr."
+        type: string
+        required: false
+        default: "push"
       auto-merge:
         description: "Auto-merge (squash) del PR de cherry-pick al pasar checks y revisión."
         type: boolean
@@ -46,6 +51,9 @@ on:
       pr-urls:
         description: "PRs de cherry-pick creados o existentes."
         value: ${{ jobs.cherry-pick.outputs.pr-urls }}
+      commits:
+        description: "Commits agregados directo a ramas release (rama@sha)."
+        value: ${{ jobs.cherry-pick.outputs.commits }}
 
 permissions:
   contents: read
@@ -62,13 +70,16 @@ jobs:
       cancel-in-progress: false
     outputs:
       pr-urls: ${{ steps.pick.outputs.pr-urls }}
+      commits: ${{ steps.pick.outputs.commits }}
     steps:
       - name: Validate inputs
         env:
           PR: ${{ inputs.pr-number }}
           SHA: ${{ inputs.commit-sha }}
           CLIENT_ID: ${{ inputs.platform-client-id }}
+          ON_CLEAN: ${{ inputs.on-clean }}
         run: |
+          [[ "$ON_CLEAN" == push || "$ON_CLEAN" == pr ]] || { echo "::error::on-clean debe ser push o pr"; exit 1; }
           [[ "$PR" =~ ^[0-9]+$ || ( -z "$PR" && "$SHA" =~ ^[0-9a-f]{40}$ ) ]] || { echo "::error::Indica pr-number o commit-sha válidos"; exit 1; }
           [[ "$CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::platform-client-id requerido (variable PLATFORM_APP_CLIENT_ID)"; exit 1; }
 
@@ -100,4 +111,5 @@ jobs:
           only-labeled: ${{ inputs.only-labeled }}
           target-branch: ${{ inputs.target-branch }}
           main-branch: ${{ inputs.main-branch }}
+          on-clean: ${{ inputs.on-clean }}
           auto-merge: ${{ inputs.auto-merge }}

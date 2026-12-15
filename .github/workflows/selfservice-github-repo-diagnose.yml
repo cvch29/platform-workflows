@@ -74,3 +74,4 @@ jobs:
           token: ${{ steps.token.outputs.token }}
           organization: ${{ needs.config.outputs.organization }}
           repository: ${{ inputs.repository }}
+          release-bypass-apps: ${{ needs.config.outputs.platform-app-slug }}

@@ -477,7 +477,7 @@ jobs:
           event: ${{ github.event_name }}
           require-squad: ${{ steps.ctx.outputs.require-squad }}
           allow-bots: ${{ steps.ctx.outputs.allow-bots }}
-          trusted-bots: ${{ vars.PIPELINE_TRUSTED_BOTS || 'renovate[bot],dependabot[bot]' }}
+          trusted-bots: ${{ format('{0}{1}', vars.PIPELINE_TRUSTED_BOTS || 'renovate[bot],dependabot[bot]', steps.read-token.outputs.app-slug && format(',{0}[bot]', steps.read-token.outputs.app-slug) || '') }}
           admin-team: ${{ vars.PLATFORM_ADMIN_TEAM || 'devsecops' }}
 
       - name: GitHub API client
