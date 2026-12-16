@@ -478,7 +478,8 @@ jobs:
           require-squad: ${{ steps.ctx.outputs.require-squad }}
           allow-bots: ${{ steps.ctx.outputs.allow-bots }}
           trusted-bots: ${{ format('{0}{1}', vars.PIPELINE_TRUSTED_BOTS || 'renovate[bot],dependabot[bot]', steps.read-token.outputs.app-slug && format(',{0}[bot]', steps.read-token.outputs.app-slug) || '') }}
-          admin-team: ${{ vars.PLATFORM_ADMIN_TEAM || 'devsecops' }}
+          admin-team: ${{ vars.PLATFORM_ADMIN_TEAM || 'devsecops-glb' }}
+          operator-team: ${{ vars.PLATFORM_OPERATOR_TEAM || 'operator-glb' }}
 
       - name: GitHub API client
         if: steps.ctx.outputs.environment != ''

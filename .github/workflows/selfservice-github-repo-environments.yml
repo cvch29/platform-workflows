@@ -79,8 +79,8 @@ jobs:
           token: ${{ steps.token.outputs.token }}
           organization: ${{ needs.config.outputs.organization }}
           actor: ${{ github.actor }}
-          teams: ${{ steps.owner.outputs.squad-team }},${{ steps.owner.outputs.tribu-team }}
-          role: maintainer
+          teams: ${{ needs.config.outputs.admin-team }}
+          role: member
           admin-team: ${{ needs.config.outputs.admin-team }}
           trusted-dispatchers: ${{ needs.config.outputs.trusted-dispatchers }}
           requested-by: ${{ inputs.requested-by }}
@@ -93,6 +93,6 @@ jobs:
           repository: ${{ inputs.repository }}
           branching-strategy: ${{ inputs.branching-strategy }}
           environments: ${{ inputs.environments }}
-          release-reviewers-team: ${{ vars.SELFSERVICE_QA_TEAM || steps.owner.outputs.squad-team }}
-          prod-reviewers-team: ${{ steps.owner.outputs.squad-team }}
+          release-reviewers-team: ${{ steps.owner.outputs.qa-team }}
+          prod-reviewers-team: ${{ needs.config.outputs.operator-team }}
           platform-reviewers-team: ${{ needs.config.outputs.admin-team }}

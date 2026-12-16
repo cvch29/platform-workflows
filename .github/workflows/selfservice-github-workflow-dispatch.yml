@@ -87,7 +87,7 @@ jobs:
           token: ${{ steps.token.outputs.token }}
           organization: ${{ needs.config.outputs.organization }}
           actor: ${{ github.actor }}
-          teams: ${{ steps.owner.outputs.squad-team }},${{ steps.owner.outputs.tribu-team }}
+          teams: ${{ steps.owner.outputs.dev-team }}
           role: member
           admin-team: ${{ needs.config.outputs.admin-team }}
           trusted-dispatchers: ${{ needs.config.outputs.trusted-dispatchers }}

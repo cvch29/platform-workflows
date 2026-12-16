@@ -7,17 +7,16 @@ on:
         description: "Tribu (kebab-case, ej. pagos)."
         type: string
         required: true
-      squad:
-        description: "Squad (kebab-case, ej. checkout). Vacío = crear la tribu."
+      team-role:
+        description: "Equipo de la tribu (<tribu>-<rol>). Valores: dev | dev-lt | qa."
         type: string
-        required: false
-        default: ""
+        required: true
       description:
         description: "Descripción del equipo (10-150 caracteres)."
         type: string
         required: true
-      maintainers:
-        description: "Maintainers: logins de GitHub separados por coma (1-5)."
+      members:
+        description: "Miembros: logins de GitHub separados por coma (1-20)."
         type: string
         required: true
       dry-run:
@@ -69,23 +68,14 @@ jobs:
           owner: ${{ needs.config.outputs.organization }}
           permission-members: read
 
-      - name: Tribu existente (alta de squad)
-        id: owner
-        if: inputs.squad != ''
-        uses: cvch29/platform-actions/self-service/ownership-resolve@main
-        with:
-          token: ${{ steps.token.outputs.token }}
-          organization: ${{ needs.config.outputs.organization }}
-          tribu: ${{ inputs.tribu }}
-
       - name: Autorizar
         uses: cvch29/platform-actions/self-service/authorize@main
         with:
           token: ${{ steps.token.outputs.token }}
           organization: ${{ needs.config.outputs.organization }}
           actor: ${{ github.actor }}
-          teams: ${{ inputs.squad != '' && steps.owner.outputs.tribu-team || needs.config.outputs.admin-team }}
-          role: ${{ inputs.squad != '' && 'maintainer' || 'member' }}
+          teams: ${{ needs.config.outputs.admin-team }}
+          role: member
           admin-team: ${{ needs.config.outputs.admin-team }}
           trusted-dispatchers: ${{ needs.config.outputs.trusted-dispatchers }}
           requested-by: ${{ inputs.requested-by }}
@@ -128,9 +118,9 @@ jobs:
           token: ${{ steps.token.outputs.token }}
           organization: ${{ needs.config.outputs.organization }}
           tribu: ${{ inputs.tribu }}
-          squad: ${{ inputs.squad }}
+          team-role: ${{ inputs.team-role }}
           description: ${{ inputs.description }}
-          maintainers: ${{ inputs.maintainers }}
+          members: ${{ inputs.members }}
           state-resource-group: ${{ needs.config.outputs.tfstate-resource-group }}
           state-storage-account: ${{ needs.config.outputs.tfstate-storage-account }}
           state-container: ${{ needs.config.outputs.tfstate-container }}

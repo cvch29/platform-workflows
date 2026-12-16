@@ -59,7 +59,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       requester: ${{ steps.authz.outputs.requester }}
-      squad-team: ${{ steps.owner.outputs.squad-team }}
+      owner-team: ${{ steps.owner.outputs.dev-team }}
     steps:
       - name: Validar
         env:
@@ -90,8 +90,8 @@ jobs:
           token: ${{ steps.token.outputs.token }}
           organization: ${{ needs.config.outputs.organization }}
           actor: ${{ github.actor }}
-          teams: ${{ steps.owner.outputs.squad-team }}
-          role: maintainer
+          teams: ${{ needs.config.outputs.admin-team }}
+          role: member
           admin-team: ${{ needs.config.outputs.admin-team }}
           trusted-dispatchers: ${{ needs.config.outputs.trusted-dispatchers }}
           requested-by: ${{ inputs.requested-by }}
@@ -125,7 +125,7 @@ jobs:
           PYTHON: ${{ inputs.python-version }}
           RG: ${{ needs.config.outputs.func-resource-group }}
           PLAN: ${{ needs.config.outputs.func-service-plan }}
-          TEAM: ${{ needs.authorize.outputs.squad-team }}
+          TEAM: ${{ needs.authorize.outputs.owner-team }}
         run: |
           set -euo pipefail
           [[ "$PYTHON" =~ ^3\.[0-9]+$ ]] || { echo "::error::python-version inválida"; exit 1; }

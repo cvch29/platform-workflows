@@ -61,7 +61,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      protected-teams: ${{ steps.owner.outputs.squad-team }},${{ steps.owner.outputs.tribu-team }},${{ needs.config.outputs.admin-team }}
+      protected-teams: ${{ steps.owner.outputs.dev-team }},${{ steps.owner.outputs.lt-team }},${{ steps.owner.outputs.qa-team }},${{ needs.config.outputs.admin-team }},${{ needs.config.outputs.security-team }},${{ needs.config.outputs.operator-team }}
     steps:
       - name: Validar repositorio
         env:
@@ -95,8 +95,8 @@ jobs:
           token: ${{ steps.token.outputs.token }}
           organization: ${{ needs.config.outputs.organization }}
           actor: ${{ github.actor }}
-          teams: ${{ steps.owner.outputs.squad-team }},${{ steps.owner.outputs.tribu-team }}
-          role: maintainer
+          teams: ${{ needs.config.outputs.admin-team }}
+          role: member
           admin-team: ${{ needs.config.outputs.admin-team }}
           trusted-dispatchers: ${{ needs.config.outputs.trusted-dispatchers }}
           requested-by: ${{ inputs.requested-by }}

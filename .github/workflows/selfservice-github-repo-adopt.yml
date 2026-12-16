@@ -136,6 +136,8 @@ jobs:
           stack: ${{ inputs.stack }}
           branching-strategy: ${{ inputs.branching-strategy }}
           admin-team: ${{ needs.config.outputs.admin-team }}
+          security-team: ${{ needs.config.outputs.security-team }}
+          operator-team: ${{ needs.config.outputs.operator-team }}
 
       - name: Gobierno (rulesets + environments)
         if: inputs.apply-governance
@@ -145,8 +147,8 @@ jobs:
           organization: ${{ needs.config.outputs.organization }}
           repository: ${{ inputs.repository }}
           branching-strategy: ${{ inputs.branching-strategy }}
-          release-reviewers-team: ${{ vars.SELFSERVICE_QA_TEAM || steps.owner.outputs.squad-team }}
-          prod-reviewers-team: ${{ steps.owner.outputs.squad-team }}
+          release-reviewers-team: ${{ steps.owner.outputs.qa-team }}
+          prod-reviewers-team: ${{ needs.config.outputs.operator-team }}
           platform-reviewers-team: ${{ needs.config.outputs.admin-team }}
           release-bypass-apps: ${{ needs.config.outputs.platform-app-slug }}
           required-reviewers: ${{ needs.config.outputs.required-reviewers }}
@@ -154,13 +156,13 @@ jobs:
       - name: Resumen
         env:
           URL: ${{ steps.repo.outputs.url }}
-          SQUAD_TEAM: ${{ steps.owner.outputs.squad-team }}
+          OWNER_TEAMS: ${{ steps.owner.outputs.dev-team }}, ${{ steps.owner.outputs.lt-team }}, ${{ steps.owner.outputs.qa-team }}
           GOV: ${{ inputs.apply-governance }}
           REQUESTER: ${{ steps.authz.outputs.requester }}
         run: |
           {
             echo "### Repositorio adoptado: $URL"
-            echo "Dueño: \`$SQUAD_TEAM\` · solicitado por: $REQUESTER"
+            echo "Equipos dueños: $OWNER_TEAMS · solicitado por: $REQUESTER"
             echo
             echo "- CODEOWNERS regenerado con el estándar de plataforma (revisa reglas propias que tuviera el repo)."
             if [[ "$GOV" == "true" ]]; then echo "- Rulesets y environments aplicados: el check requerido es \`PR / PR gate\`."

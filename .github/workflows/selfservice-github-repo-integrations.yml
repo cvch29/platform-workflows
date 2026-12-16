@@ -38,7 +38,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       requester: ${{ steps.authz.outputs.requester }}
-      squad-team: ${{ steps.owner.outputs.squad-team }}
+      owner-team: ${{ steps.owner.outputs.dev-team }}
     steps:
       - name: Token (lectura)
         id: token
@@ -64,8 +64,8 @@ jobs:
           token: ${{ steps.token.outputs.token }}
           organization: ${{ needs.config.outputs.organization }}
           actor: ${{ github.actor }}
-          teams: ${{ steps.owner.outputs.squad-team }}
-          role: maintainer
+          teams: ${{ needs.config.outputs.admin-team }}
+          role: member
           admin-team: ${{ needs.config.outputs.admin-team }}
           trusted-dispatchers: ${{ needs.config.outputs.trusted-dispatchers }}
           requested-by: ${{ inputs.requested-by }}

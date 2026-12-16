@@ -86,7 +86,7 @@ jobs:
       template: ${{ steps.plan.outputs.template }}
       tribu: ${{ steps.owner.outputs.tribu }}
       squad: ${{ steps.owner.outputs.squad }}
-      squad-team: ${{ steps.owner.outputs.squad-team }}
+      owner-team: ${{ steps.owner.outputs.dev-team }}
       requester: ${{ steps.authz.outputs.requester }}
     steps:
       - name: Token (lectura de equipos y templates)
@@ -150,7 +150,7 @@ jobs:
           token: ${{ steps.token.outputs.token }}
           organization: ${{ needs.config.outputs.organization }}
           actor: ${{ github.actor }}
-          teams: ${{ steps.owner.outputs.squad-team }}
+          teams: ${{ needs.config.outputs.admin-team }}
           role: member
           admin-team: ${{ needs.config.outputs.admin-team }}
           trusted-dispatchers: ${{ needs.config.outputs.trusted-dispatchers }}
@@ -209,6 +209,8 @@ jobs:
           stack: ${{ inputs.stack }}
           branching-strategy: ${{ inputs.branching-strategy }}
           admin-team: ${{ needs.config.outputs.admin-team }}
+          security-team: ${{ needs.config.outputs.security-team }}
+          operator-team: ${{ needs.config.outputs.operator-team }}
           release-bypass-apps: ${{ needs.config.outputs.platform-app-slug }}
           required-reviewers: ${{ needs.config.outputs.required-reviewers }}
           state-resource-group: ${{ needs.config.outputs.tfstate-resource-group }}

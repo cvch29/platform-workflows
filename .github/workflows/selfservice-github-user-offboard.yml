@@ -138,7 +138,7 @@ jobs:
           token: ${{ steps.token.outputs.token }}
           organization: ${{ needs.config.outputs.organization }}
           tribu: ${{ matrix.team.tribu }}
-          squad: ${{ matrix.team.squad }}
+          team-role: ${{ matrix.team.role }}
           users: ${{ inputs.user }}
           operation: remove
           state-resource-group: ${{ needs.config.outputs.tfstate-resource-group }}

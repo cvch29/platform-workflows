@@ -138,6 +138,8 @@ jobs:
           stack: ${{ fromJSON(steps.repo.outputs.json).stack }}
           branching-strategy: ${{ fromJSON(steps.repo.outputs.json).branching }}
           admin-team: ${{ needs.config.outputs.admin-team }}
+          security-team: ${{ needs.config.outputs.security-team }}
+          operator-team: ${{ needs.config.outputs.operator-team }}
           gitops-repository: ${{ needs.config.outputs.gitops-repository }}
           release-bypass-apps: ${{ needs.config.outputs.platform-app-slug }}
           required-reviewers: ${{ needs.config.outputs.required-reviewers }}

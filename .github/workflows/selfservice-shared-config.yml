@@ -20,13 +20,19 @@ on:
         description: "Client ID de la GitHub App de autoservicio (variable SELFSERVICE_APP_CLIENT_ID)."
         value: ${{ jobs.resolve.outputs.client-id }}
       admin-team:
-        description: "Slug del equipo administrador de plataforma."
+        description: "Slug del equipo administrador de plataforma (variable SELFSERVICE_ADMIN_TEAM, default devsecops-glb)."
         value: ${{ jobs.resolve.outputs.admin-team }}
+      security-team:
+        description: "Slug del equipo global de seguridad (variable PLATFORM_SECURITY_TEAM, default security-glb)."
+        value: ${{ jobs.resolve.outputs.security-team }}
+      operator-team:
+        description: "Slug del equipo global de operación (variable PLATFORM_OPERATOR_TEAM, default operator-glb)."
+        value: ${{ jobs.resolve.outputs.operator-team }}
       platform-app-slug:
         description: "Slug de la GitHub App de pipelines (variable PLATFORM_APP_SLUG, default <owner>-platform-pipelines): bypass del ruleset de release/* para el cherry-pick directo."
         value: ${{ jobs.resolve.outputs.platform-app-slug }}
       required-reviewers:
-        description: "Aprobaciones por equipo en los PRs de los repos de componente (variable PLATFORM_REQUIRED_REVIEWERS: equipo:mínimo:patrón,patrón;…). Vacío = sin aprobaciones por equipo."
+        description: "Aprobaciones por equipo en los PRs de los repos de componente (variable PLATFORM_REQUIRED_REVIEWERS: equipo:mínimo:patrón,patrón;…, {tribu} = tribu del repo). Vacío = sin aprobaciones por equipo."
         value: ${{ jobs.resolve.outputs.required-reviewers }}
       trusted-dispatchers:
         description: "Bots que autorizan en origen (Port), separados por coma."
@@ -77,6 +83,8 @@ jobs:
       organization: ${{ steps.cfg.outputs.organization }}
       client-id: ${{ steps.cfg.outputs.client-id }}
       admin-team: ${{ steps.cfg.outputs.admin-team }}
+      security-team: ${{ steps.cfg.outputs.security-team }}
+      operator-team: ${{ steps.cfg.outputs.operator-team }}
       platform-app-slug: ${{ steps.cfg.outputs.platform-app-slug }}
       required-reviewers: ${{ steps.cfg.outputs.required-reviewers }}
       trusted-dispatchers: ${{ steps.cfg.outputs.trusted-dispatchers }}
@@ -98,7 +106,9 @@ jobs:
           ENVIRONMENT: ${{ inputs.environment }}
           OWNER: ${{ github.repository_owner }}
           CLIENT_ID: ${{ vars.SELFSERVICE_APP_CLIENT_ID || '' }}
-          ADMIN_TEAM: ${{ vars.SELFSERVICE_ADMIN_TEAM || 'devsecops' }}
+          ADMIN_TEAM: ${{ vars.SELFSERVICE_ADMIN_TEAM || 'devsecops-glb' }}
+          SECURITY_TEAM: ${{ vars.PLATFORM_SECURITY_TEAM || 'security-glb' }}
+          OPERATOR_TEAM: ${{ vars.PLATFORM_OPERATOR_TEAM || 'operator-glb' }}
           TRUSTED: ${{ vars.SELFSERVICE_TRUSTED_DISPATCHERS || '' }}
           PLATFORM_APP_SLUG: ${{ vars.PLATFORM_APP_SLUG || format('{0}-platform-pipelines', github.repository_owner) }}
           REQUIRED_REVIEWERS: ${{ vars.PLATFORM_REQUIRED_REVIEWERS || '' }}
@@ -128,11 +138,13 @@ jobs:
           [[ "$CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::SELFSERVICE_APP_CLIENT_ID debe ser el Client ID de la App (empieza con Iv)"; exit 1; }
           [[ "$HAS_APP_KEY" == "true" ]] || { echo "::error::Falta el secreto SELFSERVICE_APP_PRIVATE_KEY"; exit 1; }
           [[ "$ADMIN_TEAM" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "::error::SELFSERVICE_ADMIN_TEAM inválido"; exit 1; }
+          [[ "$SECURITY_TEAM" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "::error::PLATFORM_SECURITY_TEAM inválido"; exit 1; }
+          [[ "$OPERATOR_TEAM" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "::error::PLATFORM_OPERATOR_TEAM inválido"; exit 1; }
           [[ -z "$TRUSTED" || "$TRUSTED" =~ ^[A-Za-z0-9-]+(\[bot\])?(,[A-Za-z0-9-]+(\[bot\])?)*$ ]] || { echo "::error::SELFSERVICE_TRUSTED_DISPATCHERS inválido"; exit 1; }
           PLATFORM_APP_SLUG="${PLATFORM_APP_SLUG,,}"
           [[ "$PLATFORM_APP_SLUG" =~ ^[a-z0-9][a-z0-9-]{0,33}$ ]] || { echo "::error::PLATFORM_APP_SLUG inválido"; exit 1; }
           REQUIRED_REVIEWERS=$(tr '\n' ';' <<< "$REQUIRED_REVIEWERS" | tr -d ' \r' | sed -E 's/;+/;/g; s/^;//; s/;$//')
-          RR_ENTRY='[a-z0-9][a-z0-9-]*:([0-9]|10):!?[A-Za-z0-9._*?/{}-]+(,!?[A-Za-z0-9._*?/{}-]+)*'
+          RR_ENTRY='(\{tribu\}-)?[a-z0-9][a-z0-9-]*:([0-9]|10):!?[A-Za-z0-9._*?/{}-]+(,!?[A-Za-z0-9._*?/{}-]+)*'
           [[ -z "$REQUIRED_REVIEWERS" || "$REQUIRED_REVIEWERS" =~ ^$RR_ENTRY(\;$RR_ENTRY)*$ ]] || { echo "::error::PLATFORM_REQUIRED_REVIEWERS inválido (equipo:mínimo:patrón,patrón;…)"; exit 1; }
           [[ "$TEMPLATE_PREFIX" =~ ^[a-z][a-z0-9-]{0,20}$ ]] || { echo "::error::SELFSERVICE_TEMPLATE_PREFIX inválido"; exit 1; }
           [[ -z "$TFSTATE_RG" || "$TFSTATE_RG" =~ ^[A-Za-z0-9._()-]{1,90}$ ]] || { echo "::error::TFSTATE_RESOURCE_GROUP inválido"; exit 1; }
@@ -146,6 +158,7 @@ jobs:
           esac
           {
             echo "organization=$OWNER"; echo "client-id=$CLIENT_ID"; echo "admin-team=$ADMIN_TEAM"
+            echo "security-team=$SECURITY_TEAM"; echo "operator-team=$OPERATOR_TEAM"
             echo "platform-app-slug=$PLATFORM_APP_SLUG"; echo "required-reviewers=$REQUIRED_REVIEWERS"
             echo "trusted-dispatchers=$TRUSTED"; echo "template-prefix=$TEMPLATE_PREFIX"
             echo "gitops-repository-name=${GITOPS_REPO#*/}"; echo "func-service-plan=$FUNC_PLAN"
