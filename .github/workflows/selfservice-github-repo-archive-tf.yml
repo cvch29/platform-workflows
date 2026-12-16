@@ -131,6 +131,7 @@ jobs:
           permission-issues: write
           permission-members: read
           permission-repository-custom-properties: write
+          permission-organization-custom-properties: write
 
       - name: Archivar (Terraform)
         uses: cvch29/platform-actions/self-service/tf-github-repo-archive@main

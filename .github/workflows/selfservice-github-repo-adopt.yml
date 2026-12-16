@@ -97,6 +97,7 @@ jobs:
           permission-issues: write
           permission-members: write
           permission-repository-custom-properties: write
+          permission-organization-custom-properties: write
 
       - name: Autorizar (equipo de plataforma)
         id: authz
