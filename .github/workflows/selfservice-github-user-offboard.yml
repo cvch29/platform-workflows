@@ -21,16 +21,6 @@ on:
       SELFSERVICE_APP_PRIVATE_KEY:
         description: "Llave privada de la GitHub App de autoservicio."
         required: true
-      AZURE_CLIENT_ID:
-        description: "Client ID de Azure (OIDC). Si el environment del job lo define, prevalece el del environment."
-        required: false
-      AZURE_SUBSCRIPTION_ID:
-        description: "Suscripción de Azure. Si el environment del job lo define, prevalece el del environment."
-        required: false
-      AZURE_TENANT_ID:
-        description: "Tenant de Azure (OIDC). Si el environment del job lo define, prevalece el del environment."
-        required: false
-
 permissions:
   contents: read
 
@@ -76,8 +66,6 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-    outputs:
-      managed: ${{ steps.inv.outputs.managed }}
     steps:
       - name: Token (lectura)
         id: token
@@ -98,58 +86,10 @@ jobs:
           user: ${{ inputs.user }}
           actor: ${{ github.actor }}
 
-  teams:
-    name: Equipo ${{ matrix.team.slug }}
-    needs: [config, inventory]
-    if: ${{ !inputs.dry-run && needs.inventory.outputs.managed != '[]' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    environment:
-      name: governance
-    permissions:
-      contents: read
-      id-token: write
-    strategy:
-      max-parallel: 1
-      matrix:
-        team: ${{ fromJSON(needs.inventory.outputs.managed) }}
-    steps:
-      - name: Checkout (módulos Terraform)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Azure login (OIDC)
-        uses: cvch29/platform-actions/shared/azure-login@main
-        with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-      - name: Token (members write)
-        id: token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ needs.config.outputs.client-id }}
-          private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
-          owner: ${{ needs.config.outputs.organization }}
-          permission-members: write
-      - name: Quitar del equipo (Terraform)
-        uses: cvch29/platform-actions/self-service/tf-github-team-members@main
-        with:
-          token: ${{ steps.token.outputs.token }}
-          organization: ${{ needs.config.outputs.organization }}
-          tribu: ${{ matrix.team.tribu }}
-          team-role: ${{ matrix.team.role }}
-          users: ${{ inputs.user }}
-          operation: remove
-          state-resource-group: ${{ needs.config.outputs.tfstate-resource-group }}
-          state-storage-account: ${{ needs.config.outputs.tfstate-storage-account }}
-          state-container: ${{ needs.config.outputs.tfstate-container }}
-          command: apply
-
   remove:
     name: Retirar accesos
-    needs: [config, inventory, teams]
-    if: ${{ !cancelled() && !inputs.dry-run && needs.inventory.result == 'success' && (needs.teams.result == 'success' || needs.teams.result == 'skipped') }}
+    needs: [config, inventory]
+    if: ${{ !inputs.dry-run }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment:

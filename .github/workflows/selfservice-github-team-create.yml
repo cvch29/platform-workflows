@@ -1,0 +1,85 @@
+name: selfservice-github-team-create
+
+on:
+  workflow_call:
+    inputs:
+      tribu:
+        description: "Tribu (kebab-case, ej. canales)."
+        type: string
+        required: true
+      team-role:
+        description: "Equipo de la tribu (<tribu>-<rol>). Valores: dev | dev-lt | qa."
+        type: string
+        required: true
+      description:
+        description: "Descripción del equipo (10-150 caracteres)."
+        type: string
+        required: true
+      members:
+        description: "Miembros: logins de GitHub de usuarios que ya están en la organización, separados por coma (1-20)."
+        type: string
+        required: true
+      dry-run:
+        description: "Solo muestra los cambios."
+        type: boolean
+        required: false
+        default: false
+      requested-by:
+        description: "Solo para Port: solicitante real."
+        type: string
+        required: false
+        default: ""
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de autoservicio."
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    name: Config
+    uses: cvch29/platform-workflows/.github/workflows/selfservice-shared-config.yml@main
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+
+  team:
+    name: Equipo · ${{ inputs.dry-run && 'dry-run' || 'apply' }}
+    needs: config
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Token (members write)
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ needs.config.outputs.client-id }}
+          private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+          owner: ${{ needs.config.outputs.organization }}
+          permission-members: write
+
+      - name: Autorizar (equipo de plataforma)
+        id: authz
+        uses: cvch29/platform-actions/self-service/authorize@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          actor: ${{ github.actor }}
+          teams: ${{ needs.config.outputs.admin-team }}
+          role: member
+          admin-team: ${{ needs.config.outputs.admin-team }}
+          trusted-dispatchers: ${{ needs.config.outputs.trusted-dispatchers }}
+          requested-by: ${{ inputs.requested-by }}
+
+      - name: Equipo (API de GitHub)
+        uses: cvch29/platform-actions/self-service/github-team@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          tribu: ${{ inputs.tribu }}
+          team-role: ${{ inputs.team-role }}
+          operation: create
+          users: ${{ inputs.members }}
+          description: ${{ inputs.description }}
+          dry-run: ${{ inputs.dry-run }}
