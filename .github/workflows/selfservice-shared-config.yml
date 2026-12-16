@@ -28,6 +28,9 @@ on:
       operator-team:
         description: "Slug del equipo global de operación (variable PLATFORM_OPERATOR_TEAM, default operator-glb)."
         value: ${{ jobs.resolve.outputs.operator-team }}
+      platform-app-id:
+        description: "App ID numérico de la GitHub App de pipelines (variable PLATFORM_APP_ID). Si existe, el bypass de release/* lo usa en vez del slug."
+        value: ${{ jobs.resolve.outputs.platform-app-id }}
       platform-app-slug:
         description: "Slug de la GitHub App de pipelines (variable PLATFORM_APP_SLUG, default <owner>-platform-pipelines): bypass del ruleset de release/* para el cherry-pick directo."
         value: ${{ jobs.resolve.outputs.platform-app-slug }}
@@ -86,6 +89,7 @@ jobs:
       security-team: ${{ steps.cfg.outputs.security-team }}
       operator-team: ${{ steps.cfg.outputs.operator-team }}
       platform-app-slug: ${{ steps.cfg.outputs.platform-app-slug }}
+      platform-app-id: ${{ steps.cfg.outputs.platform-app-id }}
       required-reviewers: ${{ steps.cfg.outputs.required-reviewers }}
       trusted-dispatchers: ${{ steps.cfg.outputs.trusted-dispatchers }}
       template-prefix: ${{ steps.cfg.outputs.template-prefix }}
@@ -110,6 +114,7 @@ jobs:
           SECURITY_TEAM: ${{ vars.PLATFORM_SECURITY_TEAM || 'security-glb' }}
           OPERATOR_TEAM: ${{ vars.PLATFORM_OPERATOR_TEAM || 'operator-glb' }}
           TRUSTED: ${{ vars.SELFSERVICE_TRUSTED_DISPATCHERS || '' }}
+          PLATFORM_APP_ID: ${{ vars.PLATFORM_APP_ID || '' }}
           PLATFORM_APP_SLUG: ${{ vars.PLATFORM_APP_SLUG || format('{0}-platform-pipelines', github.repository_owner) }}
           REQUIRED_REVIEWERS: ${{ vars.PLATFORM_REQUIRED_REVIEWERS || '' }}
           TEMPLATE_PREFIX: ${{ vars.SELFSERVICE_TEMPLATE_PREFIX || 'template-' }}
@@ -143,6 +148,8 @@ jobs:
           [[ -z "$TRUSTED" || "$TRUSTED" =~ ^[A-Za-z0-9-]+(\[bot\])?(,[A-Za-z0-9-]+(\[bot\])?)*$ ]] || { echo "::error::SELFSERVICE_TRUSTED_DISPATCHERS inválido"; exit 1; }
           PLATFORM_APP_SLUG="${PLATFORM_APP_SLUG,,}"
           [[ "$PLATFORM_APP_SLUG" =~ ^[a-z0-9][a-z0-9-]{0,33}$ ]] || { echo "::error::PLATFORM_APP_SLUG inválido"; exit 1; }
+          PLATFORM_APP_ID="${PLATFORM_APP_ID//[[:space:]]/}"
+          [[ -z "$PLATFORM_APP_ID" || "$PLATFORM_APP_ID" =~ ^[0-9]{1,12}$ ]] || { echo "::error::PLATFORM_APP_ID debe ser el App ID numérico (General → App ID), no el Client ID"; exit 1; }
           REQUIRED_REVIEWERS=$(tr '\n' ';' <<< "$REQUIRED_REVIEWERS" | tr -d ' \r' | sed -E 's/;+/;/g; s/^;//; s/;$//')
           RR_ENTRY='(\{tribu\}-)?[a-z0-9][a-z0-9-]*:([0-9]|10):!?[A-Za-z0-9._*?/{}-]+(,!?[A-Za-z0-9._*?/{}-]+)*'
           [[ -z "$REQUIRED_REVIEWERS" || "$REQUIRED_REVIEWERS" =~ ^$RR_ENTRY(\;$RR_ENTRY)*$ ]] || { echo "::error::PLATFORM_REQUIRED_REVIEWERS inválido (equipo:mínimo:patrón,patrón;…)"; exit 1; }
@@ -159,7 +166,7 @@ jobs:
           {
             echo "organization=$OWNER"; echo "client-id=$CLIENT_ID"; echo "admin-team=$ADMIN_TEAM"
             echo "security-team=$SECURITY_TEAM"; echo "operator-team=$OPERATOR_TEAM"
-            echo "platform-app-slug=$PLATFORM_APP_SLUG"; echo "required-reviewers=$REQUIRED_REVIEWERS"
+            echo "platform-app-slug=$PLATFORM_APP_SLUG"; echo "platform-app-id=$PLATFORM_APP_ID"; echo "required-reviewers=$REQUIRED_REVIEWERS"
             echo "trusted-dispatchers=$TRUSTED"; echo "template-prefix=$TEMPLATE_PREFIX"
             echo "gitops-repository-name=${GITOPS_REPO#*/}"; echo "func-service-plan=$FUNC_PLAN"
             echo "gitops-repository=$GITOPS_REPO"; echo "gitops-ref=$GITOPS_REF"
