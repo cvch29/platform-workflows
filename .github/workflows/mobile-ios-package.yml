@@ -34,6 +34,31 @@ on:
         type: string
         required: false
         default: "macos-15"
+      ref:
+        description: "Ref a compilar (prod: tag vX.Y.Z certificado por QA). Vacío = el commit del run."
+        type: string
+        required: false
+        default: ""
+      app-config:
+        description: "Configuración de plataforma de la app (platform-workflows: env-vars/mobile-ios.yml + env-vars/apps/<app-config>.yml y lo mismo en secrets-<proveedor>/). Vacío = no carga variables ni secretos de plataforma."
+        type: string
+        required: false
+        default: ""
+      config-environment:
+        description: "Ambiente de la configuración: desarrollo | calidad | produccion."
+        type: string
+        required: false
+        default: ""
+      secrets-provider:
+        description: "Origen de los secretos de la app: hv (HashiCorp Vault) | kv (Azure Key Vault) | none."
+        type: string
+        required: false
+        default: "hv"
+      platform-client-id:
+        description: "Client ID de la GitHub App de plataforma (lee la configuración de platform-workflows)."
+        type: string
+        required: false
+        default: ""
       dynatrace-app-id:
         description: "Application ID de la app en Dynatrace. Vacío = no sube símbolos."
         type: string
@@ -45,6 +70,24 @@ on:
         required: false
         default: ""
     secrets:
+      PLATFORM_APP_PRIVATE_KEY:
+        description: "Llave de la GitHub App de plataforma (con app-config)."
+        required: false
+      VAULT_ROLE_ID:
+        description: "AppRole Role ID de HashiCorp Vault (secrets-provider hv)."
+        required: false
+      VAULT_SECRET_ID:
+        description: "AppRole Secret ID de HashiCorp Vault (secrets-provider hv)."
+        required: false
+      AZURE_CLIENT_ID:
+        description: "Client ID de la identidad OIDC con Key Vault Secrets User (secrets-provider kv)."
+        required: false
+      AZURE_TENANT_ID:
+        description: "Tenant de Azure (secrets-provider kv)."
+        required: false
+      AZURE_SUBSCRIPTION_ID:
+        description: "Suscripción de Azure (secrets-provider kv)."
+        required: false
       IOS_DIST_CERT_P12_BASE64:
         description: "Certificado Apple Distribution .p12."
         required: true
@@ -78,6 +121,7 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+      id-token: write
     env:
       HAS_ADHOC: ${{ secrets.IOS_ADHOC_PROFILE_BASE64 != '' }}
       WORKDIR: ${{ inputs.framework == 'react-native' && 'ios' || '.' }}
@@ -102,6 +146,79 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.ref }}
+      - name: Token · platform config
+        id: config-token
+        if: inputs.app-config != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: platform-workflows
+          permission-contents: read
+      - name: Checkout platform config
+        if: inputs.app-config != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/platform-workflows
+          ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+          token: ${{ steps.config-token.outputs.token }}
+          path: platform-config
+          persist-credentials: false
+          sparse-checkout: |
+            env-vars
+            secrets-hv
+            secrets-kv
+      - name: Resolve config files
+        id: config
+        if: inputs.app-config != ''
+        env:
+          APP: ${{ inputs.app-config }}
+          ENVIRONMENT: ${{ inputs.config-environment }}
+          PROVIDER: ${{ inputs.secrets-provider }}
+          PLATFORM: ios
+        run: |
+          set -euo pipefail
+          [[ "$APP" =~ ^[a-z0-9][a-z0-9-]{0,40}$ ]] || { echo "::error::app-config inválido (kebab-case)"; exit 1; }
+          [[ "$ENVIRONMENT" =~ ^(desarrollo|calidad|produccion)$ ]] || { echo "::error::config-environment debe ser desarrollo | calidad | produccion"; exit 1; }
+          [[ "$PROVIDER" =~ ^(hv|kv|none)$ ]] || { echo "::error::secrets-provider debe ser hv | kv | none"; exit 1; }
+          files() { local f; for f in "platform-config/$1/mobile-$PLATFORM.yml" "platform-config/$1/apps/$APP.yml"; do [[ ! -f "$f" ]] || echo "$f"; done; }
+          VARS=$(files env-vars); SECRETS=""
+          [[ "$PROVIDER" == "none" ]] || SECRETS=$(files "secrets-$PROVIDER")
+          [[ -n "$VARS" ]] || echo "::warning::No hay env-vars/mobile-$PLATFORM.yml ni env-vars/apps/$APP.yml"
+          if [[ "$PROVIDER" != "none" && -z "$SECRETS" ]]; then echo "::error::No hay secrets-$PROVIDER/mobile-$PLATFORM.yml ni secrets-$PROVIDER/apps/$APP.yml"; exit 1; fi
+          D="EOF_$(openssl rand -hex 8)"
+          { echo "vars<<$D"; echo "$VARS"; echo "$D"; echo "secrets<<$D"; echo "$SECRETS"; echo "$D"; } >> "$GITHUB_OUTPUT"
+          { echo "### Configuración de plataforma · $APP · $ENVIRONMENT"; echo "Variables: ${VARS//$'\n'/, }"; echo; echo "Secretos ($PROVIDER): ${SECRETS//$'\n'/, }"; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Load vars
+        if: inputs.app-config != '' && steps.config.outputs.vars != ''
+        uses: cvch29/platform-actions/shared/load-vars@main
+        with:
+          config-files: ${{ steps.config.outputs.vars }}
+          environment: ${{ inputs.config-environment }}
+      - name: Load secrets · HashiCorp Vault
+        if: inputs.app-config != '' && inputs.secrets-provider == 'hv'
+        uses: cvch29/platform-actions/shared/load-secrets@main
+        with:
+          config-files: ${{ steps.config.outputs.secrets }}
+          vault-url: ${{ vars.VAULT_URL }}
+          vault-prefix: ${{ vars.VAULT_PREFIX }}
+          role-id: ${{ secrets.VAULT_ROLE_ID }}
+          secret-id: ${{ secrets.VAULT_SECRET_ID }}
+      - name: Azure login · Key Vault
+        if: inputs.app-config != '' && inputs.secrets-provider == 'kv'
+        uses: cvch29/platform-actions/shared/azure-login@main
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Load secrets · Key Vault
+        if: inputs.app-config != '' && inputs.secrets-provider == 'kv'
+        uses: cvch29/platform-actions/shared/load-secrets-kv@main
+        with:
+          config-files: ${{ steps.config.outputs.secrets }}
+          environment: ${{ inputs.config-environment }}
       - name: RN prebuild
         if: inputs.framework == 'react-native'
         uses: cvch29/platform-actions/domains/mobile/react-native/setup@main

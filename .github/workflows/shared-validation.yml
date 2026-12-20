@@ -111,7 +111,7 @@ on:
         description: "Proxy Go de Nexus."
         value: ${{ jobs.validation.outputs.nexus-goproxy-url }}
       registry:
-        description: "Login server de ACR."
+        description: "Login server de ACR del ambiente (prod: ACR_LOGIN_SERVER_PROD si existe)."
         value: ${{ jobs.validation.outputs.registry }}
       platform-client-id:
         description: "Client ID de la GitHub App de plataforma (variable PLATFORM_APP_CLIENT_ID)."
@@ -245,6 +245,12 @@ jobs:
       platform-charts-ref: ${{ steps.cfg.outputs.platform-charts-ref }}
       testing-ref: ${{ steps.cfg.outputs.testing-ref }}
       chaos-ref: ${{ steps.cfg.outputs.chaos-ref }}
+      # resolved-environment: ${{ steps.resolve-env.outputs.environment }}
+      # runner-devsecops: ${{ steps.resolve-runners.outputs.runner_devsecops }}
+      # runner-ncd: ${{ steps.resolve-runners.outputs.runner_ncd }}
+      # runner-mobile: ${{ steps.resolve-runners.outputs.runner_mobile }}
+      # runner-ncd-general: ${{ steps.resolve-runners.outputs.runner_ncd_general }}
+      # vault-prefix: ${{ steps.resolve-vault.outputs.vault_prefix }}
     steps:
       - name: Check context
         id: ctx
@@ -299,7 +305,7 @@ jobs:
               EXPECTED="${REF#*/}"; EXPECTED="${EXPECTED#v}"; [[ "$REF" != hotfix/* ]] || HOTFIX=true
               ENVIRONMENT=qa ;;
             prod)
-              [[ "$EVENT" == "workflow_dispatch" ]] || { echo "::error::prod: solo workflow_dispatch (prod.yml con la versión certificada vX.Y.Z)"; exit 1; }
+              [[ "$EVENT" == "workflow_dispatch" ]] || { echo "::error::prod: solo workflow_dispatch (workflow-prod.yml con la versión certificada vX.Y.Z)"; exit 1; }
               ENVIRONMENT=prod ;;
             rollback)
               [[ "$EVENT" == "workflow_dispatch" ]] || { echo "::error::rollback: solo workflow_dispatch"; exit 1; }
@@ -314,6 +320,26 @@ jobs:
             echo "environment=$ENVIRONMENT"; echo "label=$LABEL"; echo "expected-version=$EXPECTED"; echo "hotfix=$HOTFIX"
             echo "require-squad=$SQUAD"; echo "allow-bots=$BOTS"
           } >> "$GITHUB_OUTPUT"
+
+      # - name: Resolve · environment
+      #   id: resolve-env
+      #   uses: cvch29/platform-actions/shared/resolve/environment@main
+      #   with:
+      #     environment: ${{ inputs.stage == 'prod' && 'produccion' || inputs.stage == 'release' && 'calidad' || inputs.stage == 'dev' && 'desarrollo' || '' }}
+      #     github-ref: ${{ github.ref }}
+      #     github-ref-name: ${{ github.ref_name }}
+
+      # - name: Resolve · runner groups
+      #   id: resolve-runners
+      #   uses: cvch29/platform-actions/shared/resolve/runner-groups@main
+      #   with:
+      #     environment: ${{ steps.resolve-env.outputs.environment }}
+
+      # - name: Resolve · vault prefix
+      #   id: resolve-vault
+      #   uses: cvch29/platform-actions/shared/resolve/vault-prefix@main
+      #   with:
+      #     environment: ${{ steps.resolve-env.outputs.environment }}
 
       - name: Check config
         id: cfg
@@ -331,6 +357,7 @@ jobs:
           NEXUS_PYPI_URL: ${{ vars.NEXUS_PYPI_URL || '' }}
           NEXUS_GOPROXY_URL: ${{ vars.NEXUS_GOPROXY_URL || 'https://nexus.mi-dominio.internal/repository/go-proxy' }}
           ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER || 'miacr.azurecr.io' }}
+          ACR_LOGIN_SERVER_PROD: ${{ vars.ACR_LOGIN_SERVER_PROD || '' }}
           PLATFORM_APP_CLIENT_ID: ${{ vars.PLATFORM_APP_CLIENT_ID || '' }}
           AKS_RG_DEV: ${{ vars.AKS_RESOURCE_GROUP_DEV || 'rg-aks-dev' }}
           AKS_DEV: ${{ vars.AKS_CLUSTER_NAME_DEV || 'aks-platform-dev' }}
@@ -386,6 +413,8 @@ jobs:
             echo "::warning::Sin NEXUS_USERNAME/NEXUS_PASSWORD: dependencias desde registries públicos"
             NEXUS_MAVEN_URL=""; NEXUS_NPM_URL=""; NEXUS_PYPI_URL=""; NEXUS_GOPROXY_URL=""
           fi
+          REGISTRY="$ACR_LOGIN_SERVER"
+          [[ "$ENVIRONMENT" != "prod" || -z "$ACR_LOGIN_SERVER_PROD" ]] || REGISTRY="$ACR_LOGIN_SERVER_PROD"
           case "$ENVIRONMENT" in
             dev)  AKS_RG="$AKS_RG_DEV";  AKS="$AKS_DEV";  FUNC_RG="$FUNC_RG_DEV" ;;
             qa)   AKS_RG="$AKS_RG_QA";   AKS="$AKS_QA";   FUNC_RG="$FUNC_RG_QA" ;;
@@ -397,7 +426,7 @@ jobs:
             echo "sonar-host-url=$SONAR_HOST_URL"; echo "sonar-project-key=${OWNER}_${SERVICE}"
             echo "nexus-maven-url=$NEXUS_MAVEN_URL"; echo "nexus-npm-url=$NEXUS_NPM_URL"
             echo "nexus-pypi-url=$NEXUS_PYPI_URL"; echo "nexus-goproxy-url=$NEXUS_GOPROXY_URL"
-            echo "registry=$ACR_LOGIN_SERVER"; echo "platform-client-id=$CLIENT_ID"
+            echo "registry=$REGISTRY"; echo "platform-client-id=$CLIENT_ID"
             echo "aks-resource-group=$AKS_RG"; echo "aks-cluster-name=$AKS"; echo "func-resource-group=$FUNC_RG"
             echo "aks-resource-group-dev=$AKS_RG_DEV"; echo "aks-cluster-name-dev=$AKS_DEV"
             echo "aks-resource-group-qa=$AKS_RG_QA"; echo "aks-cluster-name-qa=$AKS_QA"

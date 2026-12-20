@@ -36,15 +36,15 @@ Los mobile ya no reciben `stack` ni `platform` (rollback): van fijos en cada orq
 **Mismo modelo en TBD y GitFlow, en todas las familias (incluidas librerías):**
 
 ```
-release.yml  release/X.Y.Z | hotfix/X.Y.Z → rc vX.Y.Z-rc.N → qa → pruebas → gates
+workflow-release.yml  release/X.Y.Z | hotfix/X.Y.Z → rc vX.Y.Z-rc.N → qa → pruebas → gates
              → QA sign-off (environment release, aprueba QA) → tag vX.Y.Z + Release pre-release   = versión certificada
-prod.yml     manual, release-tag vX.Y.Z (o "Use workflow from" = el tag) → readiness → aprobación prod → prod → Release Latest
+workflow-prod.yml     manual, release-tag vX.Y.Z (o "Use workflow from" = el tag) → readiness → aprobación prod → prod → Release Latest
 ```
 
 - El tag final **solo** lo crea el sign-off de QA con la App de plataforma, después de los gates; prod solo despliega esos tags (`release-readiness` exige el Release en pre-release creado por la App).
 - Una versión certificada no admite más rc: un arreglo posterior es `X.Y.(Z+1)` (`version-resolve` falla si `vX.Y.Z` ya existe).
-- GitFlow: `prod.yml` pasa `require-merged-to: main` (el PR `release/*` → `main` debe estar completo) y `backmerge-to: develop`.
-- Los `prod.yml` usan `run-name: prod <versión>`: `fleet-approve.sh` (platform-selfservice) identifica así la versión de cada run.
+- GitFlow: `workflow-prod.yml` pasa `require-merged-to: main` (el PR `release/*` → `main` debe estar completo) y `backmerge-to: develop`.
+- Los `workflow-prod.yml` usan `run-name: prod <versión>`: `fleet-approve.sh` (platform-selfservice) identifica así la versión de cada run.
 
 ### Forma de todo pipeline
 
@@ -53,7 +53,7 @@ prod.yml     manual, release-tag vX.Y.Z (o "Use workflow from" = el tag) → rea
 | PR / nocturno / manual | `validation` → `pr-lint` (solo `pull_request`) · `quality` (ms) / `build` (fn, mobile) · `security` (`security-<familia>`) · `api-contract` (ms) → `gate` |
 | dev | `validation` → `build` (ms: runtime + IaC `dev` + imagen publicada · fn: zip · mobile: `build-android` / `build-ios`) → deploy dev → … |
 | release | `validation` → `build` (ms: IaC `qa prod`) → tag rc → deploy qa → pruebas → gates → **QA sign-off** (environment `release` → promoción del artefacto + tag `vX.Y.Z` + Release pre-release) |
-| prod | `validation` (release readiness de `vX.Y.Z`) → deploy prod (aprobación → despliegue + smoke; library: publicación del paquete) → publicar Release (Latest) → back-merge (GitFlow). Sin build: se despliega el artefacto del rc certificado |
+| prod | `validation` (release readiness de `vX.Y.Z`) → deploy prod (aprobación → despliegue + smoke; library: publicación del paquete) → publicar Release (Latest) → back-merge (GitFlow). Microservicios (AKS y OCP): `build` del tag `vX.Y.Z` con la imagen en el ACR de prod antes de abrir el cambio y desplegar. Functions: sin build, se despliega el zip del rc certificado. Móvil: compila el tag |
 | rollback | `validation` → resolve (versión destino) → rollback (sin build) |
 
 ### `validation` (`shared-validation.yml`)
@@ -67,7 +67,7 @@ Un solo job, el único que lee `vars.*` y comprueba secretos. Recibe `stage` (`p
 | Ejecutor | `shared/actor-validate`: push → permiso write/maintain/admin; `workflow_dispatch`, prod y rollback → miembro de un equipo de la tribu dueña (`<tribu>-dev`, `-dev-lt` o `-qa`, desde la custom property o topic `tribu`), de `PLATFORM_OPERATOR_TEAM` (`operator-glb`) o de `PLATFORM_ADMIN_TEAM` (`devsecops-glb`); bots solo de `PIPELINE_TRUSTED_BOTS` o el de la App de pipelines (cherry-pick directo, merges automáticos), y nunca en prod/rollback; `schedule` = sistema |
 | Environments | Existe el GitHub Environment destino (release, todas las familias: `qa` y `release`) |
 | Cambios | PR y dev: app / CI / docs (`changed-files`); dev sin cambios de app no construye |
-| Versión | dev `vX.Y.Z-dev.N` (X.Y.Z = la del CHANGELOG o, si ya se liberó, la siguiente según los commits desde su tag, igual que release-cut; N = número de run de `dev.yml`) · release `vX.Y.Z-rc.N` (versión de la rama `release/X.Y.Z` o `release/vX.Y.Z`; el pipeline agrega la `v` a los tags) · prod: `vX.Y.Z` (input `release-tag` o el tag del run) + **release readiness** (tag y Release pre-release de la App, rc de origen, integrado en `main` en GitFlow) → `final-tag`, `rc-tag` |
+| Versión | dev `vX.Y.Z-dev.N` (X.Y.Z = la del CHANGELOG o, si ya se liberó, la siguiente según los commits desde su tag, igual que release-cut; N = número de run de `workflow-dev.yml`) · release `vX.Y.Z-rc.N` (versión de la rama `release/X.Y.Z` o `release/vX.Y.Z`; el pipeline agrega la `v` a los tags) · prod: `vX.Y.Z` (input `release-tag` o el tag del run) + **release readiness** (tag y Release pre-release de la App, rc de origen, integrado en `main` en GitFlow) → `final-tag`, `rc-tag` |
 | PR | gitleaks (commits del PR; historial completo de noche/manual) · linters de `.github/` si cambió (también en dev) |
 
 Cambiar Sonar o Nexus para toda la organización = cambiar una variable de org (o el default aquí).
@@ -85,7 +85,7 @@ El job `gate` (`PR / PR gate`) es el único check requerido: exige `validation` 
 
 ### Dónde se verifica el código
 
-Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks corren **solo en `workflow-<familia>-pr`** (uno por familia, para que cada servicio vea solo los jobs de su tecnología): en cada PR, cada noche sobre la rama por defecto (`schedule` en el `pr.yml` del servicio, escalonado por repo) y a demanda (`workflow_dispatch`, cualquier rama). Los pipelines `dev` y `release` de las tres familias ya no las repiten: solo empaquetan lo verificado — backend-ms con `backend-ms-{aks|ocp}-build.yml` (un solo job: runtime → Helm por ambiente + Kyverno + Hadolint → imagen con Trivy, firma y SBOM), backend-fun con `backend-fun-build.yml` (solo el zip), mobile con `mobile-<plataforma>-package.yml` (binarios firmados) y library con `library-publish.yml`. Todos los `workflow-<familia>-pr` tienen el mismo grafo: `validation` → `pr-lint` · `quality` (`quality-<familia>`) · `security` → `PR gate`.
+Pruebas unitarias, SonarQube, CodeQL/SCA y gitleaks corren **solo en `workflow-<familia>-pr`** (uno por familia, para que cada servicio vea solo los jobs de su tecnología): en cada PR, cada noche sobre la rama por defecto (`schedule` en el `workflow-pr.yml` del servicio, escalonado por repo) y a demanda (`workflow_dispatch`, cualquier rama). Los pipelines `dev` y `release` de las tres familias ya no las repiten: solo empaquetan lo verificado — backend-ms con `backend-ms-{aks|ocp}-build.yml` (un solo job: runtime → Helm por ambiente + Kyverno + Hadolint → imagen con Trivy, firma y SBOM), backend-fun con `backend-fun-build.yml` (solo el zip), mobile con `mobile-<plataforma>-package.yml` (binarios firmados) y library con `library-publish.yml`. Todos los `workflow-<familia>-pr` tienen el mismo grafo: `validation` → `pr-lint` · `quality` (`quality-<familia>`) · `security` → `PR gate`.
 
 Esto se sostiene con dos condiciones:
 
@@ -107,18 +107,18 @@ Los fixes a `release/*` o `hotfix/*` entran por PR, así que también pasan por 
 | | `quality-mobile-android.yml` · `quality-mobile-ios.yml` · `quality-mobile-react-native.yml` | PR / nocturno / manual de mobile: Android Lint + JUnit + JaCoCo · xcodebuild test + xccov + SwiftLint (macOS) · tsc + eslint + jest + expo-doctor, y Sonar; con `e2e/e2e.yaml`, también `testing-automation/e2e-mocks` (pruebas e2e de la app contra los contratos del backend) |
 | | `quality-library.yml` | PR / nocturno / manual de librerías: build + pruebas + cobertura + Sonar + lint (Checkstyle en maven, `npm run lint` en npm) (`stack: maven \| gradle \| npm`) |
 | security | `security-backend-ms.yml` · `security-backend-fun.yml` | CodeQL del stack + Dependency Review + Trivy SCA |
-| | `security-mobile-android.yml` · `security-mobile-ios.yml` · `security-mobile-react-native.yml` | CodeQL compilando el nativo (Gradle `gradle-task` / Xcode) + mobsfscan + SCA. Android: el árbol de dependencias de Gradle se envía al Dependency Graph (`gradle/actions/dependency-submission`) para que Dependency Review lo reconozca (el job `security` del orquestador y el `pr.yml` del repo necesitan `contents: write`) |
+| | `security-mobile-android.yml` · `security-mobile-ios.yml` · `security-mobile-react-native.yml` | CodeQL compilando el nativo (Gradle `gradle-task` / Xcode) + mobsfscan + SCA. Android: el árbol de dependencias de Gradle se envía al Dependency Graph (`gradle/actions/dependency-submission`) para que Dependency Review lo reconozca (el job `security` del orquestador y el `workflow-pr.yml` del repo necesitan `contents: write`) |
 | | `security-library.yml` | CodeQL (maven: Maven · gradle: wrapper · npm: sin compilar) + Dependency Review + Trivy SCA |
-| | CodeQL (todos) | Archivo de análisis de plataforma por dominio y tecnología (`platform-actions/security/codeql-config/<dominio>/<tecnología>/`): `pr.yml` en el PR y `analysis.yml` en el nocturno / manual |
+| | CodeQL (todos) | Archivo de análisis de plataforma por dominio y tecnología (`platform-actions/security/codeql-config/<dominio>/<tecnología>/`): `workflow-pr.yml` en el PR y `analysis.yml` en el nocturno / manual |
 | | `security-dast.yml` | DAST en qa según `DAST_ENGINE` del repo: ZAP, Fortify ScanCentral DAST (espera el escaneo; resultados y política en SSC) o Fortify on Demand DAST Automated (asíncrono). Sin `DAST_ENGINE` no escanea |
 | library | `library-publish.yml` | Publica en GitHub Packages (`packages: write` con `GITHUB_TOKEN`). `stage: dev \| qa \| prod` = environment: dev `X.Y.Z-dev.N` (npm dist-tag `dev`) · qa `X.Y.Z-rc.N` (`rc`) · prod `X.Y.Z` desde el commit del tag certificado (`latest`); el tag y el Release los crea el sign-off de QA y `workflow-library-prod` publica el Release. Idempotente en maven y npm (versión ya publicada = no re-sube). maven: `versions:set` + `deploy -DaltDeploymentRepository` · gradle: `-Pversion` + init script con el repo `GitHubPackages` (el proyecto aplica `maven-publish`) · npm: el `name` debe ser `@<owner>/…` |
 | backend-ms | `backend-ms-aks-build.yml` · `backend-ms-ocp-build.yml` | Solo dev / release: job `build` único · `stack: java \| nodejs \| golang` · runtime (sin pruebas: ya corrieron en `quality-backend-ms`) → Helm `values-<env>` + Kyverno + Hadolint + Trivy config → imagen runtime + Trivy → push + SBOM + firma + Port |
 | | `backend-ms-aks-deploy.yml` · `backend-ms-ocp-deploy.yml` | GitOps en AKS + Argo Rollouts + smoke · OCP: **esqueleto** que falla con aviso hasta definir el despliegue. El build OCP hoy publica en el mismo registry que AKS |
 | backend-fun | `backend-fun-build.yml` · `backend-fun-deploy.yml` | Solo dev / release: zip Run-From-Package (pruebas y Sonar en `quality-backend-fun`) · deploy por ambiente, slot staging + smoke + swap en prod |
 | backend-api | `backend-api-contract.yml` · `backend-api-publish.yml` | Spectral + oasdiff · import en APIM |
-| mobile | `mobile-android-package.yml` · `mobile-ios-package.yml` | Binarios firmados + `build-info-<plataforma>.json`; `framework: native \| react-native` (react-native hace `expo prebuild` y usa ambos). Job `Build` (firma); con `dynatrace-app-id` o `crashlytics-app-id` deja el artifact `symbols-<plataforma>` y las salidas `has-dynatrace` / `has-crashlytics`. El tamaño de los binarios queda en el resumen (`app-size`) |
+| mobile | `mobile-android-package.yml` · `mobile-ios-package.yml` | Binarios firmados + `build-info-<plataforma>.json`; `framework: native \| react-native` (react-native hace `expo prebuild` y usa ambos). Job `Build` (firma); input `ref` para que prod compile el tag certificado; con `dynatrace-app-id` o `crashlytics-app-id` deja el artifact `symbols-<plataforma>` y las salidas `has-dynatrace` / `has-crashlytics`. El tamaño de los binarios queda en el resumen (`app-size`) |
 | | `mobile-android-symbols.yml` · `mobile-ios-symbols.yml` | Solo en release (`release/X.Y.Z`): lo llama el orquestador en paralelo a la distribución (`symbols-<plataforma>`); en dev el build no recolecta símbolos. sube a Dynatrace el artifact `symbols-<plataforma>` (android `mapping.txt` · ios dSYM del build App Store, en el runner macOS) y con `crashlytics-app-id` (orquestador: `crashlytics: true` + `firebase-app-id-<plataforma>`) a Firebase Crashlytics (android: mapping + mapping file id compilado por el plugin de Gradle de Crashlytics, que debe tener `mappingFileUploadEnabled = false`, y `.so` nativas; ios: dSYM con `upload-symbols` del SDK). Ni el token de Dynatrace ni la identidad de GCP entran al build: viven solo en este workflow |
-| | `mobile-android-distribute.yml` · `mobile-ios-distribute.yml` | Un job por destino (`dev \| qa \| prod \| halt`), sin job previo de validación: cada uno valida sus inputs y secretos en su primer step: `firebase` (dev/qa; APK obligatorio con `firebase-app-id-android`, IPA ad hoc si existe) · `kobiton` (solo qa, es decir `release/X.Y.Z`; APK / IPA ad hoc al App Repository, outputs `kobiton-app` = `kobiton-store:v<id>`, `kobiton-app-id`, `kobiton-version-id`) · `store` (qa: Play internal / TestFlight · prod: promote / App Store · halt). Cada job recibe solo sus secretos y se reintenta por separado |
+| | `mobile-android-distribute.yml` · `mobile-ios-distribute.yml` | Un job por destino (`dev \| qa \| prod \| halt`), sin job previo de validación: cada uno valida sus inputs y secretos en su primer step: `firebase` (dev/qa; APK obligatorio con `firebase-app-id-android`, IPA ad hoc si existe) · `kobiton` (solo qa, es decir `release/X.Y.Z`; APK / IPA ad hoc al App Repository, outputs `kobiton-app` = `kobiton-store:v<id>`, `kobiton-app-id`, `kobiton-version-id`) · `store` (qa: Play internal / TestFlight con el build del rc · prod: sube el AAB / IPA compilado en prod a Play production con rollout / App Store · halt). Cada job recibe solo sus secretos y se reintenta por separado |
 | | `mobile-android-rollout-advance.yml` | Programado desde las apps Android / RN: recomienda avanzar, esperar o detener el rollout de Play según Android Vitals; con `MOBILE_ROLLOUT_MODE=auto` lo aplica |
 | testing | `testing-backend-ms-regression.yml` · `testing-backend-fun-regression.yml` | Karate @regression · ms: port-forward al Service en AKS · fun: URL de la Function + llave de función |
 | | `testing-backend-ms-performance.yml` · `testing-backend-fun-performance.yml` | k6-operator en el AKS de qa · ms: Service interno · fun: URL de la Function |
@@ -135,13 +135,27 @@ Los fixes a `release/*` o `hotfix/*` entran por PR, así que también pasan por 
 | imágenes de runner | `platform-runner-image.yml` | Construye, prueba y escanea una imagen de `platform-runner-images`; con `publish`, la sube al ACR firmada y con SBOM |
 | | `platform-terraform-test.yml` | Terratest en una suscripción de pruebas: despliega, comprueba y destruye |
 
+### Variables y secretos de las apps (`env-vars/`, `secrets-hv/`, `secrets-kv/`)
+
+La configuración de las apps vive versionada en este repo, con historial y revisión por PR:
+
+| Carpeta | Contenido | Action |
+|---|---|---|
+| `env-vars/` | Variables no secretas: `defaults` + `environments.<desarrollo\|calidad\|produccion>` | `shared/load-vars` |
+| `secrets-hv/` | Qué secretos leer de HashiCorp Vault (`vault.path`) y cómo exponerlos (`env`, `output` text / file, `quoted`, `decoding: base64`) | `shared/load-secrets` |
+| `secrets-kv/` | Lo mismo para Azure Key Vault: `keyvault.names.<ambiente>` (o `keyvault.name`) y claves con guiones (Key Vault no admite `_`) | `shared/load-secrets-kv` |
+
+Por plataforma hay un archivo base (`mobile-android.yml`, `mobile-ios.yml`) y, por app, `apps/<app>.yml`, que lo sobrescribe. Los pipelines móviles los cargan **antes de compilar** cuando el caller pasa `app-config: <app>` (y `secrets-provider: hv | kv | none`, default `hv`); el ambiente sale de la etapa: dev → `desarrollo`, release → `calidad`, prod → `produccion`. Se leen de `main` de este repo (o de `PLATFORM_CONFIG_REF`). En Android, si los secretos entregan `ANDROID_STORE_FILE` / `ANDROID_STORE_PWD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PWD`, se firman con ellos en vez de los secretos `ANDROID_KEYSTORE_*` de GitHub.
+
+Requisitos: **hv** → variables `VAULT_URL`, `VAULT_PREFIX` y secretos `VAULT_ROLE_ID`, `VAULT_SECRET_ID`; **kv** → secretos `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` de una identidad con *Key Vault Secrets User*. La App de plataforma necesita *Contents: read* sobre `platform-workflows`.
+
 ### Versión certificada (tag final) y GitHub Release
 
 El tag `vX.Y.Z` se crea en el pipeline de **release**, después de los gates y de la **aprobación de QA**; el Release se marca **Latest** solo **después de verificar prod**:
 
 1. `gates` (release): regresión, k6, chaos y DAST en verde (según la familia). Si fallan, el sign-off ni se ofrece.
 2. `qa-signoff` (`platform-release-promote`, environment **`release`**, reviewers: `<tribu>-qa`): comprueba que el rc sea el último de su versión, promueve la imagen del rc a `vX.Y.Z` con el mismo digest (backend-ms) y, con el token de la App de plataforma, `shared/release-tag` crea el tag sobre el commit del rc y el Release como **pre-release** (Functions y mobile: con los assets del rc, sha256 verificado).
-3. `prod.yml` → `validation`: `release-readiness` exige que el tag exista, que su Release siga en pre-release y lo haya creado la App (un tag creado a mano no se despliega), resuelve el rc de origen y, en GitFlow, que el commit esté en `main`.
+3. `workflow-prod.yml` → `validation`: `release-readiness` exige que el tag exista, que su Release siga en pre-release y lo haya creado la App (un tag creado a mano no se despliega), resuelve el rc de origen y, en GitFlow, que el commit esté en `main`.
 4. Deploy de prod con aprobación del environment **prod** (`backend-ms-aks-deploy` · `backend-fun-deploy` · `mobile-<plataforma>-distribute` · `library-publish`), verificación y smoke.
 5. `publish` (`platform-release-publish`): solo si prod pasó, `shared/release-publish` marca el Release como **Latest** y registra en Port `released`.
 
@@ -151,7 +165,7 @@ Integraciones (cada una se activa al definir su variable; sin ella el flujo no c
 - **Ivanti** (`IVANTI_BASE_URL`): `change-open` antes del deploy de prod y `change-close` después (`platform-change.yml`).
 - **Teams** (`TEAMS_WEBHOOK_URL`): sign-off de QA, prod publicado, prod fallido o no ejecutado, drift de Terraform y credenciales por vencer.
 
-Si prod falla, el Release queda en pre-release y se reintenta ejecutando `prod.yml` con la misma versión. Si `vX.Y.Z` ya está publicada, prod se niega: para volver atrás se usa `rollback`. Si hace falta un cambio de código después del sign-off, sale como `vX.Y.(Z+1)`. Un sign-off que espera aprobación vence a los 30 días (límite de GitHub): se re-ejecuta el job `QA sign-off` del run o se lanza un nuevo release.
+Si prod falla, el Release queda en pre-release y se reintenta ejecutando `workflow-prod.yml` con la misma versión. Si `vX.Y.Z` ya está publicada, prod se niega: para volver atrás se usa `rollback`. Si hace falta un cambio de código después del sign-off, sale como `vX.Y.(Z+1)`. Un sign-off que espera aprobación vence a los 30 días (límite de GitHub): se re-ejecuta el job `QA sign-off` del run o se lanza un nuevo release.
 
 Requisito: la App de plataforma necesita **Contents: write** en los repos de servicio. El ruleset `platform-tags` ya permite crear `v*` (solo bloquea borrar y mover). Environment `prod`: deployment refs `main` y tags `v*` (`github-repo-environments`).
 
@@ -162,12 +176,12 @@ En TBD los fixes van primero a `main`. Para llevar un fix a la rama de estabiliz
 1. El PR a `main` se titula `fix(...): ... [TICKET]` y lleva uno de estos labels **antes del merge**:
    - `cherry-pick`: todas las ramas `release/X.Y.Z` activas, es decir, cuyo `vX.Y.Z` aún no está publicado.
    - `cherry-pick/X.Y.Z`: esa rama concreta.
-2. Al fusionarse, el push a `main` dispara `dev.yml`. En TBD, `workflow-<familia>-dev` tiene un job **`cherry-pick`** en paralelo a build/deploy (no los bloquea) que llama a `shared-cherry-pick.yml`. Este busca el PR que fusionó el commit y, si tiene el label, aplica el cambio en `release/X.Y.Z`:
+2. Al fusionarse, el push a `main` dispara `workflow-dev.yml`. En TBD, `workflow-<familia>-dev` tiene un job **`cherry-pick`** en paralelo a build/deploy (no los bloquea) que llama a `shared-cherry-pick.yml`. Este busca el PR que fusionó el commit y, si tiene el label, aplica el cambio en `release/X.Y.Z`:
    - **Sin conflictos:** la App agrega el commit **directo** en `release/X.Y.Z`, sin PR (el código ya se revisó en el PR a `main`). Lleva el título del PR original y la marca `(cherry picked from commit <sha>)`, y el PR original recibe un comentario con el sha.
    - El commit lo crea la App por la API, así que queda firmado.
    - La entrada del CHANGELOG se copia bajo `## [X.Y.Z]` / `### Fixed` de la rama.
    - Si el ruleset rechaza el push (la App no está en su bypass), abre el PR `hotfix/<X.Y.Z>-pr-<N> → release/X.Y.Z` con auto-merge (squash), como con `on-clean: pr`.
-3. Ese push a `release/*` dispara `release.yml`, que genera el `rc.N+1`, y el flujo sigue: qa → gates → prod.
+3. Ese push a `release/*` dispara `workflow-release.yml`, que genera el `rc.N+1`, y el flujo sigue: qa → gates → prod.
 
 No requiere ningún workflow extra en el repo del servicio: todo vive en los pipelines centrales.
 
@@ -179,7 +193,7 @@ No requiere ningún workflow extra en el repo del servicio: todo vive en los pip
 
 **A demanda: platform-selfservice → `github-repo-cherry-pick`** (repositorio + número del PR). Sirve si el label se puso después del merge, para reintentar o para elegir otra rama (`target-branch`). Corre con la App de selfservice, que no está en el bypass, así que siempre abre PR (`on-clean: pr`). Es idempotente: si el PR de cherry-pick ya existe o el cambio ya está en la rama, no hace nada.
 
-**Controles:** el commit directo pasa por *Check branch base* de `release.yml` (commit firmado de la App). En un PR `hotfix/* → release/*`, `pr-governance` exige al menos un commit con la marca `(cherry picked from commit <sha>)` y que cada sha marcado ya esté en `main`. Los commits sin marca encima (resolución de conflictos) se permiten y se listan para la revisión. En cualquier PR, bloquea marcas de conflicto sin resolver.
+**Controles:** el commit directo pasa por *Check branch base* de `workflow-release.yml` (commit firmado de la App). En un PR `hotfix/* → release/*`, `pr-governance` exige al menos un commit con la marca `(cherry picked from commit <sha>)` y que cada sha marcado ya esté en `main`. Los commits sin marca encima (resolución de conflictos) se permiten y se listan para la revisión. En cualquier PR, bloquea marcas de conflicto sin resolver.
 
 **Excepción: bug que solo existe en la release.** Si en `main` ese código ya cambió y el fix no aplica, se abre un PR `fix/* → release/X.Y.Z` directo. `pr-governance` solo lo acepta con el label `release-only`, puesto por alguien con rol *maintain* o *admin* que no sea el autor del PR. Tras poner el label, se re-ejecuta el check (lee los labels en vivo).
 
@@ -194,7 +208,7 @@ No requiere ningún workflow extra en el repo del servicio: todo vive en los pip
 | GitFlow · `release` | `develop` | `release/X.Y.Z` | Por commits (igual que TBD) | Como TBD, con el PR `chore(release)` a `develop` |
 | GitFlow · `hotfix` | Tag publicado (en `main`) | `hotfix/X.Y.Z` | Patch siguiente | Sección vacía; los fixes entran por PR `fix/* → hotfix/X.Y.Z` |
 
-- La rama nueva dispara `release.yml`: `vX.Y.Z-rc.1` → qa → gates → prod.
+- La rama nueva dispara `workflow-release.yml`: `vX.Y.Z-rc.1` → qa → gates → prod.
 - Hotfix de una versión en producción: release-cut `hotfix`, el fix a `main`, y `github-repo-cherry-pick` con `target-branch: release/X.Y.Z` (o el label `cherry-pick/X.Y.Z`). Cada cherry-pick genera el siguiente rc.
 - Rechaza versiones no mayores que la última publicada, ramas o tags `vX.Y.Z` ya existentes y un `[Unreleased]` vacío. Avisa si hay otras ramas release activas.
 - Si `version` se deja vacía y no hay versiones publicadas, usa la primera versión del CHANGELOG (primer release).

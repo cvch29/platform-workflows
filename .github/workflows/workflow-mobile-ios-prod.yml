@@ -23,11 +23,31 @@ on:
         type: string
         required: false
         default: ""
+      app-config:
+        description: "Configuración de plataforma de la app en platform-workflows (env-vars/apps/<app-config>.yml, secrets-<proveedor>/apps/<app-config>.yml). Vacío = no carga variables ni secretos de plataforma."
+        type: string
+        required: false
+        default: ""
+      secrets-provider:
+        description: "Origen de los secretos de la app: hv (HashiCorp Vault) | kv (Azure Key Vault) | none."
+        type: string
+        required: false
+        default: "hv"
       ios-bundle-id:
         description: "Bundle identifier iOS."
         type: string
         required: false
         default: ""
+      apple-team-id:
+        description: "Apple Team ID (prod compila el IPA)."
+        type: string
+        required: false
+        default: ""
+      ios-scheme:
+        description: "Scheme de Xcode."
+        type: string
+        required: false
+        default: "App"
 
 permissions:
   contents: read
@@ -63,45 +83,44 @@ jobs:
       IVANTI_API_KEY: ${{ secrets.IVANTI_API_KEY }}
       TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
 
-  build-info:
-    name: Read RC builds
-    needs: validation
-    runs-on: ${{ needs.validation.outputs.runner }}
-    timeout-minutes: 3
+  build-ios:
+    name: Build ios
+    needs: [validation, change-open]
     permissions:
       contents: read
-    outputs:
-      ios: ${{ steps.bi.outputs.ios }}
-    steps:
-      - name: Token · read release
-        id: read-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ needs.validation.outputs.platform-client-id }}
-          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-contents: read
-      - name: GitHub API client
-        uses: cvch29/platform-actions/shared/github-api@main
-      - name: Read RC build info
-        id: bi
-        env:
-          GH_TOKEN: ${{ steps.read-token.outputs.token }}
-          RC: ${{ needs.validation.outputs.rc-tag }}
-          REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          github_api() { bash "$GITHUB_API_SH" "$@"; }
-          github_api release download "$RC" --repo "$REPO" --pattern 'build-info-*.json' --dir bi
-          for p in ios; do
-            [[ -f "bi/build-info-$p.json" ]] || { echo "::error::El rc $RC no tiene build-info-$p.json"; exit 1; }
-            echo "$p=$(jq -r .buildNumber "bi/build-info-$p.json")" >> "$GITHUB_OUTPUT"
-          done
+      actions: read
+      id-token: write
+    uses: cvch29/platform-workflows/.github/workflows/mobile-ios-package.yml@main
+    with:
+      framework: native
+      version-name: ${{ needs.validation.outputs.version }}
+      build-number: ${{ needs.validation.outputs.build-number }}
+      bundle-id: ${{ inputs.ios-bundle-id }}
+      dynatrace-app-id: ""
+      crashlytics-app-id: ""
+      apple-team-id: ${{ inputs.apple-team-id }}
+      ios-scheme: ${{ inputs.ios-scheme }}
+      macos-runner: ${{ needs.validation.outputs.macos-runner }}
+      ref: ${{ needs.validation.outputs.final-tag }}
+      app-config: ${{ inputs.app-config }}
+      config-environment: produccion
+      secrets-provider: ${{ inputs.secrets-provider }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+    secrets:
+      IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+      IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+      IOS_APPSTORE_PROFILE_BASE64: ${{ secrets.IOS_APPSTORE_PROFILE_BASE64 }}
+      IOS_ADHOC_PROFILE_BASE64: ${{ secrets.IOS_ADHOC_PROFILE_BASE64 }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      VAULT_ROLE_ID: ${{ secrets.VAULT_ROLE_ID }}
+      VAULT_SECRET_ID: ${{ secrets.VAULT_SECRET_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
   prod-ios:
     name: Distribute prod ios
-    needs: [validation, build-info, change-open]
+    needs: [validation, change-open, build-ios]
     permissions:
       contents: read
       id-token: write
@@ -112,7 +131,8 @@ jobs:
       service-name: ${{ needs.validation.outputs.service-name }}
       bundle-id: ${{ inputs.ios-bundle-id }}
       version-name: ${{ needs.validation.outputs.version }}
-      build-number: ${{ needs.build-info.outputs.ios }}
+      build-number: ${{ needs.validation.outputs.build-number }}
+      binaries-artifact: mobile-ios
       port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
       APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
@@ -133,6 +153,7 @@ jobs:
       source-rc-tag: ${{ needs.validation.outputs.rc-tag }}
       service-name: ${{ needs.validation.outputs.service-name }}
       artifact-kind: assets
+      assets-artifact: mobile-*
       port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
     secrets:

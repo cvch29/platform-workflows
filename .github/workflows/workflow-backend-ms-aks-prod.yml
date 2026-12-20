@@ -86,9 +86,40 @@ jobs:
     secrets:
       PACT_BROKER_TOKEN: ${{ secrets.PACT_BROKER_TOKEN }}
 
+  build:
+    name: Build
+    needs: [validation]
+    permissions:
+      contents: read
+      security-events: write
+      id-token: write
+    uses: cvch29/platform-workflows/.github/workflows/backend-ms-aks-build.yml@main
+    with:
+      stack: ${{ inputs.stack }}
+      service-name: ${{ needs.validation.outputs.service-name }}
+      version: ${{ needs.validation.outputs.final-tag }}
+      publish: true
+      environments: prod
+      runner: ${{ needs.validation.outputs.runner }}
+      registry-url: ${{ inputs.stack == 'java' && needs.validation.outputs.nexus-maven-url || (inputs.stack == 'nodejs' && needs.validation.outputs.nexus-npm-url || needs.validation.outputs.nexus-goproxy-url) }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+      platform-charts-ref: ${{ needs.validation.outputs.platform-charts-ref }}
+      registry: ${{ needs.validation.outputs.registry }}
+      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
+      ref: ${{ needs.validation.outputs.final-tag }}
+    secrets:
+      NEXUS_USERNAME: ${{ secrets.NEXUS_USERNAME }}
+      NEXUS_PASSWORD: ${{ secrets.NEXUS_PASSWORD }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_CI_PROD }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_PROD }}
+      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
+      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
+
   change-open:
     name: Change (Ivanti)
-    needs: [validation, contracts-check]
+    needs: [validation, contracts-check, build]
     permissions:
       contents: read
     uses: cvch29/platform-workflows/.github/workflows/platform-change.yml@main

@@ -1,0 +1,36 @@
+apiVersion: platform/v1
+defaults:
+  HAS_RECAPTCHA:
+    value: true
+    quoted: false
+  REALM_PATH:
+    value: alpha
+    quoted: true
+environments:
+  desarrollo:
+    AM_URL:
+      value: https://openam-mibanco-usw2-dev.id.forgerock.io/am/
+      quoted: true
+    API_URL:
+      value: https://igdev.mibanco.com.pe
+    URL:
+      value: https://homebankingdev.mibanco.com.pe
+      quoted: true
+  calidad:
+    AM_URL:
+      value: https://openam-mibanco-usw2-staging.id.forgerock.io/am/
+      quoted: true
+    API_URL:
+      value: https://igqa.mibanco.com.pe
+    URL:
+      value: https://homebankingqa.mibanco.com.pe
+      quoted: true
+  produccion:
+    AM_URL:
+      value: https://openam-mibanco-usw2.id.forgerock.io/am/
+      quoted: true
+    API_URL:
+      value: https://ig.mibanco.com.pe
+    URL:
+      value: https://homebanking.mibanco.com.pe
+      quoted: true

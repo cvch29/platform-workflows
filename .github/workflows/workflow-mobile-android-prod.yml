@@ -23,6 +23,16 @@ on:
         type: string
         required: false
         default: ""
+      app-config:
+        description: "Configuración de plataforma de la app en platform-workflows (env-vars/apps/<app-config>.yml, secrets-<proveedor>/apps/<app-config>.yml). Vacío = no carga variables ni secretos de plataforma."
+        type: string
+        required: false
+        default: ""
+      secrets-provider:
+        description: "Origen de los secretos de la app: hv (HashiCorp Vault) | kv (Azure Key Vault) | none."
+        type: string
+        required: false
+        default: "hv"
       android-package:
         description: "applicationId Android."
         type: string
@@ -68,45 +78,41 @@ jobs:
       IVANTI_API_KEY: ${{ secrets.IVANTI_API_KEY }}
       TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
 
-  build-info:
-    name: Read RC builds
-    needs: validation
-    runs-on: ${{ needs.validation.outputs.runner }}
-    timeout-minutes: 3
+  build-android:
+    name: Build android
+    needs: [validation, change-open]
     permissions:
       contents: read
-    outputs:
-      android: ${{ steps.bi.outputs.android }}
-    steps:
-      - name: Token · read release
-        id: read-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ needs.validation.outputs.platform-client-id }}
-          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-contents: read
-      - name: GitHub API client
-        uses: cvch29/platform-actions/shared/github-api@main
-      - name: Read RC build info
-        id: bi
-        env:
-          GH_TOKEN: ${{ steps.read-token.outputs.token }}
-          RC: ${{ needs.validation.outputs.rc-tag }}
-          REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          github_api() { bash "$GITHUB_API_SH" "$@"; }
-          github_api release download "$RC" --repo "$REPO" --pattern 'build-info-*.json' --dir bi
-          for p in android; do
-            [[ -f "bi/build-info-$p.json" ]] || { echo "::error::El rc $RC no tiene build-info-$p.json"; exit 1; }
-            echo "$p=$(jq -r .buildNumber "bi/build-info-$p.json")" >> "$GITHUB_OUTPUT"
-          done
+      actions: read
+      id-token: write
+    uses: cvch29/platform-workflows/.github/workflows/mobile-android-package.yml@main
+    with:
+      framework: native
+      version-name: ${{ needs.validation.outputs.version }}
+      build-number: ${{ needs.validation.outputs.build-number }}
+      bundle-id: ${{ inputs.android-package }}
+      dynatrace-app-id: ""
+      crashlytics-app-id: ""
+      ref: ${{ needs.validation.outputs.final-tag }}
+      app-config: ${{ inputs.app-config }}
+      config-environment: produccion
+      secrets-provider: ${{ inputs.secrets-provider }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      VAULT_ROLE_ID: ${{ secrets.VAULT_ROLE_ID }}
+      VAULT_SECRET_ID: ${{ secrets.VAULT_SECRET_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
   prod-android:
     name: Distribute prod android
-    needs: [validation, build-info, change-open]
+    needs: [validation, change-open, build-android]
     permissions:
       contents: read
       id-token: write
@@ -117,7 +123,8 @@ jobs:
       service-name: ${{ needs.validation.outputs.service-name }}
       bundle-id: ${{ inputs.android-package }}
       version-name: ${{ needs.validation.outputs.version }}
-      build-number: ${{ needs.build-info.outputs.android }}
+      build-number: ${{ needs.validation.outputs.build-number }}
+      binaries-artifact: mobile-android
       play-rollout: ${{ inputs.play-rollout }}
       port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
@@ -137,6 +144,7 @@ jobs:
       source-rc-tag: ${{ needs.validation.outputs.rc-tag }}
       service-name: ${{ needs.validation.outputs.service-name }}
       artifact-kind: assets
+      assets-artifact: mobile-*
       port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
     secrets:

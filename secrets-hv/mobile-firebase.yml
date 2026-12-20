@@ -1,0 +1,21 @@
+apiVersion: platform/v1
+type: mobile-firebase
+vault:
+  path: apps-integradas/canales/ncd/servicios-azure/devops
+secrets:
+  - env: FIREBASE_ANDROID_APP_ID
+    key: firebase_android_app_id
+  - env: FIREBASE_IOS_APP_ID
+    key: firebase_ios_app_id
+  - env: FIREBASE_PROJECT_ID
+    key: firebase_project_id
+  - env: FIREBASE_PRIVATE_KEY_ID
+    key: firebase_private_key_id
+  - env: FIREBASE_PRIVATE_KEY
+    key: firebase_private_key
+  - env: FIREBASE_CLIENT_EMAIL
+    key: firebase_client_email
+  - env: FIREBASE_CLIENT_ID
+    key: firebase_client_id
+  - env: FIREBASE_CLIENT_CERT_URL
+    key: firebase_client_x509_cert_url

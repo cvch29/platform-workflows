@@ -1,0 +1,24 @@
+apiVersion: platform/v1
+type: mobile-firebase
+keyvault:
+  names:
+    desarrollo: kv-ncd-firebase-dev
+    calidad: kv-ncd-firebase-qa
+    produccion: kv-ncd-firebase-prd
+secrets:
+  - env: FIREBASE_ANDROID_APP_ID
+    key: firebase-android-app-id
+  - env: FIREBASE_IOS_APP_ID
+    key: firebase-ios-app-id
+  - env: FIREBASE_PROJECT_ID
+    key: firebase-project-id
+  - env: FIREBASE_PRIVATE_KEY_ID
+    key: firebase-private-key-id
+  - env: FIREBASE_PRIVATE_KEY
+    key: firebase-private-key
+  - env: FIREBASE_CLIENT_EMAIL
+    key: firebase-client-email
+  - env: FIREBASE_CLIENT_ID
+    key: firebase-client-id
+  - env: FIREBASE_CLIENT_CERT_URL
+    key: firebase-client-x509-cert-url

@@ -1,0 +1,110 @@
+apiVersion: platform/v1
+type: mobile-android
+keyvault:
+  names:
+    desarrollo: kv-ncd-android-dev
+    calidad: kv-ncd-android-qa
+    produccion: kv-ncd-android-prd
+secrets:
+  - env: COOKIE
+    key: forgerock-cookie
+    output:
+      type: text
+      quoted: true
+  - env: ANDROID_STORE_PWD
+    key: android-release-store-password
+  - env: ANDROID_KEY_ALIAS
+    key: android-release-key-alias
+  - env: ANDROID_KEY_PWD
+    key: android-release-key-password
+  - env: ANDROID_STORE_FILE
+    key: android-release-store-file
+    output:
+      type: file
+      filename: config/signedkey.jks
+      decoding: base64
+  - env: DEXGUARD_KEY
+    key: dexguard-key
+    output:
+      type: text
+      quoted: true
+  - env: MTLS_PASSWORD_MOBILEBANKING
+    key: mtls-password-mobilebanking
+  - env: FEEDZAI_DIGITALTRUST_CUSTOMER_ID
+    key: feedzai-digitaltrust-customer-id
+  - env: FACEBOOK_APP_ID
+    key: facebook-app-id
+  - env: FACEPHI_USER
+    key: facephi-user
+    output:
+      type: text
+      decoding: base64
+  - env: FACEPHI_TOKEN
+    key: facephi-token
+    output:
+      type: text
+      decoding: base64
+  - env: FACEPHI_URL
+    key: facephi-url
+    output:
+      type: text
+      decoding: base64
+  - env: FACEPHI_LICENSE_API_KEY
+    key: facephi-license-api-key
+    output:
+      type: text
+      decoding: base64
+  - env: FACEPHI_LICENSE
+    key: facephi-license
+    output:
+      type: text
+  - env: GOOGLE_SERVICES
+    key: google-services
+    output:
+      type: file
+      filename: google-services.json
+      decoding: base64
+  - env: MTLS_CERTIFICADO_MOBILEBANKING
+    key: mtls-certificado-mobilebanking
+  - env: SSL_CERTIFICADO_IG
+    key: ssl-certificado-ig
+  - env: DEXGUARD_LICENSE
+    key: dexguard-license
+    output:
+      type: file
+      filename: ../dexguard/lib/dexguard-license.txt
+      decoding: base64
+  - env: INDIGITALL_APP_KEY
+    key: indigitall-app-key
+  - env: INDIGITALL_API
+    key: indigitall-api
+  - env: FIREBASE_PROYECT
+    key: firebase-proyect
+  - env: DYNATRACE_APPLICATION_ID
+    key: dynatrace-application-id
+  - env: DYNATRACE_BEACON_URL
+    key: dynatrace-beacon-url
+  - env: SSL_CONTENT_AM_INTERMEDIATE
+    key: ssl-content-am-intermediate
+    output:
+      type: text
+      decoding: base64
+  - env: SSL_CONTENT_AM_LEAF
+    key: ssl-content-am-leaf
+    output:
+      type: text
+      decoding: base64
+  - env: SSL_CONTENT_INTERMEDIATE
+    key: ssl-content-intermediate
+    output:
+      type: text
+      decoding: base64
+  - env: SSL_CONTENT_LEAF
+    key: ssl-content-leaf
+    output:
+      type: text
+      decoding: base64
+  - env: SSL_PINNING_INDIGITALL
+    key: ssl-pinning-indigitall
+  - env: SSL_PINNING_REVELOCK
+    key: ssl-pinning-revelock

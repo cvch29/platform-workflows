@@ -25,6 +25,11 @@ on:
         type: string
         required: false
         default: "image"
+      assets-artifact:
+        description: "Patrón de artifacts del run (ej. mobile-*) cuyos archivos reemplazan a los del Release final (prod compila: binarios y build-info de prod). Vacío = no toca los assets."
+        type: string
+        required: false
+        default: ""
       port-enabled:
         description: "Registrar el release en Port."
         type: boolean
@@ -61,6 +66,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      actions: read
     steps:
       - name: Validate inputs
         env:
@@ -78,6 +84,32 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
+
+      - name: Download prod assets
+        if: inputs.assets-artifact != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ${{ inputs.assets-artifact }}
+          merge-multiple: true
+          path: prod-assets
+
+      - name: GitHub API client
+        if: inputs.assets-artifact != ''
+        uses: cvch29/platform-actions/shared/github-api@main
+
+      - name: Replace release assets
+        if: inputs.assets-artifact != ''
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          TAG: ${{ inputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          github_api() { bash "$GITHUB_API_SH" "$@"; }
+          mapfile -t FILES < <(find prod-assets -maxdepth 1 -type f | sort)
+          (( ${#FILES[@]} > 0 )) || { echo "::error::Los artifacts no tienen archivos que publicar"; exit 1; }
+          github_api release upload "$TAG" --repo "$REPO" "${FILES[@]}"
+          { echo "### Assets de prod en $TAG"; printf -- "- %s\n" "${FILES[@]#prod-assets/}"; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Jira
         if: vars.JIRA_BASE_URL != ''

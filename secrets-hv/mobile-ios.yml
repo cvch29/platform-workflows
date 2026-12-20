@@ -1,0 +1,121 @@
+apiVersion: platform/v1
+type: mobile-ios
+vault:
+  path: apps-integradas/canales/ncd/aplicacion/frontend/ios
+secrets:
+  - env: PROV_PROFILE_IOS
+    key: provisioning_profile_ios
+    output:
+      type: file
+      filename: commibancobancamovil.mobileprovision
+      decoding: base64
+  - env: PROV_PROFILE_IOS_NOTIFICATION
+    key: provisioning_profile_ios_notification
+    output:
+      type: file
+      filename: commibancobancamovil_notification.mobileprovision
+      decoding: base64
+  - env: CERT_P12
+    key: cert_apple_developer_file
+    output:
+      type: file
+      filename: certificate.p12
+      decoding: base64
+  - env: KEY_P12
+    key: cert_apple_developer_passphrase
+  - env: ID_ISSUER_IOS
+    key: ios_issuer_id
+  - env: API_KEY_TF
+    key: testflight_key_id
+  - env: CERT_P8
+    key: testflight_key_value
+    output:
+      type: file
+      filename: AuthKey.p8
+      decoding: base64
+  - env: IXGUARD_BLOB_URL
+    key: ixguard_blob_url
+  - env: IXGUARD_LICENSE
+    key: ixguard_license
+    output:
+      type: file
+      filename: ixguard-license.txt
+      decoding: base64
+  - env: EXPORT_OPTIONS
+    key: export_options
+    output:
+      type: file
+      filename: exportOptions_vault.plist
+      decoding: base64
+  - env: GOOGLE_SERVICE_INFO
+    key: google_service_info
+    output:
+      type: file
+      filename: GoogleService-Info_vault.plist
+      decoding: base64
+  - env: IG_CERTIFICATE_SSL_SHA1
+    key: ig_certificate_ssl_sha1
+  - env: IG_CERTIFICATE_SSL_SHA2
+    key: ig_certificate_ssl_sha2
+  - env: IG_CERTIFICATE_SSL_SHA3
+    key: ig_certificate_ssl_sha3
+  - env: MTLS_CERTIFICADO_MOBILEBANKING
+    key: mtls_certificado_mobilebanking
+  - env: MTLS_OLD_CERTIFICADO_MOBILEBANKING
+    key: mtls_certificado_mobilebanking_antiguo
+  - env: MTLS_OLD_PASSWORD_MOBILEBANKING
+    key: mtls_password_mobilebanking_antiguo
+  - env: MTLS_PASSWORD_MOBILEBANKING
+    key: mtls_password_mobilebanking
+  - env: JOURNEY_CERTIFICATE_SSL_SHA1
+    key: journey_certificate_ssl_sha1
+  - env: JOURNEY_CERTIFICATE_SSL_SHA2
+    key: journey_certificate_ssl_sha2
+  - env: JOURNEY_CERTIFICATE_SSL_SHA3
+    key: journey_certificate_ssl_sha3
+  - env: DYNATRACE_APPLICATION_ID
+    key: dynatrace_application_id
+  - env: DYNATRACE_BEACON_URL
+    key: dynatrace_beacon_url
+  - env: FACEPHI_LICENSE
+    key: facephi_license
+  - env: FACEPHI_NEW_LICENSE_URL
+    key: facephi_new_license_url
+    output:
+      type: text
+      decoding: base64
+  - env: FACEPHI_SERVER_URL
+    key: facephi_server_url
+    output:
+      type: text
+      decoding: base64
+  - env: FACEPHI_USER
+    key: facephi_user
+    output:
+      type: text
+      decoding: base64
+  - env: FACEPHI_PASSWORD
+    key: facephi_password
+    output:
+      type: text
+      decoding: base64
+  - env: FACEPHI_NEW_LICENSE
+    key: facephi_new_license
+    output:
+      type: text
+      decoding: base64
+  - env: FORGEROCK_COOKIE
+    key: forgerock_cookie
+  - env: FACEBOOK_APP_ID
+    key: facebook_app_id
+  - env: FACEBOOK_CLIENT_TOKEN
+    key: facebook_client_token
+  - env: FACEBOOK_URL_SCHEME
+    key: facebook_url_scheme
+  - env: KOBITON_SERVER_URL
+    key: kobiton_server_url
+  - env: INDIGITALL_DOMAIN
+    key: indigitall_domain
+  - env: INDIGITALL_APP_KEY
+    key: indigitall_app_key
+

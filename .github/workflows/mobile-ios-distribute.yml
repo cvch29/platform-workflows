@@ -187,17 +187,18 @@ jobs:
           BN: ${{ inputs.build-number }}
         run: |
           set -euo pipefail
-          if [[ "$STAGE" == "qa" ]]; then [[ -n "$BIN" ]] || { echo "::error::binaries-artifact requerido en qa"; exit 1; }; fi
+          if [[ "$STAGE" =~ ^(qa|prod)$ ]]; then [[ -n "$BIN" ]] || { echo "::error::binaries-artifact requerido en $STAGE"; exit 1; }; fi
+          if [[ "$STAGE" == "prod" ]]; then [[ "$BN" =~ ^[0-9]+$ ]] || { echo "::error::build-number requerido en prod"; exit 1; }; fi
 
       - name: Download binaries
-        if: inputs.stage == 'qa'
+        if: inputs.stage == 'qa' || inputs.stage == 'prod'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ inputs.binaries-artifact }}
           path: .bin
 
       - name: TestFlight
-        if: inputs.stage == 'qa'
+        if: inputs.stage == 'qa' || inputs.stage == 'prod'
         uses: cvch29/platform-actions/domains/mobile/distribute/app-store@main
         with:
           operation: testflight

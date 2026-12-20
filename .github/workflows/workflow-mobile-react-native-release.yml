@@ -12,6 +12,16 @@ on:
         type: string
         required: false
         default: ""
+      app-config:
+        description: "Configuración de plataforma de la app en platform-workflows (env-vars/apps/<app-config>.yml, secrets-<proveedor>/apps/<app-config>.yml). Vacío = no carga variables ni secretos de plataforma."
+        type: string
+        required: false
+        default: ""
+      secrets-provider:
+        description: "Origen de los secretos de la app: hv (HashiCorp Vault) | kv (Azure Key Vault) | none."
+        type: string
+        required: false
+        default: "hv"
       dynatrace-app-id:
         description: "Application ID de la app en Dynatrace (vacío = no sube símbolos)."
         type: string
@@ -87,6 +97,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      id-token: write
     uses: cvch29/platform-workflows/.github/workflows/mobile-android-package.yml@main
     with:
       framework: react-native
@@ -95,11 +106,21 @@ jobs:
       bundle-id: ${{ inputs.android-package }}
       dynatrace-app-id: ${{ inputs.dynatrace-app-id }}
       crashlytics-app-id: ${{ inputs.crashlytics == 'true' && inputs.firebase-app-id-android || '' }}
+      app-config: ${{ inputs.app-config }}
+      config-environment: calidad
+      secrets-provider: ${{ inputs.secrets-provider }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
     secrets:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      VAULT_ROLE_ID: ${{ secrets.VAULT_ROLE_ID }}
+      VAULT_SECRET_ID: ${{ secrets.VAULT_SECRET_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
   build-ios:
     name: Build ios
@@ -107,6 +128,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      id-token: write
     uses: cvch29/platform-workflows/.github/workflows/mobile-ios-package.yml@main
     with:
       framework: react-native
@@ -118,11 +140,21 @@ jobs:
       apple-team-id: ${{ inputs.apple-team-id }}
       ios-scheme: ${{ inputs.ios-scheme }}
       macos-runner: ${{ needs.validation.outputs.macos-runner }}
+      app-config: ${{ inputs.app-config }}
+      config-environment: calidad
+      secrets-provider: ${{ inputs.secrets-provider }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
     secrets:
       IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
       IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
       IOS_APPSTORE_PROFILE_BASE64: ${{ secrets.IOS_APPSTORE_PROFILE_BASE64 }}
       IOS_ADHOC_PROFILE_BASE64: ${{ secrets.IOS_ADHOC_PROFILE_BASE64 }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      VAULT_ROLE_ID: ${{ secrets.VAULT_ROLE_ID }}
+      VAULT_SECRET_ID: ${{ secrets.VAULT_SECRET_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
   symbols-android:
     name: Symbols android

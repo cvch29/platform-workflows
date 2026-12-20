@@ -1,0 +1,48 @@
+apiVersion: platform/v1
+defaults:
+  HAS_RECAPTCHA:
+    value: true
+    quoted: false
+  REALM_PATH:
+    value: alpha
+    
+environments:
+  desarrollo:
+    AM_URL:
+      value: https://openam-mibanco-usw2-staging.id.forgerock.io
+    API_URL:
+      value: https://igqa.mibanco.com.pe
+    APPLE_APP_ID:
+      value: 6504499691
+    COOKIE:
+      value: b5cac13849e2581
+    IG_BASE_DOMAIN:
+      value: igqa.mibanco.com.pe
+    JOURNEY_BASE_DOMAIN:
+      value: openam-mibanco-usw2-staging.id.forgerock.io
+  calidad:
+    AM_URL:
+      value: https://openam-mibanco-usw2-staging.id.forgerock.io
+    API_URL:
+      value: https://igqa.mibanco.com.pe
+    APPLE_APP_ID:
+      value: 6504499691
+    COOKIE:
+      value: b5cac13849e2581
+    IG_BASE_DOMAIN:
+      value: igqa.mibanco.com.pe
+    JOURNEY_BASE_DOMAIN:
+      value: openam-mibanco-usw2-staging.id.forgerock.io
+  produccion:
+    AM_URL:
+      value: https://openam-mibanco-usw2.id.forgerock.io
+    API_URL:
+      value: https://ig.mibanco.com.pe
+    APPLE_APP_ID:
+      value: 1437814246
+    COOKIE:
+      value: b5cac13849e2581
+    IG_BASE_DOMAIN:
+      value: ig.mibanco.com.pe
+    JOURNEY_BASE_DOMAIN:
+      value: openam-mibanco-usw2.id.forgerock.io

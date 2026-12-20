@@ -73,6 +73,8 @@ def secrets_block(items):
 
 AZ_NONPROD = lambda client: [('AZURE_CLIENT_ID', client), ('AZURE_TENANT_ID', 'AZURE_TENANT_ID'),
                              ('AZURE_SUBSCRIPTION_ID', 'AZURE_SUBSCRIPTION_ID_NONPROD')]
+AZ_PROD = lambda client: [('AZURE_CLIENT_ID', client), ('AZURE_TENANT_ID', 'AZURE_TENANT_ID'),
+                          ('AZURE_SUBSCRIPTION_ID', 'AZURE_SUBSCRIPTION_ID_PROD')]
 PLAT = [('PLATFORM_APP_PRIVATE_KEY', 'PLATFORM_APP_PRIVATE_KEY')]
 PORT = [('PORT_CLIENT_ID', 'PORT_CLIENT_ID'), ('PORT_CLIENT_SECRET', 'PORT_CLIENT_SECRET')]
 NEXUS = [('NEXUS_USERNAME', 'NEXUS_USERNAME'), ('NEXUS_PASSWORD', 'NEXUS_PASSWORD')]
@@ -139,10 +141,12 @@ def security_job(wfname, with_lines='', contents='read'):
 REGISTRY_EXPR = E("inputs.stack == 'java' && needs.validation.outputs.nexus-maven-url || (inputs.stack == 'nodejs' && needs.validation.outputs.nexus-npm-url || needs.validation.outputs.nexus-goproxy-url)")
 
 
-def ms_build_job(version_expr, needs='[validation]', environments='dev', cond=None, target='aks'):
-    """Job ÚNICO de empaquetado (dev / release): runtime → IaC (Helm por ambiente + Kyverno + Hadolint) → imagen
+def ms_build_job(version_expr, needs='[validation]', environments='dev', cond=None, target='aks', ref=''):
+    """Job ÚNICO de empaquetado (dev / release / prod desde el tag certificado): runtime → IaC (Helm por ambiente + Kyverno + Hadolint) → imagen
     publicada en ACR con SBOM + firma, registrada en Port. Pruebas y Sonar corren en el PR (quality-backend-ms)."""
     c = f'\n    if: {cond}' if cond else ''
+    r = f"\n      ref: {ref}" if ref else ''
+    az = AZ_PROD('AZURE_CLIENT_ID_CI_PROD') if ref else AZ_NONPROD('AZURE_CLIENT_ID_CI')
     return f"""
   build:
     name: Build
@@ -163,8 +167,8 @@ def ms_build_job(version_expr, needs='[validation]', environments='dev', cond=No
       platform-client-id: {CLIENT_ID}
       platform-charts-ref: {C('platform-charts-ref')}
       registry: {C('registry')}
-      port-enabled: {E("needs.validation.outputs.port-enabled == 'true'")}
-{secrets_block(NEXUS + PLAT + AZ_NONPROD('AZURE_CLIENT_ID_CI') + PORT)}"""
+      port-enabled: {E("needs.validation.outputs.port-enabled == 'true'")}{r}
+{secrets_block(NEXUS + PLAT + az + PORT)}"""
 
 
 def ms_quality_job(cond=None):
@@ -563,9 +567,10 @@ def rollback_validation(family, env_expr=None):
 """)
 
 
-def publish_job(kind, needs, cond):
+def publish_job(kind, needs, cond, assets=''):
     """Publica el GitHub Release (pre-release -> Latest) y registra en Port SOLO si prod quedó verificado."""
     reg = f"\n      registry: {C('registry')}" if kind == 'image' else ''
+    reg += f"\n      assets-artifact: {assets}" if assets else ''
     return f"""
   publish:
     name: Publish release
@@ -680,7 +685,9 @@ def backmerge_job(needs):
 ms_prod_in = inp('stack', 'java | nodejs | golang.') + PROD_COMMON_IN + inp('namespace', 'Namespace del servicio en AKS.') \
     + inp('service-port', 'Puerto del Service.', 'number', False, '8080') + inp('test-suite', 'Suite Karate (vacío = service-name).', req=False, default='') \
     + inp('openapi-path', 'Contrato OpenAPI (vacío = sin APIM).', req=False, default='') + inp('api-path', 'Sufijo público en APIM.', req=False, default='')
-ms_prod = header(f"{NAMES['aks']}-prod", ms_prod_in) + prod_validation('ms') + contracts_job('check') + change_open_job('[validation, contracts-check]') \
+ms_prod = header(f"{NAMES['aks']}-prod", ms_prod_in) + prod_validation('ms') + contracts_job('check') \
+    + ms_build_job(E('needs.validation.outputs.final-tag'), environments='prod', ref=E('needs.validation.outputs.final-tag')) \
+    + change_open_job('[validation, contracts-check, build]') \
     + ms_deploy_job('deploy-prod', 'Deploy prod', 'prod', '[validation, change-open]', E('needs.validation.outputs.final-tag'), None) \
     + api_publish_job('api-prod', 'prod', '[validation, deploy-prod]', f"http://{C('service-name')}.{E('inputs.namespace')}.svc.cluster.local:{E('inputs.service-port')}", E('needs.validation.outputs.final-tag'), None) \
     + publish_job('image', PUBLISH_NEEDS_BACKEND, PUBLISH_IF_BACKEND) + contracts_job('record') + change_close_job(['deploy-prod']) \
@@ -806,7 +813,9 @@ open(f"{OUT}/{NAMES['ocp']}-release.yml", 'w').write(ocp_rel)
 
 ocp_prod_in = inp('stack', 'java | nodejs | golang.') + PROD_COMMON_IN + inp('namespace', 'Proyecto (namespace) del servicio en OCP.') \
     + inp('service-port', 'Puerto del Service.', 'number', False, '8080') + inp('test-suite', 'Suite Karate (vacío = service-name).', req=False, default='')
-ocp_prod = header(f"{NAMES['ocp']}-prod", ocp_prod_in) + prod_validation('ms') + contracts_job('check') + change_open_job('[validation, contracts-check]') \
+ocp_prod = header(f"{NAMES['ocp']}-prod", ocp_prod_in) + prod_validation('ms') + contracts_job('check') \
+    + ms_build_job(E('needs.validation.outputs.final-tag'), environments='prod', target='ocp', ref=E('needs.validation.outputs.final-tag')) \
+    + change_open_job('[validation, contracts-check, build]') \
     + ocp_deploy_job('deploy-prod', 'prod', '[validation, change-open]', E('needs.validation.outputs.final-tag')) \
     + publish_job('image', '[validation, deploy-prod]', "needs.deploy-prod.result == 'success'") + contracts_job('record') + change_close_job(['deploy-prod']) \
     + backmerge_job('[validation, deploy-prod]')
@@ -966,8 +975,14 @@ MOBILE_PLATFORMS = {'android': ['android'], 'ios': ['ios'], 'react-native': ['an
 BUNDLE = {'android': 'inputs.android-package', 'ios': 'inputs.ios-bundle-id'}
 
 
+MOBILE_CONFIG_IN = inp('app-config', 'Configuración de plataforma de la app en platform-workflows (env-vars/apps/<app-config>.yml, secrets-<proveedor>/apps/<app-config>.yml). Vacío = no carga variables ni secretos de plataforma.', req=False, default='') \
+    + inp('secrets-provider', 'Origen de los secretos de la app: hv (HashiCorp Vault) | kv (Azure Key Vault) | none.', req=False, default='hv')
+CONFIG_ENV = {'dev': 'desarrollo', 'release': 'calidad', 'prod': 'produccion'}
+CONFIG_SECRETS = ['PLATFORM_APP_PRIVATE_KEY', 'VAULT_ROLE_ID', 'VAULT_SECRET_ID', 'AZURE_CLIENT_ID', 'AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID']
+
+
 def mob_in(plats):
-    s = COMMON_SVC_IN + inp('dynatrace-app-id', 'Application ID de la app en Dynatrace (vacío = no sube símbolos).', req=False, default='') \
+    s = COMMON_SVC_IN + MOBILE_CONFIG_IN + inp('dynatrace-app-id', 'Application ID de la app en Dynatrace (vacío = no sube símbolos).', req=False, default='') \
         + inp('crashlytics', 'Subir símbolos (mapping / dSYM) a Firebase Crashlytics con firebase-app-id-<plataforma>: true | false.', req=False, default='false')
     if 'android' in plats:
         s += inp('android-package', 'applicationId Android.', req=False, default='') \
@@ -980,18 +995,20 @@ def mob_in(plats):
     return s
 
 
-def mobile_build_job(platform, framework, cond=None, symbols=True):
+def mobile_build_job(platform, framework, stage, cond=None, symbols=True, needs='validation', ref=''):
     c = f'\n    if: {cond}' if cond else ''
     ios = f"\n      apple-team-id: {E('inputs.apple-team-id')}\n      ios-scheme: {E('inputs.ios-scheme')}\n      macos-runner: {C('macos-runner')}" if platform == 'ios' else ''
     crash = E(f"inputs.crashlytics == 'true' && inputs.firebase-app-id-{platform} || ''") if symbols else '""'
     dt = E('inputs.dynatrace-app-id') if symbols else '""'
+    prod = f"\n      ref: {ref}" if ref else ''
     return f"""
   build-{platform}:
     name: Build {platform}
-    needs: validation{c}
+    needs: {needs}{c}
     permissions:
       contents: read
       actions: read
+      id-token: write
     uses: {wf(f'mobile-{platform}-package')}
     with:
       framework: {framework}
@@ -999,8 +1016,12 @@ def mobile_build_job(platform, framework, cond=None, symbols=True):
       build-number: {E('needs.validation.outputs.build-number')}
       bundle-id: {E(BUNDLE[platform])}
       dynatrace-app-id: {dt}
-      crashlytics-app-id: {crash}{ios}
-{secrets_block([(s, s) for s in SIGN_SECRETS[platform]])}"""
+      crashlytics-app-id: {crash}{ios}{prod}
+      app-config: {E('inputs.app-config')}
+      config-environment: {CONFIG_ENV[stage]}
+      secrets-provider: {E('inputs.secrets-provider')}
+      platform-client-id: {CLIENT_ID}
+{secrets_block([(s, s) for s in SIGN_SECRETS[platform] + CONFIG_SECRETS])}"""
 
 
 def mobile_symbols_job(platform):
@@ -1123,7 +1144,7 @@ def gen_mobile(stack):
 
     dev = header(f'{N}-dev', IN) \
         + validation_job('dev', 'mobile', stack=stack) \
-        + ''.join(mobile_build_job(p, framework, APP_CHANGED, symbols=False) for p in plats) \
+        + ''.join(mobile_build_job(p, framework, 'dev', APP_CHANGED, symbols=False) for p in plats) \
         + ''.join(mobile_distribute_job(p, 'dev', f'[validation, build-{p}]') for p in plats) \
         + CHERRY_PICK_JOB
     open(f'{OUT}/{N}-dev.yml', 'w').write(dev)
@@ -1134,7 +1155,7 @@ def gen_mobile(stack):
     gate_needs = ', '.join(['validation', 'tag-rc'] + [f'qa-{p}' for p in plats] + [f'e2e-{p}' for p in plats])
     rel = header(f'{N}-release', rel_in) \
         + validation_job('release', 'mobile', stack=stack) \
-        + ''.join(mobile_build_job(p, framework) for p in plats) \
+        + ''.join(mobile_build_job(p, framework, 'release') for p in plats) \
         + ''.join(mobile_symbols_job(p) for p in plats) + f"""
   tag-rc:
     name: Tag RC
@@ -1173,52 +1194,21 @@ def gen_mobile(stack):
 """ + qa_signoff_job('assets')
     open(f'{OUT}/{N}-release.yml', 'w').write(rel)
 
-    prod_in = PROD_COMMON_IN \
+    prod_in = PROD_COMMON_IN + MOBILE_CONFIG_IN \
         + (inp('android-package', 'applicationId Android.', req=False, default='')
            + inp('play-rollout', 'Fracción inicial del rollout en Google Play (0.01-1.0).', req=False, default='0.1') if has_android else '') \
-        + (inp('ios-bundle-id', 'Bundle identifier iOS.', req=False, default='') if has_ios else '')
+        + (inp('ios-bundle-id', 'Bundle identifier iOS.', req=False, default='') + inp('apple-team-id', 'Apple Team ID (prod compila el IPA).', req=False, default='')
+           + inp('ios-scheme', 'Scheme de Xcode.', req=False, default='App') if has_ios else '')
     prod_jobs = ', '.join(f'prod-{p}' for p in plats)
     publish_if = PUBLISH_IF_MOBILE if len(plats) > 1 else f"needs.prod-{plats[0]}.result == 'success'"
-    bi_out = ''.join(f"\n      {p}: {E(f'steps.bi.outputs.{p}')}" for p in plats)
-    prod = header(f'{N}-prod', prod_in) + prod_validation('mobile', stack=stack) + change_open_job() + f"""
-  build-info:
-    name: Read RC builds
-    needs: validation
-    runs-on: {C('runner')}
-    timeout-minutes: 3
-    permissions:
-      contents: read
-    outputs:{bi_out}
-    steps:
-      - name: Token · read release
-        id: read-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: {CLIENT_ID}
-          private-key: {E('secrets.PLATFORM_APP_PRIVATE_KEY')}
-          owner: {E('github.repository_owner')}
-          repositories: {E('github.event.repository.name')}
-          permission-contents: read
-      - name: GitHub API client
-        uses: {act('shared/github-api')}
-      - name: Read RC build info
-        id: bi
-        env:
-          GH_TOKEN: {E('steps.read-token.outputs.token')}
-          RC: {E('needs.validation.outputs.rc-tag')}
-          REPO: {E('github.repository')}
-        run: |
-          set -euo pipefail
-          github_api() {{ bash "$GITHUB_API_SH" "$@"; }}
-          github_api release download "$RC" --repo "$REPO" --pattern 'build-info-*.json' --dir bi
-          for p in {' '.join(plats)}; do
-            [[ -f "bi/build-info-$p.json" ]] || {{ echo "::error::El rc $RC no tiene build-info-$p.json"; exit 1; }}
-            echo "$p=$(jq -r .buildNumber "bi/build-info-$p.json")" >> "$GITHUB_OUTPUT"
-          done
-""" + ''.join(mobile_distribute_job(p, 'prod', '[validation, build-info, change-open]', f'needs.build-info.outputs.{p}', 'needs.validation.outputs.version',
-                                    False, False, extra=(f"\n      play-rollout: {E('inputs.play-rollout')}" if p == 'android' else ''))
-              for p in plats) \
-        + publish_job('assets', f'[validation, {prod_jobs}]', publish_if) \
+    prod = header(f'{N}-prod', prod_in) + prod_validation('mobile', stack=stack) + change_open_job() \
+        + ''.join(mobile_build_job(p, framework, 'prod', symbols=False, needs='[validation, change-open]',
+                                   ref=E('needs.validation.outputs.final-tag')) for p in plats) \
+        + ''.join(mobile_distribute_job(p, 'prod', f'[validation, change-open, build-{p}]', 'needs.validation.outputs.build-number',
+                                        'needs.validation.outputs.version', True, False,
+                                        extra=(f"\n      play-rollout: {E('inputs.play-rollout')}" if p == 'android' else ''))
+                  for p in plats) \
+        + publish_job('assets', f'[validation, {prod_jobs}]', publish_if, assets='mobile-*') \
         + change_close_job([f'prod-{p}' for p in plats]) \
         + backmerge_job(f'[validation, {prod_jobs}]').replace("    if: inputs.backmerge-to != ''",
                                                              "    if: always() && inputs.backmerge-to != '' && !contains(needs.*.result, 'failure')")
