@@ -119,6 +119,15 @@ def security_code_job(needs='[validation]'):
 """
 
 
+DEPENDENCY_GRAPH_ANDROID_JOB = f"""
+  dependency-graph:
+    name: Dependency graph
+    permissions:
+      contents: write
+    uses: {wf('dependency-graph-android')}
+{secrets_block(ARTIFACT)}"""
+
+
 def security_job(wfname, with_lines='', contents='read', artifacts=False):
     """PR: SAST CodeQL + SCA (+ mobsfscan en mobile) con el reusable de la plataforma (security-<plataforma>).
     contents='write' cuando el reusable envía el árbol de dependencias al Dependency Graph (Gradle / Android)."""
@@ -1163,6 +1172,7 @@ def gen_mobile(stack):
 
     dev = header(f'{N}-dev', IN) \
         + validation_job('dev', 'mobile', stack=stack) \
+        + (DEPENDENCY_GRAPH_ANDROID_JOB if stack == 'android' else '') \
         + ''.join(mobile_build_job(p, framework, 'dev', APP_CHANGED, symbols=False) for p in plats) \
         + ''.join(mobile_distribute_job(p, 'dev', f'[validation, build-{p}]') for p in plats) \
         + CHERRY_PICK_JOB
