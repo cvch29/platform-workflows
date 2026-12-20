@@ -48,6 +48,8 @@ jobs:
           java-version: ${{ inputs.java-version }}
           working-directory: .
       - name: Submit dependency graph
+        env:
+          GITHUB_DEPENDENCY_GRAPH_JOB_CORRELATOR: platform-gradle-android
         uses: gradle/actions/dependency-submission@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           build-root-directory: .
