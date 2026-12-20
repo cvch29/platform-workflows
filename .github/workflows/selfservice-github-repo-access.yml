@@ -1,4 +1,4 @@
-name: selfservice-github-repo-access-tf
+name: selfservice-github-repo-access
 
 on:
   workflow_call:
@@ -22,7 +22,7 @@ on:
         required: false
         default: "grant"
       dry-run:
-        description: "Solo terraform plan (no aplica cambios)."
+        description: "Solo muestra el cambio (no lo aplica)."
         type: boolean
         required: false
         default: false
@@ -32,15 +32,6 @@ on:
         required: false
         default: ""
     secrets:
-      AZURE_CLIENT_ID:
-        description: "Client ID de Azure (OIDC). Si el environment del job lo define, prevalece el del environment."
-        required: false
-      AZURE_SUBSCRIPTION_ID:
-        description: "Suscripción de Azure. Si el environment del job lo define, prevalece el del environment."
-        required: false
-      AZURE_TENANT_ID:
-        description: "Tenant de Azure (OIDC). Si el environment del job lo define, prevalece el del environment."
-        required: false
       SELFSERVICE_APP_PRIVATE_KEY:
         description: "Llave privada de la GitHub App de autoservicio."
         required: true
@@ -101,29 +92,14 @@ jobs:
           trusted-dispatchers: ${{ needs.config.outputs.trusted-dispatchers }}
           requested-by: ${{ inputs.requested-by }}
 
-  terraform:
-    name: Terraform · ${{ inputs.dry-run && 'plan' || 'apply' }}
+  access:
+    name: Acceso · ${{ inputs.dry-run && 'plan' || 'aplicar' }}
     needs: [config, authorize]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    environment:
-      name: terraform-github
     permissions:
       contents: read
-      id-token: write
     steps:
-      - name: Checkout (módulos Terraform)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Azure login (OIDC, state)
-        uses: cvch29/platform-actions/shared/azure-login@main
-        with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-
       - name: Token (administration del repositorio)
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -135,8 +111,8 @@ jobs:
           permission-administration: write
           permission-members: read
 
-      - name: Acceso (Terraform)
-        uses: cvch29/platform-actions/self-service/tf-github-repo-access@main
+      - name: Acceso
+        uses: cvch29/platform-actions/self-service/github-repo-access@main
         with:
           token: ${{ steps.token.outputs.token }}
           organization: ${{ needs.config.outputs.organization }}
@@ -145,7 +121,4 @@ jobs:
           permission: ${{ inputs.permission }}
           operation: ${{ inputs.operation }}
           protected-teams: ${{ needs.authorize.outputs.protected-teams }}
-          state-resource-group: ${{ needs.config.outputs.tfstate-resource-group }}
-          state-storage-account: ${{ needs.config.outputs.tfstate-storage-account }}
-          state-container: ${{ needs.config.outputs.tfstate-container }}
-          command: ${{ inputs.dry-run && 'plan' || 'apply' }}
+          dry-run: ${{ inputs.dry-run }}

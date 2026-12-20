@@ -36,7 +36,7 @@ jobs:
           set -euo pipefail
           fail=0
           for f in .github/workflows/selfservice-{github,aks,azure,fleet,gitops,platform}-*.yml; do
-            [[ "$f" =~ selfservice-(github-(ownership-report|terraform-drift|security-alerts-report|access-review)|fleet-(engineering-report|sbom-monitor)|platform-credentials-expiry)\.yml$ ]] && continue
+            [[ "$f" =~ selfservice-(github-(ownership-report|security-alerts-report|access-review)|fleet-(engineering-report|sbom-monitor)|platform-credentials-expiry)\.yml$ ]] && continue
             grep -q 'self-service/authorize@' "$f" || { echo "::error file=$f::operación de autoservicio sin self-service/authorize"; fail=1; }
             [[ "$f" =~ selfservice-(github-org-custom-properties|github-user-offboard|aks-cluster-report|fleet-base-image-patch|platform-deploy-freeze)\.yml$ ]] && continue
             grep -q 'requested-by:' "$f" || { echo "::error file=$f::falta el input requested-by (Port)"; fail=1; }

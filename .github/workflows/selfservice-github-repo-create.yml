@@ -1,4 +1,4 @@
-name: selfservice-github-repo-create-tf
+name: selfservice-github-repo-create
 
 on:
   workflow_call:
@@ -43,7 +43,7 @@ on:
         required: false
         default: true
       dry-run:
-        description: "Solo terraform plan (no aplica cambios)."
+        description: "Solo valida y muestra el plan (no crea nada)."
         type: boolean
         required: false
         default: false
@@ -53,15 +53,6 @@ on:
         required: false
         default: ""
     secrets:
-      AZURE_CLIENT_ID:
-        description: "Client ID de Azure (OIDC). Si el environment del job lo define, prevalece el del environment."
-        required: false
-      AZURE_SUBSCRIPTION_ID:
-        description: "Suscripción de Azure. Si el environment del job lo define, prevalece el del environment."
-        required: false
-      AZURE_TENANT_ID:
-        description: "Tenant de Azure (OIDC). Si el environment del job lo define, prevalece el del environment."
-        required: false
       SELFSERVICE_APP_PRIVATE_KEY:
         description: "Llave privada de la GitHub App de autoservicio."
         required: true
@@ -156,30 +147,34 @@ jobs:
           trusted-dispatchers: ${{ needs.config.outputs.trusted-dispatchers }}
           requested-by: ${{ inputs.requested-by }}
 
-  terraform:
-    name: Terraform · ${{ inputs.dry-run && 'plan' || 'apply' }}
+  create:
+    name: ${{ inputs.dry-run && 'Plan' || 'Crear' }} repositorio
     needs: [config, authorize]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    environment:
-      name: terraform-github
     permissions:
       contents: read
-      id-token: write
     steps:
-      - name: Checkout (módulos Terraform)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Azure login (OIDC, state)
-        uses: cvch29/platform-actions/shared/azure-login@main
-        with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Plan
+        env:
+          REPO: ${{ needs.authorize.outputs.repository }}
+          TEMPLATE: ${{ needs.authorize.outputs.template }}
+          TRIBU: ${{ needs.authorize.outputs.tribu }}
+          SQUAD: ${{ needs.authorize.outputs.squad }}
+          VISIBILITY: ${{ inputs.visibility }}
+          BRANCHING: ${{ inputs.branching-strategy }}
+          DRY_RUN: ${{ inputs.dry-run }}
+        run: |
+          TITLE="Plan"; [[ "$DRY_RUN" != "true" ]] || TITLE="Plan (dry-run: no se crea nada)"
+          {
+            echo "### $TITLE"
+            echo "| Repositorio | Template | Tribu / squad | Visibilidad | Ramas |"
+            echo "|---|---|---|---|---|"
+            echo "| $REPO | ${TEMPLATE:-vacío} | $TRIBU / $SQUAD | $VISIBILITY | $BRANCHING |"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Token (administración de repos y equipos)
+        if: ${{ !inputs.dry-run }}
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -194,10 +189,22 @@ jobs:
           permission-repository-custom-properties: write
           permission-organization-custom-properties: write
 
-      - name: Repositorio (Terraform)
-        id: repo
-        uses: cvch29/platform-actions/self-service/tf-github-repo@main
+      - name: Resolver equipos
+        if: ${{ !inputs.dry-run }}
+        id: owner
+        uses: cvch29/platform-actions/self-service/ownership-resolve@main
         with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          tribu: ${{ needs.authorize.outputs.tribu }}
+          squad: ${{ needs.authorize.outputs.squad }}
+
+      - name: Repositorio (propiedad, permisos, seguridad y CODEOWNERS)
+        if: ${{ !inputs.dry-run }}
+        id: repo
+        uses: cvch29/platform-actions/self-service/github-repo-create@main
+        with:
+          adopt: "false"
           token: ${{ steps.token.outputs.token }}
           organization: ${{ needs.config.outputs.organization }}
           repository: ${{ needs.authorize.outputs.repository }}
@@ -212,13 +219,21 @@ jobs:
           admin-team: ${{ needs.config.outputs.admin-team }}
           security-team: ${{ needs.config.outputs.security-team }}
           operator-team: ${{ needs.config.outputs.operator-team }}
+
+      - name: Gobierno (rulesets + environments)
+        if: ${{ !inputs.dry-run }}
+        uses: cvch29/platform-actions/self-service/github-repo-protect@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          repository: ${{ needs.authorize.outputs.repository }}
+          branching-strategy: ${{ inputs.branching-strategy }}
+          release-reviewers-team: ${{ steps.owner.outputs.qa-team }}
+          prod-reviewers-team: ${{ needs.config.outputs.operator-team }}
+          platform-reviewers-team: ${{ needs.config.outputs.admin-team }}
           release-bypass-app-ids: ${{ needs.config.outputs.platform-app-id }}
           release-bypass-apps: ${{ needs.config.outputs.platform-app-slug }}
           required-reviewers: ${{ needs.config.outputs.required-reviewers }}
-          state-resource-group: ${{ needs.config.outputs.tfstate-resource-group }}
-          state-storage-account: ${{ needs.config.outputs.tfstate-storage-account }}
-          state-container: ${{ needs.config.outputs.tfstate-container }}
-          command: ${{ inputs.dry-run && 'plan' || 'apply' }}
 
       - name: Próximos pasos
         if: ${{ !inputs.dry-run }}
@@ -230,7 +245,7 @@ jobs:
         run: |
           {
             echo "### Repositorio listo: $URL"
-            echo "Solicitado por: $REQUESTER · gestionado por Terraform (re-ejecutar este workflow corrige el drift)"
+            echo "Solicitado por: $REQUESTER · github-repo-diagnose detecta desvíos del estándar"
             echo
             [[ "$BRANCHING" == "tbd" ]] || echo "- Crear la rama \`develop\` desde \`main\` (GitFlow) — ya está protegida por el ruleset."
             echo "- Habilitar el repo en los secrets/vars de organización de la plataforma (\"selected repositories\")."
