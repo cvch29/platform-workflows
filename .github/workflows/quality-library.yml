@@ -94,6 +94,7 @@ jobs:
           java-version: ${{ inputs.java-version }}
           node-version: ${{ inputs.node-version }}
           sonar-host-url: ${{ inputs.sonar-host-url }}
+          sonar-allow-http: ${{ vars.SONAR_ALLOW_HTTP == 'true' }}
           sonar-token: ${{ secrets.SONAR_TOKEN }}
           sonar-project-key: ${{ inputs.sonar-project-key }}
 

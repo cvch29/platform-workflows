@@ -36,7 +36,7 @@ permissions:
 jobs:
   quality:
     name: Quality · android
-    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
+    runs-on: sonar-01
     timeout-minutes: 45
     permissions:
       contents: read
@@ -64,6 +64,7 @@ jobs:
         with:
           stack: android
           sonar-host-url: ${{ inputs.sonar-host-url }}
+          sonar-allow-http: ${{ vars.SONAR_ALLOW_HTTP == 'true' }}
           sonar-token: ${{ secrets.SONAR_TOKEN }}
           sonar-project-key: ${{ inputs.sonar-project-key }}
 

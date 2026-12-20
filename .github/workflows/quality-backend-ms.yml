@@ -111,6 +111,7 @@ jobs:
           mode: verify
           version: ${{ inputs.version }}
           sonar-host-url: ${{ inputs.sonar-host-url }}
+          sonar-allow-http: ${{ vars.SONAR_ALLOW_HTTP == 'true' }}
           sonar-token: ${{ secrets.SONAR_TOKEN }}
           sonar-project-key: ${{ inputs.sonar-project-key }}
 

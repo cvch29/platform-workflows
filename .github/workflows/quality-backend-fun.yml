@@ -87,6 +87,7 @@ jobs:
         uses: cvch29/platform-actions/quality/sonar-scan@main
         with:
           sonar-host-url: ${{ inputs.sonar-host-url }}
+          allow-http: ${{ vars.SONAR_ALLOW_HTTP == 'true' }}
           sonar-token: ${{ secrets.SONAR_TOKEN }}
           project-key: ${{ inputs.sonar-project-key }}
           extra-properties: |
