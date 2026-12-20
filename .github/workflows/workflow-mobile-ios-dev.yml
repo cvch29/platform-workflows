@@ -136,7 +136,7 @@ jobs:
   cherry-pick:
     name: Cherry-pick
     needs: validation
-    if: github.event_name == 'push' && inputs.branching-strategy == 'tbd'
+    if: github.event_name == 'push' && inputs.branching-strategy == 'tbd' && needs.validation.outputs.app == 'true'
     permissions:
       contents: read
     uses: cvch29/platform-workflows/.github/workflows/shared-cherry-pick.yml@main

@@ -88,7 +88,7 @@ CHERRY_PICK_JOB = f"""
   cherry-pick:
     name: Cherry-pick
     needs: validation
-    if: github.event_name == 'push' && inputs.branching-strategy == 'tbd'
+    if: github.event_name == 'push' && inputs.branching-strategy == 'tbd' && {APP_CHANGED}
     permissions:
       contents: read
     uses: {wf('shared-cherry-pick')}
