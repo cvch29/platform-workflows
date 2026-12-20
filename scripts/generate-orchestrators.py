@@ -982,18 +982,15 @@ def mob_in(plats):
 
 def mobile_build_job(platform, framework, cond=None):
     c = f'\n    if: {cond}' if cond else ''
-    ios = (f"\n      apple-team-id: {E('inputs.apple-team-id')}\n      ios-scheme: {E('inputs.ios-scheme')}\n      macos-runner: {C('macos-runner')}"
-           f"\n      app-name: {C('service-name')}\n      dss-client-url: {C('dynatrace-dssclient-url')}\n      dss-client-sha256: {C('dynatrace-dssclient-sha256')}") if platform == 'ios' else ''
+    ios = f"\n      apple-team-id: {E('inputs.apple-team-id')}\n      ios-scheme: {E('inputs.ios-scheme')}\n      macos-runner: {C('macos-runner')}" if platform == 'ios' else ''
     crash = E(f"inputs.crashlytics == 'true' && inputs.firebase-app-id-{platform} || ''")
-    gcp = (f"\n      gcp-wif-provider: {C('gcp-wif-provider')}\n      gcp-service-account: {C('gcp-service-account')}") if platform == 'android' else ''
-    idt = "\n      id-token: write" if platform == 'android' else ''
     return f"""
   build-{platform}:
     name: Build {platform}
     needs: validation{c}
     permissions:
       contents: read
-      actions: read{idt}
+      actions: read
     uses: {wf(f'mobile-{platform}-package')}
     with:
       framework: {framework}
@@ -1001,9 +998,34 @@ def mobile_build_job(platform, framework, cond=None):
       build-number: {E('needs.validation.outputs.build-number')}
       bundle-id: {E(BUNDLE[platform])}
       dynatrace-app-id: {E('inputs.dynatrace-app-id')}
+      crashlytics-app-id: {crash}{ios}
+{secrets_block([(s, s) for s in SIGN_SECRETS[platform]])}"""
+
+
+def mobile_symbols_job(platform):
+    b = f'needs.build-{platform}.outputs'
+    extra = (f"\n      gcp-wif-provider: {C('gcp-wif-provider')}\n      gcp-service-account: {C('gcp-service-account')}" if platform == 'android' else
+             f"\n      macos-runner: {C('macos-runner')}\n      app-name: {C('service-name')}\n      dss-client-url: {C('dynatrace-dssclient-url')}\n      dss-client-sha256: {C('dynatrace-dssclient-sha256')}")
+    idt = "\n      id-token: write" if platform == 'android' else ''
+    return f"""
+  symbols-{platform}:
+    name: Symbols {platform}
+    needs: [validation, build-{platform}]
+    if: {b}.has-dynatrace == 'true' || {b}.has-crashlytics == 'true'
+    permissions:
+      contents: read
+      actions: read{idt}
+    uses: {wf(f'mobile-{platform}-symbols')}
+    with:
+      bundle-id: {E(BUNDLE[platform])}
+      version-name: {E('needs.validation.outputs.version')}
+      build-number: {E('needs.validation.outputs.build-number')}
+      dynatrace: {E(f"{b}.has-dynatrace == 'true'")}
+      crashlytics: {E(f"{b}.has-crashlytics == 'true'")}
+      dynatrace-app-id: {E('inputs.dynatrace-app-id')}
       dynatrace-url: {C('dynatrace-url')}
-      crashlytics-app-id: {crash}{gcp}{ios}
-{secrets_block([(s, s) for s in SIGN_SECRETS[platform] + ['DYNATRACE_API_TOKEN']])}"""
+      crashlytics-app-id: {E(f"inputs.crashlytics == 'true' && inputs.firebase-app-id-{platform} || ''")}{extra}
+{secrets_block([('DYNATRACE_API_TOKEN', 'DYNATRACE_API_TOKEN')])}"""
 
 
 def mobile_distribute_job(platform, stage, needs, build_expr="needs.validation.outputs.build-number", version_expr='needs.validation.outputs.version', binaries=True, firebase=True, extra=''):
@@ -1101,6 +1123,7 @@ def gen_mobile(stack):
     dev = header(f'{N}-dev', IN) \
         + validation_job('dev', 'mobile', stack=stack) \
         + ''.join(mobile_build_job(p, framework, APP_CHANGED) for p in plats) \
+        + ''.join(mobile_symbols_job(p) for p in plats) \
         + ''.join(mobile_distribute_job(p, 'dev', f'[validation, build-{p}]') for p in plats) \
         + CHERRY_PICK_JOB
     open(f'{OUT}/{N}-dev.yml', 'w').write(dev)
@@ -1111,7 +1134,8 @@ def gen_mobile(stack):
     gate_needs = ', '.join(['validation', 'tag-rc'] + [f'qa-{p}' for p in plats] + [f'e2e-{p}' for p in plats])
     rel = header(f'{N}-release', rel_in) \
         + validation_job('release', 'mobile', stack=stack) \
-        + ''.join(mobile_build_job(p, framework) for p in plats) + f"""
+        + ''.join(mobile_build_job(p, framework) for p in plats) \
+        + ''.join(mobile_symbols_job(p) for p in plats) + f"""
   tag-rc:
     name: Tag RC
     needs: [validation, {builds}]

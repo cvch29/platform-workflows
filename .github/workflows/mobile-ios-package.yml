@@ -39,28 +39,8 @@ on:
         type: string
         required: false
         default: ""
-      dynatrace-url:
-        description: "URL del ambiente Dynatrace (variable DYNATRACE_URL)."
-        type: string
-        required: false
-        default: ""
       crashlytics-app-id:
         description: "Firebase App ID iOS para Crashlytics. Vacío = no sube dSYM a Crashlytics (la app debe incluir FirebaseCrashlytics)."
-        type: string
-        required: false
-        default: ""
-      app-name:
-        description: "Nombre visible de la app (bundleName en Dynatrace)."
-        type: string
-        required: false
-        default: ""
-      dss-client-url:
-        description: "URL https de DTXDssClient en el repositorio interno (variable DYNATRACE_DSSCLIENT_URL)."
-        type: string
-        required: false
-        default: ""
-      dss-client-sha256:
-        description: "sha256 de DTXDssClient (variable DYNATRACE_DSSCLIENT_SHA256)."
         type: string
         required: false
         default: ""
@@ -77,20 +57,23 @@ on:
       IOS_ADHOC_PROFILE_BASE64:
         description: "Perfil Ad Hoc (opcional: Firebase / Kobiton)."
         required: false
-      DYNATRACE_API_TOKEN:
-        description: "API token de Dynatrace con scope DssFileManagement (obligatorio si dynatrace-app-id)."
-        required: false
     outputs:
       artifact:
         description: "Artifact con los IPA y build-info-ios.json."
         value: ${{ jobs.package.outputs.artifact }}
+      has-dynatrace:
+        description: "true si hay símbolos para Dynatrace en el artifact symbols-ios."
+        value: ${{ jobs.package.outputs.has-dynatrace }}
+      has-crashlytics:
+        description: "true si hay símbolos para Firebase Crashlytics en el artifact symbols-ios."
+        value: ${{ jobs.package.outputs.has-crashlytics }}
 
 permissions:
   contents: read
 
 jobs:
   package:
-    name: Signed build
+    name: Build
     runs-on: ${{ inputs.macos-runner }}
     timeout-minutes: 60
     permissions:
@@ -223,43 +206,3 @@ jobs:
           path: symbols-out/
           retention-days: 7
           if-no-files-found: error
-
-  symbols:
-    name: Symbols
-    needs: package
-    if: needs.package.outputs.has-dynatrace == 'true' || needs.package.outputs.has-crashlytics == 'true'
-    runs-on: ${{ inputs.macos-runner }}
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - name: Download symbols
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: symbols-ios
-          path: .symbols
-      - name: Upload to Dynatrace
-        if: needs.package.outputs.has-dynatrace == 'true'
-        uses: cvch29/platform-actions/domains/mobile/dynatrace-symbols@main
-        with:
-          platform: ios
-          environment-url: ${{ inputs.dynatrace-url }}
-          api-token: ${{ secrets.DYNATRACE_API_TOKEN }}
-          application-id: ${{ inputs.dynatrace-app-id }}
-          package-name: ${{ inputs.bundle-id }}
-          version-code: ${{ inputs.build-number }}
-          version-name: ${{ inputs.version-name }}
-          symbols-path: .symbols/dsyms
-          app-name: ${{ inputs.app-name }}
-          dss-client-url: ${{ inputs.dss-client-url }}
-          dss-client-sha256: ${{ inputs.dss-client-sha256 }}
-      - name: Upload to Firebase Crashlytics
-        if: needs.package.outputs.has-crashlytics == 'true'
-        uses: cvch29/platform-actions/domains/mobile/crashlytics-symbols@main
-        with:
-          platform: ios
-          app-id: ${{ inputs.crashlytics-app-id }}
-          symbols-path: .symbols/dsyms
-          google-service-plist: .symbols/crashlytics/GoogleService-Info.plist
-          upload-symbols-path: .symbols/crashlytics/FirebaseCrashlytics/upload-symbols

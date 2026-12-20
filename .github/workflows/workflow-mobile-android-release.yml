@@ -67,7 +67,6 @@ jobs:
     permissions:
       contents: read
       actions: read
-      id-token: write
     uses: cvch29/platform-workflows/.github/workflows/mobile-android-package.yml@main
     with:
       framework: native
@@ -75,15 +74,34 @@ jobs:
       build-number: ${{ needs.validation.outputs.build-number }}
       bundle-id: ${{ inputs.android-package }}
       dynatrace-app-id: ${{ inputs.dynatrace-app-id }}
-      dynatrace-url: ${{ needs.validation.outputs.dynatrace-url }}
       crashlytics-app-id: ${{ inputs.crashlytics == 'true' && inputs.firebase-app-id-android || '' }}
-      gcp-wif-provider: ${{ needs.validation.outputs.gcp-wif-provider }}
-      gcp-service-account: ${{ needs.validation.outputs.gcp-service-account }}
     secrets:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+  symbols-android:
+    name: Symbols android
+    needs: [validation, build-android]
+    if: needs.build-android.outputs.has-dynatrace == 'true' || needs.build-android.outputs.has-crashlytics == 'true'
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    uses: cvch29/platform-workflows/.github/workflows/mobile-android-symbols.yml@main
+    with:
+      bundle-id: ${{ inputs.android-package }}
+      version-name: ${{ needs.validation.outputs.version }}
+      build-number: ${{ needs.validation.outputs.build-number }}
+      dynatrace: ${{ needs.build-android.outputs.has-dynatrace == 'true' }}
+      crashlytics: ${{ needs.build-android.outputs.has-crashlytics == 'true' }}
+      dynatrace-app-id: ${{ inputs.dynatrace-app-id }}
+      dynatrace-url: ${{ needs.validation.outputs.dynatrace-url }}
+      crashlytics-app-id: ${{ inputs.crashlytics == 'true' && inputs.firebase-app-id-android || '' }}
+      gcp-wif-provider: ${{ needs.validation.outputs.gcp-wif-provider }}
+      gcp-service-account: ${{ needs.validation.outputs.gcp-service-account }}
+    secrets:
       DYNATRACE_API_TOKEN: ${{ secrets.DYNATRACE_API_TOKEN }}
 
   tag-rc:
