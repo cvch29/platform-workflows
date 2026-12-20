@@ -544,7 +544,7 @@ jobs:
         uses: cvch29/platform-actions/shared/changed-files@main
         with:
           github-token: ${{ steps.read-token.outputs.token || github.token }}
-          app-pattern: '^(src/|app/|lib/|cmd/|internal/|tests?/|Sources/|Tests/|__tests__/|pom\.xml$|build\.gradle|settings\.gradle|gradle\.properties$|gradle/|package(-lock)?\.json$|go\.(mod|sum)$|requirements.*\.txt$|function_app\.py$|host\.json$|project\.yml$|app\.json$|Dockerfile$|\.dockerignore$|helm/|api/|openapi|\.trivyignore$|CHANGELOG\.md$)'
+          app-pattern: '^(src/|app/|lib/|cmd/|internal/|tests?/|Sources/|Tests/|__tests__/|pom\.xml$|build\.gradle|settings\.gradle|gradle\.properties$|gradle/|package(-lock)?\.json$|go\.(mod|sum)$|requirements.*\.txt$|function_app\.py$|host\.json$|project\.yml$|app\.json$|Dockerfile$|\.dockerignore$|helm/|api/|openapi|CHANGELOG\.md$)'
 
       - name: Version · ${{ inputs.job == 'dev' && 'dev' || 'rc' }}
         id: version
