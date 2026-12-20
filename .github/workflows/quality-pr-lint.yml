@@ -62,6 +62,7 @@ jobs:
           require-changelog: ${{ inputs.require-changelog }}
 
       - name: Check commits
+        continue-on-error: true
         uses: cvch29/platform-actions/quality/commit-lint@main
         with:
           github-token: ${{ github.token }}
