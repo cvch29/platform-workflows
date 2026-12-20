@@ -136,6 +136,7 @@ jobs:
         uses: gradle/actions/dependency-submission@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           build-root-directory: .
+          gradle-version: ${{ steps.android.outputs.gradle-version }}
           dependency-graph: generate-and-submit
           dependency-graph-continue-on-failure: false
       - name: Dependency review
