@@ -168,26 +168,26 @@ jobs:
           ADHOC: ${{ steps.adhoc.outputs.ipa-path }}
         run: |
           set -euo pipefail
-          mkdir -p .mobile-dist
-          cp "$IPA" .mobile-dist/app-appstore.ipa
-          if [[ -n "$ADHOC" ]]; then cp "$ADHOC" .mobile-dist/app-adhoc.ipa; fi
+          mkdir -p mobile-dist
+          cp "$IPA" mobile-dist/app-appstore.ipa
+          if [[ -n "$ADHOC" ]]; then cp "$ADHOC" mobile-dist/app-adhoc.ipa; fi
           jq -n --arg v "$VN" --arg b "$BN" --arg id "$BID" --arg sha "$GITHUB_SHA" \
-            '{platform:"ios", versionName:$v, buildNumber:$b, bundleId:$id, commit:$sha}' > .mobile-dist/build-info-ios.json
-          (cd .mobile-dist && shasum -a 256 -- * > SHA256SUMS-ios)
+            '{platform:"ios", versionName:$v, buildNumber:$b, bundleId:$id, commit:$sha}' > mobile-dist/build-info-ios.json
+          (cd mobile-dist && shasum -a 256 -- * > SHA256SUMS-ios)
       - name: App size
         uses: cvch29/platform-actions/domains/mobile/app-size@main
         with:
-          files: .mobile-dist/app-appstore.ipa
+          files: mobile-dist/app-appstore.ipa
       - name: Store compliance
         uses: cvch29/platform-actions/domains/mobile/store-compliance@main
         with:
           platform: ios
-          artifact-path: .mobile-dist/app-appstore.ipa
+          artifact-path: mobile-dist/app-appstore.ipa
       - name: Upload binaries
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mobile-ios
-          path: .mobile-dist/
+          path: mobile-dist/
           retention-days: 30
           if-no-files-found: error
       - name: Collect symbols
@@ -199,7 +199,7 @@ jobs:
           CRASHLYTICS: ${{ inputs.crashlytics-app-id != '' }}
         run: |
           set -euo pipefail
-          OUT="$GITHUB_WORKSPACE/.symbols-out"
+          OUT="$GITHUB_WORKSPACE/symbols-out"
           mkdir -p "$OUT/dsyms"
           cp -R "$GITHUB_WORKSPACE/$DSYMS"/. "$OUT/dsyms/"
           if [[ "$CRASHLYTICS" == "true" ]]; then
@@ -220,7 +220,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: symbols-ios
-          path: .symbols-out/
+          path: symbols-out/
           retention-days: 7
           if-no-files-found: error
 

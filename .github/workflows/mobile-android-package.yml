@@ -129,26 +129,26 @@ jobs:
           APK: ${{ steps.aab.outputs.apk-path }}
         run: |
           set -euo pipefail
-          mkdir -p .mobile-dist
-          cp "$AAB" .mobile-dist/app-release.aab; cp "$APK" .mobile-dist/app-release.apk
+          mkdir -p mobile-dist
+          cp "$AAB" mobile-dist/app-release.aab; cp "$APK" mobile-dist/app-release.apk
           jq -n --arg v "$VN" --arg b "$BN" --arg id "$BID" --arg sha "$GITHUB_SHA" \
-            '{platform:"android", versionName:$v, buildNumber:$b, bundleId:$id, commit:$sha}' > .mobile-dist/build-info-android.json
-          (cd .mobile-dist && shasum -a 256 -- * > SHA256SUMS-android)
+            '{platform:"android", versionName:$v, buildNumber:$b, bundleId:$id, commit:$sha}' > mobile-dist/build-info-android.json
+          (cd mobile-dist && shasum -a 256 -- * > SHA256SUMS-android)
       - name: App size
         uses: cvch29/platform-actions/domains/mobile/app-size@main
         with:
-          files: .mobile-dist/app-release.aab .mobile-dist/app-release.apk
+          files: mobile-dist/app-release.aab mobile-dist/app-release.apk
       - name: Store compliance
         uses: cvch29/platform-actions/domains/mobile/store-compliance@main
         with:
           platform: android
-          artifact-path: .mobile-dist/app-release.aab
+          artifact-path: mobile-dist/app-release.aab
           min-target-sdk: ${{ vars.ANDROID_MIN_TARGET_SDK || '35' }}
       - name: Upload binaries
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mobile-android
-          path: .mobile-dist/
+          path: mobile-dist/
           retention-days: 30
           if-no-files-found: error
       - name: Collect symbols
@@ -161,19 +161,19 @@ jobs:
           CRASHLYTICS: ${{ inputs.crashlytics-app-id != '' }}
         run: |
           set -euo pipefail
-          mkdir -p .symbols-out
-          cp "$MAPPING" .symbols-out/mapping.txt
+          mkdir -p symbols-out
+          cp "$MAPPING" symbols-out/mapping.txt
           if [[ "$CRASHLYTICS" == "true" ]]; then
-            if [[ -n "$RES" ]]; then cp "$RES" .symbols-out/crashlytics-mapping-id.xml
+            if [[ -n "$RES" ]]; then cp "$RES" symbols-out/crashlytics-mapping-id.xml
             else echo "::warning::crashlytics-app-id sin el plugin de Gradle de Crashlytics (no hay mapping file id compilado): no se suben símbolos a Crashlytics"; fi
-            if [[ -n "$NATIVE" ]]; then cp -R "$NATIVE" .symbols-out/native; fi
+            if [[ -n "$NATIVE" ]]; then cp -R "$NATIVE" symbols-out/native; fi
           fi
       - name: Upload symbols
         if: steps.symbols.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: symbols-android
-          path: .symbols-out/
+          path: symbols-out/
           retention-days: 7
           if-no-files-found: error
 
