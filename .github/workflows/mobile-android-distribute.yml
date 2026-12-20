@@ -88,6 +88,7 @@ jobs:
   firebase:
     name: Firebase
     if: contains(fromJSON('["dev","qa"]'), inputs.stage)
+    continue-on-error: true
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment:
@@ -129,6 +130,7 @@ jobs:
   kobiton:
     name: Kobiton
     if: inputs.stage == 'qa'
+    continue-on-error: true
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -165,6 +167,7 @@ jobs:
   store:
     name: Google Play
     if: contains(fromJSON('["qa","prod","halt"]'), inputs.stage)
+    continue-on-error: ${{ inputs.stage == 'qa' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment:

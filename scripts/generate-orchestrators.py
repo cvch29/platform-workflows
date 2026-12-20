@@ -1011,7 +1011,7 @@ def mobile_symbols_job(platform):
     return f"""
   symbols-{platform}:
     name: Symbols {platform}
-    needs: [validation, build-{platform}]
+    needs: [validation, build-{platform}, tag-rc]
     if: {b}.has-dynatrace == 'true' || {b}.has-crashlytics == 'true'
     permissions:
       contents: read

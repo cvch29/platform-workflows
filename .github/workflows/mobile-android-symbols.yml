@@ -62,6 +62,7 @@ jobs:
   symbols:
     name: Symbols
     if: inputs.dynatrace || inputs.crashlytics
+    continue-on-error: true
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

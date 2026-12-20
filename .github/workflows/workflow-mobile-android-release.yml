@@ -83,7 +83,7 @@ jobs:
 
   symbols-android:
     name: Symbols android
-    needs: [validation, build-android]
+    needs: [validation, build-android, tag-rc]
     if: needs.build-android.outputs.has-dynatrace == 'true' || needs.build-android.outputs.has-crashlytics == 'true'
     permissions:
       contents: read

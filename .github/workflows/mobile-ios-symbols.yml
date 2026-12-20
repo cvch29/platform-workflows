@@ -72,6 +72,7 @@ jobs:
   symbols:
     name: Symbols
     if: inputs.dynatrace || inputs.crashlytics
+    continue-on-error: true
     runs-on: ${{ inputs.macos-runner }}
     timeout-minutes: 15
     permissions:
