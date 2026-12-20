@@ -49,7 +49,7 @@ jobs:
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
     with:
-      stage: pr
+      job: pr
       family: ms
       stack: ${{ inputs.stack }}
       branching-strategy: ${{ inputs.branching-strategy }}
@@ -87,13 +87,10 @@ jobs:
       runner: ${{ needs.validation.outputs.runner }}
       sonar-host-url: ${{ needs.validation.outputs.sonar-host-url }}
       sonar-project-key: ${{ needs.validation.outputs.sonar-project-key }}
-      registry-url: ${{ inputs.stack == 'java' && needs.validation.outputs.nexus-maven-url || (inputs.stack == 'nodejs' && needs.validation.outputs.nexus-npm-url || needs.validation.outputs.nexus-goproxy-url) }}
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
       platform-charts-ref: ${{ needs.validation.outputs.platform-charts-ref }}
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-      NEXUS_USERNAME: ${{ secrets.NEXUS_USERNAME }}
-      NEXUS_PASSWORD: ${{ secrets.NEXUS_PASSWORD }}
       ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
       ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
       PACT_BROKER_TOKEN: ${{ secrets.PACT_BROKER_TOKEN }}

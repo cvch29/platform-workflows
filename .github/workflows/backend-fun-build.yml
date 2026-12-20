@@ -12,11 +12,6 @@ on:
         type: string
         required: false
         default: "3.12"
-      pip-index-url:
-        description: "Índice PyPI de Nexus (vacío = PyPI)."
-        type: string
-        required: false
-        default: ""
       runner:
         description: "Runner Linux (output runner de shared-validation)."
         type: string
@@ -100,13 +95,27 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Validate secrets-provider
+        shell: bash
+        env:
+          PROVIDER: ${{ inputs.secrets-provider }}
+        run: '[[ "$PROVIDER" =~ ^(hv|kv|none)$ ]] || { echo "::error::secrets-provider debe ser hv | kv | none"; exit 1; }'
       - name: Platform config
         uses: cvch29/platform-actions/shared/platform-config@main
         with:
           app-config: ${{ inputs.app-config }}
           type: backend-fun
           environment: ${{ inputs.config-environment }}
-          secrets-provider: ${{ inputs.secrets-provider }}
+          platform-client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+      - name: Platform secrets · HashiCorp Vault
+        if: inputs.secrets-provider == 'hv'
+        uses: cvch29/platform-actions/shared/platform-secrets-hv@main
+        with:
+          app-config: ${{ inputs.app-config }}
+          type: backend-fun
+          environment: ${{ inputs.config-environment }}
           platform-client-id: ${{ inputs.platform-client-id }}
           private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
           config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
@@ -114,30 +123,35 @@ jobs:
           vault-prefix: ${{ vars.VAULT_PREFIX }}
           vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
           vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+      - name: Platform secrets · Key Vault
+        if: inputs.secrets-provider == 'kv'
+        uses: cvch29/platform-actions/shared/platform-secrets-kv@main
+        with:
+          app-config: ${{ inputs.app-config }}
+          type: backend-fun
+          environment: ${{ inputs.config-environment }}
+          platform-client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
           azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
           azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           azure-subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       - name: Artifact registry
         id: artifacts
         uses: cvch29/platform-actions/shared/artifact-registry@main
+        env:
+          ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
+          ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
         with:
           provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
           url: ${{ vars.ARTIFACT_URL }}
           repository: ${{ vars.ARTIFACT_REPOSITORY }}
-          maven-repository: ${{ vars.ARTIFACT_MAVEN_REPOSITORY }}
-          npm-repository: ${{ vars.ARTIFACT_NPM_REPOSITORY }}
-          npm-scope: ${{ vars.ARTIFACT_NPM_SCOPE }}
-          pip-repository: ${{ vars.ARTIFACT_PYPI_REPOSITORY }}
-          go-repository: ${{ vars.ARTIFACT_GO_REPOSITORY }}
-          spm-repository: ${{ vars.ARTIFACT_SPM_REPOSITORY }}
-          username: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
-          password: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
+          technology: pip
 
       - name: Setup Python
         uses: cvch29/platform-actions/domains/backend-fun/python/setup@main
         with:
           python-version: ${{ inputs.python-version }}
-          pip-index-url: ${{ steps.artifacts.outputs.configured != 'true' && inputs.pip-index-url || '' }}
       - name: Package
         id: pkg
         uses: cvch29/platform-actions/domains/backend-fun/python/package@main

@@ -66,17 +66,15 @@ jobs:
 
       - name: Deploy freeze
         if: inputs.operation == 'open'
-        uses: cvch29/platform-actions/platform-engineering/deploy-freeze@main
+        uses: cvch29/platform-actions/platform-engineering/deploy-freeze-check@main
         with:
-          operation: check
           freeze-json: ${{ vars.DEPLOY_FREEZE }}
 
       - name: Ivanti · open
         id: open
         if: inputs.operation == 'open' && vars.IVANTI_BASE_URL != ''
-        uses: cvch29/platform-actions/platform-engineering/ivanti-change@main
+        uses: cvch29/platform-actions/platform-engineering/ivanti-change-open@main
         with:
-          operation: open
           base-url: ${{ vars.IVANTI_BASE_URL }}
           api-key: ${{ secrets.IVANTI_API_KEY }}
           service-name: ${{ inputs.service-name }}
@@ -87,9 +85,8 @@ jobs:
 
       - name: Ivanti · wait approval
         if: inputs.operation == 'open' && vars.IVANTI_BASE_URL != '' && vars.IVANTI_WAIT_APPROVAL == 'true'
-        uses: cvch29/platform-actions/platform-engineering/ivanti-change@main
+        uses: cvch29/platform-actions/platform-engineering/ivanti-change-approval@main
         with:
-          operation: wait-approval
           base-url: ${{ vars.IVANTI_BASE_URL }}
           api-key: ${{ secrets.IVANTI_API_KEY }}
           change-id: ${{ steps.open.outputs.change-id }}
@@ -99,9 +96,8 @@ jobs:
 
       - name: Ivanti · close
         if: inputs.operation == 'close' && vars.IVANTI_BASE_URL != '' && inputs.change-id != ''
-        uses: cvch29/platform-actions/platform-engineering/ivanti-change@main
+        uses: cvch29/platform-actions/platform-engineering/ivanti-change-close@main
         with:
-          operation: close
           base-url: ${{ vars.IVANTI_BASE_URL }}
           api-key: ${{ secrets.IVANTI_API_KEY }}
           change-id: ${{ inputs.change-id }}

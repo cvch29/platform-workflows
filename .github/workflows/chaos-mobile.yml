@@ -1,0 +1,169 @@
+name: chaos-mobile
+
+on:
+  workflow_call:
+    inputs:
+      platform:
+        description: "Plataforma: android | ios."
+        type: string
+        required: true
+      kobiton-app:
+        description: "App ya subida a Kobiton (kobiton-store:v<versionId>), output kobiton-app de mobile-<plataforma>-distribute."
+        type: string
+        required: true
+      experiments:
+        description: 'Lista JSON de experimentos, ej. ["mobile-experiments/products-cart/ce-001-app-background.yaml"].'
+        type: string
+        required: true
+      kobiton-app-chaos:
+        description: "Build de testing con el Chaos SDK ya subido a Kobiton (kobiton-store:v<versionId>). Vacío = experimentos whitebox Skipped."
+        type: string
+        required: false
+        default: ""
+      devices:
+        description: "Grupo de dispositivos de platform-testing-automation/mobile."
+        type: string
+        required: false
+        default: "default"
+      platform-client-id:
+        description: "Client ID de la GitHub App de plataforma (variable PLATFORM_APP_CLIENT_ID)."
+        type: string
+        required: true
+      chaos-ref:
+        description: "Ref de platform-chaos-engineering (rama o tag)."
+        type: string
+        required: false
+        default: "main"
+      testing-ref:
+        description: "Ref de platform-testing-automation (rama o tag)."
+        type: string
+        required: false
+        default: "main"
+      blocking:
+        description: "true = el workflow falla si algún experimento termina en Fail o Error (para usarlo como gate). false = solo informa."
+        type: string
+        required: false
+        default: "false"
+    secrets:
+      KOBITON_USERNAME:
+        description: "Usuario de Kobiton."
+        required: true
+      KOBITON_API_KEY:
+        description: "API key de Kobiton."
+        required: true
+      PLATFORM_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de plataforma."
+        required: true
+      CHAOS_SDK_KEY:
+        description: "Llave HMAC del controlador de experimentos (hex), la misma del build de testing. Solo para whitebox."
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  experiment:
+    name: Chaos · ${{ matrix.experiment }}
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        experiment: ${{ fromJSON(inputs.experiments) }}
+    permissions:
+      contents: read
+    steps:
+      - name: Token · chaos and testing repos
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: |
+            platform-chaos-engineering
+            platform-testing-automation
+          permission-contents: read
+      - name: Mobile chaos experiment
+        id: exp
+        uses: cvch29/platform-actions/chaos-engineering/mobile-experiment@main
+        with:
+          experiment: ${{ matrix.experiment }}
+          kobiton-app: ${{ inputs.kobiton-app }}
+          kobiton-app-chaos: ${{ inputs.kobiton-app-chaos }}
+          sdk-key: ${{ secrets.CHAOS_SDK_KEY }}
+          platform: ${{ inputs.platform }}
+          devices: ${{ inputs.devices }}
+          kobiton-username: ${{ secrets.KOBITON_USERNAME }}
+          kobiton-api-key: ${{ secrets.KOBITON_API_KEY }}
+          chaos-repository: ${{ github.repository_owner }}/platform-chaos-engineering
+          chaos-ref: ${{ inputs.chaos-ref }}
+          testing-repository: ${{ github.repository_owner }}/platform-testing-automation
+          testing-ref: ${{ inputs.testing-ref }}
+          repo-token: ${{ steps.token.outputs.token }}
+      - name: Record verdict
+        if: always()
+        env:
+          EXPERIMENT: ${{ matrix.experiment }}
+          VERDICT: ${{ steps.exp.outputs.verdict || 'Error' }}
+        run: |
+          set -euo pipefail
+          mkdir -p .verdict
+          jq -n --arg e "$EXPERIMENT" --arg v "$VERDICT" '{experiment:$e, verdict:$v}' > ".verdict/verdict-$RANDOM$RANDOM.json"
+      - name: Upload verdict
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: chaos-verdict-${{ inputs.platform }}-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .verdict/
+          retention-days: 7
+          if-no-files-found: error
+
+  report:
+    name: Chaos · resumen ${{ inputs.platform }}
+    needs: [experiment]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Download verdicts
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: chaos-verdict-${{ inputs.platform }}-*-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .verdicts
+          merge-multiple: true
+      - name: Summary
+        env:
+          BLOCKING: ${{ inputs.blocking }}
+          PLATFORM: ${{ inputs.platform }}
+          EXPECTED: ${{ inputs.experiments }}
+        run: |
+          set -euo pipefail
+          [[ "$BLOCKING" =~ ^(true|false)$ ]] || { echo "::error::blocking debe ser true o false"; exit 1; }
+          shopt -s nullglob
+          files=(.verdicts/*.json)
+          ALL='[]'
+          if (( ${#files[@]} > 0 )); then ALL=$(jq -s '.' "${files[@]}"); fi
+          MISSING=$(jq -n --argjson e "$EXPECTED" --argjson r "$ALL" '[$e[] | select(. as $x | ($r | map(.experiment) | index($x)) | not)]')
+          ALL=$(jq -n --argjson r "$ALL" --argjson m "$MISSING" '$r + ($m | map({experiment: ., verdict: "Error"}))')
+          {
+            echo "### Chaos móvil · $PLATFORM"
+            echo "| Experimento | Resultado |"
+            echo "|---|---|"
+            jq -r 'sort_by(.experiment)[] | "| \(.experiment) | \(.verdict) |"' <<< "$ALL"
+            jq -r '"\n" + (group_by(.verdict) | map("\(.[0].verdict): \(length)") | join(" · "))' <<< "$ALL"
+          } >> "$GITHUB_STEP_SUMMARY"
+          BAD=$(jq '[.[] | select(.verdict == "Fail" or .verdict == "Error")] | length' <<< "$ALL")
+          if (( BAD > 0 )); then
+            if [[ "$BLOCKING" == "true" ]]; then
+              echo "::error::$BAD experimento(s) de chaos en Fail o Error ($PLATFORM)"
+              exit 1
+            fi
+            echo "::warning::$BAD experimento(s) de chaos en Fail o Error ($PLATFORM); blocking es false: no bloquea"
+          fi

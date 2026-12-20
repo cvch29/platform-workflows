@@ -38,17 +38,32 @@ jobs:
       - name: DAST disabled
         if: vars.DAST_ENGINE == ''
         run: echo "::notice::DAST deshabilitado en este repo (variable DAST_ENGINE = zap | fortify-sc-dast | fortify-fod)"
-      - name: DAST scan
+      - name: Validate DAST_ENGINE
         if: vars.DAST_ENGINE != ''
-        uses: cvch29/platform-actions/security/dast-scan@main
+        env:
+          ENGINE: ${{ vars.DAST_ENGINE }}
+        run: '[[ "$ENGINE" =~ ^(zap|fortify-sc-dast|fortify-fod)$ ]] || { echo "::error::DAST_ENGINE debe ser zap | fortify-sc-dast | fortify-fod"; exit 1; }'
+      - name: DAST · ZAP
+        if: vars.DAST_ENGINE == 'zap'
+        uses: cvch29/platform-actions/security/dast-zap@main
         with:
-          engine: ${{ vars.DAST_ENGINE }}
           target-url: ${{ inputs.target-url }}
           scan-type: ${{ inputs.scan-type }}
-          fortify-url: ${{ vars.DAST_ENGINE == 'fortify-fod' && vars.FORTIFY_FOD_URL || vars.FORTIFY_SSC_URL }}
-          fortify-ssc-token: ${{ secrets.FORTIFY_SSC_TOKEN }}
-          fortify-sc-dast-settings: ${{ vars.FORTIFY_SCDAST_SETTINGS }}
-          fortify-sc-dast-policy: ${{ vars.FORTIFY_SCDAST_POLICY }}
-          fortify-fod-client-id: ${{ vars.FORTIFY_FOD_CLIENT_ID }}
-          fortify-fod-client-secret: ${{ secrets.FORTIFY_FOD_CLIENT_SECRET }}
-          fortify-fod-release: ${{ vars.FORTIFY_FOD_RELEASE }}
+      - name: DAST · Fortify ScanCentral
+        if: vars.DAST_ENGINE == 'fortify-sc-dast'
+        uses: cvch29/platform-actions/security/dast-fortify-sc@main
+        with:
+          target-url: ${{ inputs.target-url }}
+          ssc-url: ${{ vars.FORTIFY_SSC_URL }}
+          ssc-token: ${{ secrets.FORTIFY_SSC_TOKEN }}
+          settings: ${{ vars.FORTIFY_SCDAST_SETTINGS }}
+          policy: ${{ vars.FORTIFY_SCDAST_POLICY }}
+      - name: DAST · Fortify on Demand
+        if: vars.DAST_ENGINE == 'fortify-fod'
+        uses: cvch29/platform-actions/security/dast-fortify-fod@main
+        with:
+          target-url: ${{ inputs.target-url }}
+          fod-url: ${{ vars.FORTIFY_FOD_URL }}
+          client-id: ${{ vars.FORTIFY_FOD_CLIENT_ID }}
+          client-secret: ${{ secrets.FORTIFY_FOD_CLIENT_SECRET }}
+          release: ${{ vars.FORTIFY_FOD_RELEASE }}

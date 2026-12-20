@@ -74,7 +74,7 @@ jobs:
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
     with:
-      stage: release
+      job: release
       family: fn
       stack: ${{ inputs.stack }}
       branching-strategy: ${{ inputs.branching-strategy }}
@@ -93,7 +93,6 @@ jobs:
       version: ${{ needs.validation.outputs.tag }}
       runner: ${{ needs.validation.outputs.runner }}
       python-version: ${{ inputs.python-version }}
-      pip-index-url: ${{ needs.validation.outputs.nexus-pypi-url }}
       app-config: ${{ inputs.app-config }}
       config-environment: calidad
       secrets-provider: ${{ inputs.secrets-provider }}

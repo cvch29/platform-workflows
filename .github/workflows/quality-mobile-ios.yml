@@ -60,18 +60,14 @@ jobs:
       - name: Artifact registry
         id: artifacts
         uses: cvch29/platform-actions/shared/artifact-registry@main
+        env:
+          ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
+          ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
         with:
           provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
           url: ${{ vars.ARTIFACT_URL }}
           repository: ${{ vars.ARTIFACT_REPOSITORY }}
-          maven-repository: ${{ vars.ARTIFACT_MAVEN_REPOSITORY }}
-          npm-repository: ${{ vars.ARTIFACT_NPM_REPOSITORY }}
-          npm-scope: ${{ vars.ARTIFACT_NPM_SCOPE }}
-          pip-repository: ${{ vars.ARTIFACT_PYPI_REPOSITORY }}
-          go-repository: ${{ vars.ARTIFACT_GO_REPOSITORY }}
-          spm-repository: ${{ vars.ARTIFACT_SPM_REPOSITORY }}
-          username: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
-          password: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
+          technology: spm
 
       - name: Test and Sonar
         uses: cvch29/platform-actions/domains/mobile/test@main

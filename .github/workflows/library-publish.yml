@@ -3,7 +3,7 @@ name: library-publish
 on:
   workflow_call:
     inputs:
-      stage:
+      job:
         description: "dev | qa | prod."
         type: string
         required: true
@@ -35,23 +35,12 @@ on:
         type: string
         required: false
         default: "ubuntu-24.04"
-      registry-url:
-        description: "Grupo de dependencias en Nexus (maven | npm). Vacío = registries públicos."
-        type: string
-        required: false
-        default: ""
     secrets:
       ARTIFACT_USERNAME:
         description: "Usuario del registro de artefactos (vars.ARTIFACT_PROVIDER)."
         required: false
       ARTIFACT_PASSWORD:
         description: "Password o token del registro de artefactos."
-        required: false
-      NEXUS_USERNAME:
-        description: "Usuario de Nexus."
-        required: false
-      NEXUS_PASSWORD:
-        description: "Password de Nexus."
         required: false
     outputs:
       package:
@@ -76,7 +65,7 @@ jobs:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 30
     environment:
-      name: ${{ inputs.stage }}
+      name: ${{ inputs.job }}
       url: ${{ steps.build.outputs.url }}
     permissions:
       contents: read
@@ -90,39 +79,35 @@ jobs:
       - name: Validate inputs
         id: v
         env:
-          STAGE: ${{ inputs.stage }}
+          JOB: ${{ inputs.job }}
           TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          case "$STAGE" in
+          case "$JOB" in
             dev)  RE='^v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$'; DIST=dev ;;
             qa)   RE='^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$';  DIST=rc ;;
             prod) RE='^v[0-9]+\.[0-9]+\.[0-9]+$';             DIST=latest ;;
-            *) echo "::error::stage debe ser dev|qa|prod"; exit 1 ;;
+            *) echo "::error::job debe ser dev|qa|prod"; exit 1 ;;
           esac
-          [[ "$TAG" =~ $RE ]] || { echo "::error::tag '$TAG' no corresponde a la etapa $STAGE"; exit 1; }
+          [[ "$TAG" =~ $RE ]] || { echo "::error::tag '$TAG' no corresponde al job $JOB"; exit 1; }
           { echo "version=${TAG#v}"; echo "dist-tag=$DIST"; } >> "$GITHUB_OUTPUT"
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.stage == 'prod' && inputs.tag || github.sha }}
+          ref: ${{ inputs.job == 'prod' && inputs.tag || github.sha }}
           persist-credentials: false
       - name: Artifact registry
         id: artifacts
         uses: cvch29/platform-actions/shared/artifact-registry@main
+        env:
+          ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
+          ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
         with:
           provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
           url: ${{ vars.ARTIFACT_URL }}
           repository: ${{ vars.ARTIFACT_REPOSITORY }}
-          maven-repository: ${{ vars.ARTIFACT_MAVEN_REPOSITORY }}
-          npm-repository: ${{ vars.ARTIFACT_NPM_REPOSITORY }}
-          npm-scope: ${{ vars.ARTIFACT_NPM_SCOPE }}
-          pip-repository: ${{ vars.ARTIFACT_PYPI_REPOSITORY }}
-          go-repository: ${{ vars.ARTIFACT_GO_REPOSITORY }}
-          spm-repository: ${{ vars.ARTIFACT_SPM_REPOSITORY }}
-          username: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
-          password: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
+          technology: ${{ inputs.stack }}
 
       - name: Publish to GitHub Packages
         id: build
@@ -136,6 +121,3 @@ jobs:
           working-directory: ${{ inputs.working-directory }}
           java-version: ${{ inputs.java-version }}
           node-version: ${{ inputs.node-version }}
-          registry-url: ${{ steps.artifacts.outputs.configured != 'true' && inputs.registry-url || '' }}
-          registry-username: ${{ secrets.NEXUS_USERNAME }}
-          registry-password: ${{ secrets.NEXUS_PASSWORD }}

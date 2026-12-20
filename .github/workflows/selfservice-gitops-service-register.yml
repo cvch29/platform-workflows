@@ -100,9 +100,8 @@ jobs:
           permission-pull-requests: write
       - name: GitOps
         id: gitops
-        uses: cvch29/platform-actions/self-service/gitops-app@main
+        uses: cvch29/platform-actions/self-service/gitops-service-register@main
         with:
-          operation: register
           token: ${{ steps.token.outputs.token }}
           gitops-repository: ${{ needs.config.outputs.gitops-repository }}
           gitops-ref: ${{ needs.config.outputs.gitops-ref }}

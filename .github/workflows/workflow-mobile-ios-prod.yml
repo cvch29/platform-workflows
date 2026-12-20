@@ -33,6 +33,16 @@ on:
         type: string
         required: false
         default: "hv"
+      dynatrace-app-id:
+        description: "Application ID de la app en Dynatrace (vacío = no sube símbolos)."
+        type: string
+        required: false
+        default: ""
+      crashlytics:
+        description: "Subir símbolos (mapping / dSYM) a Firebase Crashlytics con firebase-app-id-<plataforma>: true | false."
+        type: string
+        required: false
+        default: "false"
       ios-bundle-id:
         description: "Bundle identifier iOS."
         type: string
@@ -48,6 +58,11 @@ on:
         type: string
         required: false
         default: "App"
+      firebase-app-id-ios:
+        description: "Firebase App ID iOS (Crashlytics)."
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -61,7 +76,7 @@ jobs:
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
     with:
-      stage: prod
+      job: prod
       family: mobile
       stack: ios
       service-name: ${{ inputs.service-name }}
@@ -96,8 +111,8 @@ jobs:
       version-name: ${{ needs.validation.outputs.version }}
       build-number: ${{ needs.validation.outputs.build-number }}
       bundle-id: ${{ inputs.ios-bundle-id }}
-      dynatrace-app-id: ""
-      crashlytics-app-id: ""
+      dynatrace-app-id: ${{ inputs.dynatrace-app-id }}
+      crashlytics-app-id: ${{ inputs.crashlytics == 'true' && inputs.firebase-app-id-ios || '' }}
       apple-team-id: ${{ inputs.apple-team-id }}
       ios-scheme: ${{ inputs.ios-scheme }}
       macos-runner: ${{ needs.validation.outputs.macos-runner }}
@@ -129,17 +144,28 @@ jobs:
       actions: read
     uses: cvch29/platform-workflows/.github/workflows/mobile-ios-distribute.yml@main
     with:
-      stage: prod
+      job: prod
       service-name: ${{ needs.validation.outputs.service-name }}
       bundle-id: ${{ inputs.ios-bundle-id }}
       version-name: ${{ needs.validation.outputs.version }}
       build-number: ${{ needs.validation.outputs.build-number }}
       binaries-artifact: mobile-ios
+      gcp-wif-provider: ${{ needs.validation.outputs.gcp-wif-provider }}
+      gcp-service-account: ${{ needs.validation.outputs.gcp-service-account }}
+      symbols-artifact: symbols-ios
+      dynatrace-app-id: ${{ needs.build-ios.outputs.has-dynatrace == 'true' && inputs.dynatrace-app-id || '' }}
+      dynatrace-url: ${{ needs.validation.outputs.dynatrace-url }}
+      crashlytics-app-id: ${{ needs.build-ios.outputs.has-crashlytics == 'true' && inputs.firebase-app-id-ios || '' }}
+      macos-runner: ${{ needs.validation.outputs.macos-runner }}
+      app-name: ${{ needs.validation.outputs.service-name }}
+      dss-client-url: ${{ needs.validation.outputs.dynatrace-dssclient-url }}
+      dss-client-sha256: ${{ needs.validation.outputs.dynatrace-dssclient-sha256 }}
       port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
       APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
       APPSTORE_API_ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
       APPSTORE_API_KEY_P8_BASE64: ${{ secrets.APPSTORE_API_KEY_P8_BASE64 }}
+      DYNATRACE_API_TOKEN: ${{ secrets.DYNATRACE_API_TOKEN }}
       PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
       PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
 

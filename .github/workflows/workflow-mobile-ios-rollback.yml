@@ -34,7 +34,7 @@ jobs:
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
     with:
-      stage: rollback
+      job: rollback
       family: mobile
       service-name: ${{ inputs.service-name }}
       environment: prod
@@ -87,7 +87,7 @@ jobs:
       actions: read
     uses: cvch29/platform-workflows/.github/workflows/mobile-ios-distribute.yml@main
     with:
-      stage: halt
+      job: halt
       service-name: ${{ needs.validation.outputs.service-name }}
       bundle-id: ${{ inputs.ios-bundle-id }}
       version-name: ${{ inputs.version }}

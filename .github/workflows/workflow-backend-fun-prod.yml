@@ -51,7 +51,7 @@ jobs:
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
     with:
-      stage: prod
+      job: prod
       family: fn
       service-name: ${{ inputs.service-name }}
       release-tag: ${{ inputs.release-tag }}

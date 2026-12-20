@@ -3,7 +3,7 @@ name: mobile-ios-distribute
 on:
   workflow_call:
     inputs:
-      stage:
+      job:
         description: "dev | qa | prod | halt."
         type: string
         required: true
@@ -25,6 +25,11 @@ on:
         type: string
         required: false
         default: ""
+      chaos-artifact:
+        description: "Artifact con el build chaos (chaos-ios de mobile-ios-package). Solo qa: se sube también a Kobiton para los experimentos whitebox. Vacío = no."
+        type: string
+        required: false
+        default: ""
       firebase-app-id:
         description: "Firebase App ID (dev / qa)."
         type: string
@@ -37,6 +42,46 @@ on:
         default: ""
       gcp-service-account:
         description: "Service account de GCP (Firebase)."
+        type: string
+        required: false
+        default: ""
+      symbols-artifact:
+        description: "Artifact de símbolos de mobile-ios-package (symbols-ios). Vacío = no sube símbolos."
+        type: string
+        required: false
+        default: ""
+      dynatrace-app-id:
+        description: "Application ID de la app en Dynatrace (vacío = no sube símbolos a Dynatrace)."
+        type: string
+        required: false
+        default: ""
+      dynatrace-url:
+        description: "URL del ambiente Dynatrace (variable DYNATRACE_URL)."
+        type: string
+        required: false
+        default: ""
+      crashlytics-app-id:
+        description: "Firebase App ID para Crashlytics (vacío = no sube símbolos a Crashlytics)."
+        type: string
+        required: false
+        default: ""
+      macos-runner:
+        description: "Label del runner macOS (símbolos: upload-symbols de Crashlytics y DTXDssClient solo corren en macOS)."
+        type: string
+        required: false
+        default: "macos-15"
+      app-name:
+        description: "Nombre visible de la app (bundleName en Dynatrace)."
+        type: string
+        required: false
+        default: ""
+      dss-client-url:
+        description: "URL https de DTXDssClient en el repositorio interno (variable DYNATRACE_DSSCLIENT_URL)."
+        type: string
+        required: false
+        default: ""
+      dss-client-sha256:
+        description: "sha256 de DTXDssClient (variable DYNATRACE_DSSCLIENT_SHA256)."
         type: string
         required: false
         default: ""
@@ -65,6 +110,9 @@ on:
       KOBITON_API_KEY:
         description: "API key de Kobiton (qa)."
         required: false
+      DYNATRACE_API_TOKEN:
+        description: "API token de Dynatrace con scope DssFileManagement (obligatorio con dynatrace-app-id)."
+        required: false
       PORT_CLIENT_ID:
         description: "Client ID de Port."
         required: false
@@ -81,6 +129,9 @@ on:
       kobiton-version-id:
         description: "ID de la versión en Kobiton."
         value: ${{ jobs.kobiton.outputs.version-id }}
+      kobiton-app-chaos:
+        description: "Build chaos subido a Kobiton (kobiton-store:v<versionId>; qa con chaos-artifact)."
+        value: ${{ jobs.kobiton.outputs.app-chaos }}
 
 permissions:
   contents: read
@@ -88,12 +139,12 @@ permissions:
 jobs:
   firebase:
     name: Firebase
-    if: contains(fromJSON('["dev","qa"]'), inputs.stage)
+    if: contains(fromJSON('["dev","qa"]'), inputs.job) || (inputs.job == 'prod' && inputs.crashlytics-app-id != '' && inputs.symbols-artifact != '')
     continue-on-error: true
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.crashlytics-app-id != '' && inputs.symbols-artifact != '' && inputs.macos-runner || 'ubuntu-24.04' }}
     timeout-minutes: 20
     environment:
-      name: ${{ inputs.stage }}
+      name: ${{ inputs.job != 'prod' && inputs.job || '' }}
     permissions:
       contents: read
       id-token: write
@@ -101,36 +152,90 @@ jobs:
     steps:
       - name: Validate inputs
         env:
-          STAGE: ${{ inputs.stage }}
+          JOB: ${{ inputs.job }}
           BIN: ${{ inputs.binaries-artifact }}
           VN: ${{ inputs.version-name }}
         run: |
           set -euo pipefail
-          [[ -n "$BIN" ]] || { echo "::error::binaries-artifact requerido en $STAGE"; exit 1; }
+          if [[ "$JOB" =~ ^(dev|qa)$ ]]; then [[ -n "$BIN" ]] || { echo "::error::binaries-artifact requerido en $JOB"; exit 1; }; fi
           [[ "$VN" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version-name debe ser X.Y.Z"; exit 1; }
       - name: Download binaries
+        if: inputs.job != 'prod'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ inputs.binaries-artifact }}
           path: .bin
       - name: Firebase skipped
-        if: inputs.firebase-app-id == '' || hashFiles('.bin/app-adhoc.ipa') == ''
+        if: inputs.job != 'prod' && (inputs.firebase-app-id == '' || hashFiles('.bin/app-adhoc.ipa') == '')
         run: |
           echo "::warning::Sin Firebase en iOS: falta firebase-app-id iOS o el IPA ad hoc (secret IOS_ADHOC_PROFILE_BASE64)"
       - name: Firebase App Distribution
-        if: inputs.firebase-app-id != '' && hashFiles('.bin/app-adhoc.ipa') != ''
+        if: inputs.job != 'prod' && inputs.firebase-app-id != '' && hashFiles('.bin/app-adhoc.ipa') != ''
         uses: cvch29/platform-actions/domains/mobile/distribute/firebase@main
         with:
           app-id: ${{ inputs.firebase-app-id }}
           file: .bin/app-adhoc.ipa
-          groups: ${{ inputs.stage == 'dev' && 'dev-team' || 'qa-team' }}
+          groups: ${{ inputs.job == 'dev' && 'dev-team' || 'qa-team' }}
           release-notes: ${{ inputs.service-name }} ${{ inputs.version-name }} (${{ inputs.build-number }}) · ${{ github.ref_name }}
           workload-identity-provider: ${{ inputs.gcp-wif-provider }}
           service-account: ${{ inputs.gcp-service-account }}
+      - name: Download symbols
+        if: inputs.crashlytics-app-id != '' && inputs.symbols-artifact != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.symbols-artifact }}
+          path: .symbols
+      - name: Firebase Crashlytics
+        if: inputs.crashlytics-app-id != '' && inputs.symbols-artifact != ''
+        uses: cvch29/platform-actions/domains/mobile/ios/crashlytics-symbols@main
+        with:
+          app-id: ${{ inputs.crashlytics-app-id }}
+          dsyms-path: .symbols/dsyms
+          google-service-plist: .symbols/crashlytics/GoogleService-Info.plist
+          upload-symbols-path: .symbols/crashlytics/FirebaseCrashlytics/upload-symbols
+
+  dynatrace:
+    name: Dynatrace
+    if: inputs.dynatrace-app-id != '' && inputs.symbols-artifact != ''
+    continue-on-error: true
+    runs-on: ${{ inputs.macos-runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Validate inputs
+        env:
+          DT_URL: ${{ inputs.dynatrace-url }}
+          BN: ${{ inputs.build-number }}
+          HAS_TOKEN: ${{ secrets.DYNATRACE_API_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          [[ "$BN" =~ ^[0-9]+$ ]] || { echo "::error::build-number debe ser entero"; exit 1; }
+          [[ "$DT_URL" =~ ^https:// ]] || { echo "::error::Dynatrace requiere DYNATRACE_URL (https)"; exit 1; }
+          [[ "$HAS_TOKEN" == "true" ]] || { echo "::error::Falta el secreto DYNATRACE_API_TOKEN"; exit 1; }
+      - name: Download symbols
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.symbols-artifact }}
+          path: .symbols
+      - name: Upload symbols
+        uses: cvch29/platform-actions/domains/mobile/ios/dynatrace-symbols@main
+        with:
+          environment-url: ${{ inputs.dynatrace-url }}
+          api-token: ${{ secrets.DYNATRACE_API_TOKEN }}
+          application-id: ${{ inputs.dynatrace-app-id }}
+          package-name: ${{ inputs.bundle-id }}
+          version-code: ${{ inputs.build-number }}
+          version-name: ${{ inputs.version-name }}
+          dsyms-path: .symbols/dsyms
+          app-name: ${{ inputs.app-name }}
+          dss-client-url: ${{ inputs.dss-client-url }}
+          dss-client-sha256: ${{ inputs.dss-client-sha256 }}
 
   kobiton:
     name: Kobiton
-    if: inputs.stage == 'qa'
+    if: inputs.job == 'qa'
     continue-on-error: true
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -141,16 +246,17 @@ jobs:
       app: ${{ steps.kobiton.outputs.app }}
       app-id: ${{ steps.kobiton.outputs.app-id }}
       version-id: ${{ steps.kobiton.outputs.version-id }}
+      app-chaos: ${{ steps.kobiton-chaos.outputs.app }}
     steps:
       - name: Validate inputs
         env:
-          STAGE: ${{ inputs.stage }}
+          JOB: ${{ inputs.job }}
           BIN: ${{ inputs.binaries-artifact }}
           HAS_USER: ${{ secrets.KOBITON_USERNAME != '' }}
           HAS_KEY: ${{ secrets.KOBITON_API_KEY != '' }}
         run: |
           set -euo pipefail
-          [[ -n "$BIN" ]] || { echo "::error::binaries-artifact requerido en $STAGE"; exit 1; }
+          [[ -n "$BIN" ]] || { echo "::error::binaries-artifact requerido en $JOB"; exit 1; }
           [[ "$HAS_USER" == "true" && "$HAS_KEY" == "true" ]] || { echo "::error::Faltan los secretos KOBITON_USERNAME / KOBITON_API_KEY"; exit 1; }
       - name: Download binaries
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -167,38 +273,60 @@ jobs:
           file: .bin/app-adhoc.ipa
           kobiton-username: ${{ secrets.KOBITON_USERNAME }}
           kobiton-api-key: ${{ secrets.KOBITON_API_KEY }}
+      - name: Download chaos build
+        if: inputs.chaos-artifact != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.chaos-artifact }}
+          path: .chaos
+      - name: Locate chaos build
+        id: chaos-ipa
+        if: inputs.chaos-artifact != ''
+        run: |
+          set -euo pipefail
+          IPA=$(find .chaos -name '*.ipa' | head -1)
+          [[ -f "$IPA" ]] || { echo "::error::El artifact del build chaos no tiene IPA"; exit 1; }
+          echo "path=$IPA" >> "$GITHUB_OUTPUT"
+      - name: Upload chaos build to Kobiton
+        id: kobiton-chaos
+        if: inputs.chaos-artifact != ''
+        uses: cvch29/platform-actions/domains/mobile/distribute/kobiton@main
+        with:
+          file: ${{ steps.chaos-ipa.outputs.path }}
+          kobiton-username: ${{ secrets.KOBITON_USERNAME }}
+          kobiton-api-key: ${{ secrets.KOBITON_API_KEY }}
 
   store:
     name: App Store
-    if: contains(fromJSON('["qa","prod","halt"]'), inputs.stage)
-    continue-on-error: ${{ inputs.stage == 'qa' }}
+    if: contains(fromJSON('["qa","prod","halt"]'), inputs.job)
+    continue-on-error: ${{ inputs.job == 'qa' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment:
-      name: ${{ inputs.stage == 'halt' && 'prod' || inputs.stage }}
+      name: ${{ inputs.job == 'halt' && 'prod' || inputs.job }}
     permissions:
       contents: read
       actions: read
     steps:
       - name: Validate inputs
         env:
-          STAGE: ${{ inputs.stage }}
+          JOB: ${{ inputs.job }}
           BIN: ${{ inputs.binaries-artifact }}
           BN: ${{ inputs.build-number }}
         run: |
           set -euo pipefail
-          if [[ "$STAGE" =~ ^(qa|prod)$ ]]; then [[ -n "$BIN" ]] || { echo "::error::binaries-artifact requerido en $STAGE"; exit 1; }; fi
-          if [[ "$STAGE" == "prod" ]]; then [[ "$BN" =~ ^[0-9]+$ ]] || { echo "::error::build-number requerido en prod"; exit 1; }; fi
+          if [[ "$JOB" =~ ^(qa|prod)$ ]]; then [[ -n "$BIN" ]] || { echo "::error::binaries-artifact requerido en $JOB"; exit 1; }; fi
+          if [[ "$JOB" == "prod" ]]; then [[ "$BN" =~ ^[0-9]+$ ]] || { echo "::error::build-number requerido en prod"; exit 1; }; fi
 
       - name: Download binaries
-        if: inputs.stage == 'qa' || inputs.stage == 'prod'
+        if: inputs.job == 'qa' || inputs.job == 'prod'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ inputs.binaries-artifact }}
           path: .bin
 
       - name: TestFlight
-        if: inputs.stage == 'qa' || inputs.stage == 'prod'
+        if: inputs.job == 'qa' || inputs.job == 'prod'
         uses: cvch29/platform-actions/domains/mobile/distribute/app-store@main
         with:
           operation: testflight
@@ -208,7 +336,7 @@ jobs:
           api-key-p8-base64: ${{ secrets.APPSTORE_API_KEY_P8_BASE64 }}
           ipa-path: .bin/app-appstore.ipa
       - name: App Store release
-        if: inputs.stage == 'prod'
+        if: inputs.job == 'prod'
         uses: cvch29/platform-actions/domains/mobile/distribute/app-store@main
         with:
           operation: submit
@@ -219,7 +347,7 @@ jobs:
           version-name: ${{ inputs.version-name }}
           build-number: ${{ inputs.build-number }}
       - name: App Store pause
-        if: inputs.stage == 'halt'
+        if: inputs.job == 'halt'
         uses: cvch29/platform-actions/domains/mobile/distribute/app-store@main
         with:
           operation: pause

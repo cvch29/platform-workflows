@@ -65,7 +65,7 @@ jobs:
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
     with:
-      stage: dev
+      job: dev
       family: mobile
       stack: ios
       branching-strategy: ${{ inputs.branching-strategy }}
@@ -118,7 +118,7 @@ jobs:
       actions: read
     uses: cvch29/platform-workflows/.github/workflows/mobile-ios-distribute.yml@main
     with:
-      stage: dev
+      job: dev
       service-name: ${{ needs.validation.outputs.service-name }}
       bundle-id: ${{ inputs.ios-bundle-id }}
       version-name: ${{ needs.validation.outputs.version }}

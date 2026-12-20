@@ -7,11 +7,6 @@ keyvault:
     produccion: kv-ncd-backend-prd
   prefix: functions
 secrets:
-  - env: PIP_INDEX_URL
-    key: pip-index-url
-    output:
-      type: text
-      quoted: true
   - env: SONAR_TOKEN
     key: sonar-token
     prefix: backend

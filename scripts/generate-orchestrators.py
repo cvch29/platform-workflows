@@ -60,7 +60,7 @@ def validation_job(stage, family, stack=True, strategy=True, extra=''):
       pull-requests: read
     uses: {wf('shared-validation')}
     with:
-      stage: {stage}
+      job: {stage}
       family: {family}{s}{b}
       service-name: {E('inputs.service-name')}
 {extra}    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
@@ -77,7 +77,6 @@ AZ_PROD = lambda client: [('AZURE_CLIENT_ID', client), ('AZURE_TENANT_ID', 'AZUR
                           ('AZURE_SUBSCRIPTION_ID', 'AZURE_SUBSCRIPTION_ID_PROD')]
 PLAT = [('PLATFORM_APP_PRIVATE_KEY', 'PLATFORM_APP_PRIVATE_KEY')]
 PORT = [('PORT_CLIENT_ID', 'PORT_CLIENT_ID'), ('PORT_CLIENT_SECRET', 'PORT_CLIENT_SECRET')]
-NEXUS = [('NEXUS_USERNAME', 'NEXUS_USERNAME'), ('NEXUS_PASSWORD', 'NEXUS_PASSWORD')]
 ARTIFACT = [('ARTIFACT_USERNAME', 'ARTIFACT_USERNAME'), ('ARTIFACT_PASSWORD', 'ARTIFACT_PASSWORD')]
 SONAR = [('SONAR_TOKEN', 'SONAR_TOKEN')]
 PACT = [('PACT_BROKER_TOKEN', 'PACT_BROKER_TOKEN')]
@@ -139,7 +138,6 @@ def security_job(wfname, with_lines='', contents='read', artifacts=False):
 {w}{secrets_block(ARTIFACT) if artifacts else ''}"""
 
 
-REGISTRY_EXPR = E("inputs.stack == 'java' && needs.validation.outputs.nexus-maven-url || (inputs.stack == 'nodejs' && needs.validation.outputs.nexus-npm-url || needs.validation.outputs.nexus-goproxy-url)")
 
 
 def ms_build_job(version_expr, needs='[validation]', environments='dev', cond=None, target='aks', ref='', stage='dev'):
@@ -164,7 +162,6 @@ def ms_build_job(version_expr, needs='[validation]', environments='dev', cond=No
       publish: true
       environments: {environments}
       runner: {C('runner')}
-      registry-url: {REGISTRY_EXPR}
       platform-client-id: {CLIENT_ID}
       platform-charts-ref: {C('platform-charts-ref')}
       registry: {C('registry')}
@@ -172,7 +169,7 @@ def ms_build_job(version_expr, needs='[validation]', environments='dev', cond=No
       app-config: {E('inputs.app-config')}
       config-environment: {CONFIG_ENV[stage]}
       secrets-provider: {E('inputs.secrets-provider')}
-{secrets_block(NEXUS + ARTIFACT + PLAT + az + VAULT + PORT)}"""
+{secrets_block(ARTIFACT + PLAT + az + VAULT + PORT)}"""
 
 
 def ms_quality_job(cond=None):
@@ -194,10 +191,9 @@ def ms_quality_job(cond=None):
       runner: {C('runner')}
       sonar-host-url: {C('sonar-host-url')}
       sonar-project-key: {C('sonar-project-key')}
-      registry-url: {REGISTRY_EXPR}
       platform-client-id: {CLIENT_ID}
       platform-charts-ref: {C('platform-charts-ref')}
-{secrets_block(SONAR + NEXUS + ARTIFACT + PACT + PLAT)}"""
+{secrets_block(SONAR + ARTIFACT + PACT + PLAT)}"""
 
 
 def ms_deploy_job(jid, name, env, needs, tag_expr, client, cond=None):
@@ -501,7 +497,6 @@ FN_PR_BUILD = f"""
       runner: {C('runner')}
       sonar-host-url: {C('sonar-host-url')}
       sonar-project-key: {C('sonar-project-key')}
-      pip-index-url: {C('nexus-pypi-url')}
 {secrets_block(SONAR + ARTIFACT)}"""
 fn_pr = header(f"{NAMES['fn']}-pr", inp('stack', 'Stack de la Function (python).') + PR_COMMON_IN + OPENAPI_IN) \
     + validation_job('pr', 'fn') + PR_LINT_JOB + FN_PR_BUILD \
@@ -886,7 +881,6 @@ def fn_build_job(version_expr, cond=None, stage='dev'):
       version: {version_expr}
       runner: {C('runner')}
       python-version: {E('inputs.python-version')}
-      pip-index-url: {C('nexus-pypi-url')}
       app-config: {E('inputs.app-config')}
       config-environment: {CONFIG_ENV[stage]}
       secrets-provider: {E('inputs.secrets-provider')}
@@ -992,9 +986,12 @@ MOBILE_CONFIG_IN = APP_CONFIG_IN
 CONFIG_SECRETS = ['PLATFORM_APP_PRIVATE_KEY', 'VAULT_ROLE_ID', 'VAULT_SECRET_ID', 'AZURE_CLIENT_ID', 'AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID']
 
 
+MOBILE_SYMBOLS_IN = inp('dynatrace-app-id', 'Application ID de la app en Dynatrace (vacío = no sube símbolos).', req=False, default='') \
+    + inp('crashlytics', 'Subir símbolos (mapping / dSYM) a Firebase Crashlytics con firebase-app-id-<plataforma>: true | false.', req=False, default='false')
+
+
 def mob_in(plats):
-    s = COMMON_SVC_IN + MOBILE_CONFIG_IN + inp('dynatrace-app-id', 'Application ID de la app en Dynatrace (vacío = no sube símbolos).', req=False, default='') \
-        + inp('crashlytics', 'Subir símbolos (mapping / dSYM) a Firebase Crashlytics con firebase-app-id-<plataforma>: true | false.', req=False, default='false')
+    s = COMMON_SVC_IN + MOBILE_CONFIG_IN + MOBILE_SYMBOLS_IN
     if 'android' in plats:
         s += inp('android-package', 'applicationId Android.', req=False, default='') \
             + inp('firebase-app-id-android', 'Firebase App ID Android.', req=False, default='')
@@ -1006,12 +1003,14 @@ def mob_in(plats):
     return s
 
 
-def mobile_build_job(platform, framework, stage, cond=None, symbols=True, needs='validation', ref=''):
+def mobile_build_job(platform, framework, stage, cond=None, symbols=True, needs='validation', ref='', chaos=False):
     c = f'\n    if: {cond}' if cond else ''
     ios = f"\n      apple-team-id: {E('inputs.apple-team-id')}\n      ios-scheme: {E('inputs.ios-scheme')}\n      macos-runner: {C('macos-runner')}" if platform == 'ios' else ''
     crash = E(f"inputs.crashlytics == 'true' && inputs.firebase-app-id-{platform} || ''") if symbols else '""'
     dt = E('inputs.dynatrace-app-id') if symbols else '""'
     prod = f"\n      ref: {ref}" if ref else ''
+    chaos_in = f"\n      chaos-build: {E('inputs.chaos-sdk')}" if chaos else ''
+    chaos_sec = [('CHAOS_SDK_KEY', 'CHAOS_SDK_KEY')] if chaos else []
     return f"""
   build-{platform}:
     name: Build {platform}
@@ -1027,44 +1026,30 @@ def mobile_build_job(platform, framework, stage, cond=None, symbols=True, needs=
       build-number: {E('needs.validation.outputs.build-number')}
       bundle-id: {E(BUNDLE[platform])}
       dynatrace-app-id: {dt}
-      crashlytics-app-id: {crash}{ios}{prod}
+      crashlytics-app-id: {crash}{ios}{prod}{chaos_in}
       app-config: {E('inputs.app-config')}
       config-environment: {CONFIG_ENV[stage]}
       secrets-provider: {E('inputs.secrets-provider')}
       platform-client-id: {CLIENT_ID}
-{secrets_block([(s, s) for s in SIGN_SECRETS[platform] + CONFIG_SECRETS] + ARTIFACT)}"""
+{secrets_block([(s, s) for s in SIGN_SECRETS[platform] + CONFIG_SECRETS] + ARTIFACT + chaos_sec)}"""
 
 
-def mobile_symbols_job(platform):
-    b = f'needs.build-{platform}.outputs'
-    extra = (f"\n      gcp-wif-provider: {C('gcp-wif-provider')}\n      gcp-service-account: {C('gcp-service-account')}" if platform == 'android' else
-             f"\n      macos-runner: {C('macos-runner')}\n      app-name: {C('service-name')}\n      dss-client-url: {C('dynatrace-dssclient-url')}\n      dss-client-sha256: {C('dynatrace-dssclient-sha256')}")
-    idt = "\n      id-token: write" if platform == 'android' else ''
-    return f"""
-  symbols-{platform}:
-    name: Symbols {platform}
-    needs: [validation, build-{platform}, tag-rc]
-    if: {b}.has-dynatrace == 'true' || {b}.has-crashlytics == 'true'
-    permissions:
-      contents: read
-      actions: read{idt}
-    uses: {wf(f'mobile-{platform}-symbols')}
-    with:
-      bundle-id: {E(BUNDLE[platform])}
-      version-name: {E('needs.validation.outputs.version')}
-      build-number: {E('needs.validation.outputs.build-number')}
-      dynatrace: {E(f"{b}.has-dynatrace == 'true'")}
-      crashlytics: {E(f"{b}.has-crashlytics == 'true'")}
-      dynatrace-app-id: {E('inputs.dynatrace-app-id')}
-      dynatrace-url: {C('dynatrace-url')}
-      crashlytics-app-id: {E(f"inputs.crashlytics == 'true' && inputs.firebase-app-id-{platform} || ''")}{extra}
-{secrets_block([('DYNATRACE_API_TOKEN', 'DYNATRACE_API_TOKEN')])}"""
-
-
-def mobile_distribute_job(platform, stage, needs, build_expr="needs.validation.outputs.build-number", version_expr='needs.validation.outputs.version', binaries=True, firebase=True, extra=''):
+def mobile_distribute_job(platform, stage, needs, build_expr="needs.validation.outputs.build-number", version_expr='needs.validation.outputs.version', binaries=True, firebase=True, extra='', symbols=False):
     fb = E(f'inputs.firebase-app-id-{platform}')
     b = f"\n      binaries-artifact: mobile-{platform}" if binaries else ''
-    fbl = f"\n      firebase-app-id: {fb}\n      gcp-wif-provider: {C('gcp-wif-provider')}\n      gcp-service-account: {C('gcp-service-account')}" if firebase else ''
+    gcp = f"\n      gcp-wif-provider: {C('gcp-wif-provider')}\n      gcp-service-account: {C('gcp-service-account')}"
+    fbl = (f"\n      firebase-app-id: {fb}" if firebase else '') + (gcp if firebase or symbols else '')
+    if symbols:
+        o = f'needs.build-{platform}.outputs'
+        dt_expr = E(f"{o}.has-dynatrace == 'true' && inputs.dynatrace-app-id || ''")
+        cr_expr = E(f"{o}.has-crashlytics == 'true' && inputs.firebase-app-id-{platform} || ''")
+        fbl += (f"\n      symbols-artifact: symbols-{platform}"
+                f"\n      dynatrace-app-id: {dt_expr}"
+                f"\n      dynatrace-url: {C('dynatrace-url')}"
+                f"\n      crashlytics-app-id: {cr_expr}")
+        if platform == 'ios':
+            fbl += (f"\n      macos-runner: {C('macos-runner')}\n      app-name: {C('service-name')}"
+                    f"\n      dss-client-url: {C('dynatrace-dssclient-url')}\n      dss-client-sha256: {C('dynatrace-dssclient-sha256')}")
     return f"""
   {stage}-{platform}:
     name: Distribute {stage} {platform}
@@ -1075,16 +1060,18 @@ def mobile_distribute_job(platform, stage, needs, build_expr="needs.validation.o
       actions: read
     uses: {wf(f'mobile-{platform}-distribute')}
     with:
-      stage: {stage}
+      job: {stage}
       service-name: {C('service-name')}
       bundle-id: {E(BUNDLE[platform])}
       version-name: {E(version_expr)}
       build-number: {E(build_expr)}{b}{fbl}{extra}
       port-enabled: {E("needs.validation.outputs.port-enabled == 'true'")}
-{secrets_block([(s, s) for s in STORE_SECRETS[platform]] + (KOBITON if stage == 'qa' else []) + PORT)}"""
+{secrets_block([(s, s) for s in STORE_SECRETS[platform]] + (KOBITON if stage == 'qa' else []) + ([('DYNATRACE_API_TOKEN', 'DYNATRACE_API_TOKEN')] if symbols else []) + PORT)}"""
 
 
 KOBITON = [('KOBITON_USERNAME', 'KOBITON_USERNAME'), ('KOBITON_API_KEY', 'KOBITON_API_KEY')]
+def chaos_artifact(platform):
+    return "\n      chaos-artifact: " + E(f"needs.build-{platform}.outputs.has-chaos == 'true' && 'chaos-{platform}' || ''")
 
 
 def kobiton_job(platform):
@@ -1103,6 +1090,27 @@ def kobiton_job(platform):
 {secrets_block(KOBITON + PLAT)}"""
 
 
+def mobile_chaos_job(platform):
+    chaos_app = f"\n      kobiton-app-chaos: {E(f'needs.qa-{platform}.outputs.kobiton-app-chaos')}"
+    return f"""
+  chaos-{platform}:
+    name: Chaos {platform}
+    needs: [validation, qa-{platform}, e2e-{platform}]
+    if: always() && needs.qa-{platform}.result == 'success' && inputs.chaos-experiments != '[]' && inputs.chaos-experiments != ''
+    permissions:
+      contents: read
+    uses: {wf('chaos-mobile')}
+    with:
+      platform: {platform}
+      kobiton-app: {E(f'needs.qa-{platform}.outputs.kobiton-app')}
+      experiments: {E('inputs.chaos-experiments')}{chaos_app}
+      blocking: {E('inputs.chaos-blocking')}
+      platform-client-id: {CLIENT_ID}
+      chaos-ref: {C('chaos-ref')}
+      testing-ref: {C('testing-ref')}
+{secrets_block(KOBITON + PLAT + [('CHAOS_SDK_KEY', 'CHAOS_SDK_KEY')])}"""
+
+
 def halt_job(platform, multi):
     """Rollback móvil: un job por plataforma (uses no puede ser dinámico); en react-native solo corre el de inputs.platform."""
     cond = f"\n    if: inputs.platform == '{platform}'" if multi else ''
@@ -1116,7 +1124,7 @@ def halt_job(platform, multi):
       actions: read
     uses: {wf(f'mobile-{platform}-distribute')}
     with:
-      stage: halt
+      job: halt
       service-name: {C('service-name')}
       bundle-id: {E(BUNDLE[platform])}
       version-name: {E('inputs.version')}
@@ -1161,13 +1169,16 @@ def gen_mobile(stack):
     open(f'{OUT}/{N}-dev.yml', 'w').write(dev)
 
     rel_in = IN + inp('kobiton-suite', 'Suite E2E en platform-testing-automation/mobile.') \
+        + inp('chaos-experiments', 'Lista JSON de experimentos de platform-chaos-engineering/mobile-experiments (vacío = sin chaos).', req=False, default='[]') \
+        + inp('chaos-blocking', 'true = un experimento de chaos en Fail o Error bloquea los gates de qa. false = solo informa.', req=False, default='false') \
+        + (inp('chaos-sdk', 'Compilar el build chaos (mobile-chaos-sdk) y subirlo a Kobiton para los experimentos whitebox: true | false. No bloquea el release.', req=False, default='false') if framework == 'native' else '') \
         + (inp('play-rollout', 'Fracción inicial del rollout en Google Play (0.01-1.0).', req=False, default='0.1') if has_android else '')
     builds = ', '.join(f'build-{p}' for p in plats)
-    gate_needs = ', '.join(['validation', 'tag-rc'] + [f'qa-{p}' for p in plats] + [f'e2e-{p}' for p in plats])
+    gate_needs = ', '.join(['validation', 'tag-rc'] + [f'qa-{p}' for p in plats] + [f'e2e-{p}' for p in plats] + [f'chaos-{p}' for p in plats])
     rel = header(f'{N}-release', rel_in) \
         + validation_job('release', 'mobile', stack=stack) \
-        + ''.join(mobile_build_job(p, framework, 'release') for p in plats) \
-        + ''.join(mobile_symbols_job(p) for p in plats) + f"""
+        + ''.join(mobile_build_job(p, framework, 'release', chaos=(framework == 'native')) for p in plats) \
+        + f"""
   tag-rc:
     name: Tag RC
     needs: [validation, {builds}]
@@ -1179,8 +1190,8 @@ def gen_mobile(stack):
       tag: {E('needs.validation.outputs.tag')}
       assets-artifact: mobile-*
       platform-client-id: {CLIENT_ID}
-{secrets_block(PLAT)}""" + ''.join(mobile_distribute_job(p, 'qa', '[validation, tag-rc]') for p in plats) \
-        + ''.join(kobiton_job(p) for p in plats) + f"""
+{secrets_block(PLAT)}""" + ''.join(mobile_distribute_job(p, 'qa', f'[validation, build-{p}, tag-rc]', symbols=True, extra=chaos_artifact(p) if framework == 'native' else '') for p in plats) \
+        + ''.join(kobiton_job(p) for p in plats) + ''.join(mobile_chaos_job(p) for p in plats) + f"""
   gates:
     name: QA gates
     if: always() && needs.tag-rc.result == 'success'
@@ -1199,25 +1210,27 @@ def gen_mobile(stack):
         run: |
           set -euo pipefail
           echo "$NEEDS" | jq -r 'to_entries[] | "| \\(.key) | \\(.value.result) |"' >> "$GITHUB_STEP_SUMMARY"
-          if echo "$NEEDS" | jq -e '[.[].result] | all(. == "success")' >/dev/null; then P=true; else P=false; fi
+          if echo "$NEEDS" | jq -e 'to_entries | all(.value.result == "success" or ((.key | startswith("chaos-")) and .value.result == "skipped"))' >/dev/null; then P=true; else P=false; fi
           echo "passed=$P" >> "$GITHUB_OUTPUT"
           [[ "$P" == "true" ]] || {{ echo "::error::Gates de qa no aprobados"; exit 1; }}
 """ + qa_signoff_job('assets')
     open(f'{OUT}/{N}-release.yml', 'w').write(rel)
 
-    prod_in = PROD_COMMON_IN + MOBILE_CONFIG_IN \
+    prod_in = PROD_COMMON_IN + MOBILE_CONFIG_IN + MOBILE_SYMBOLS_IN \
         + (inp('android-package', 'applicationId Android.', req=False, default='')
+           + inp('firebase-app-id-android', 'Firebase App ID Android (Crashlytics).', req=False, default='')
            + inp('play-rollout', 'Fracción inicial del rollout en Google Play (0.01-1.0).', req=False, default='0.1') if has_android else '') \
         + (inp('ios-bundle-id', 'Bundle identifier iOS.', req=False, default='') + inp('apple-team-id', 'Apple Team ID (prod compila el IPA).', req=False, default='')
-           + inp('ios-scheme', 'Scheme de Xcode.', req=False, default='App') if has_ios else '')
+           + inp('ios-scheme', 'Scheme de Xcode.', req=False, default='App')
+           + inp('firebase-app-id-ios', 'Firebase App ID iOS (Crashlytics).', req=False, default='') if has_ios else '')
     prod_jobs = ', '.join(f'prod-{p}' for p in plats)
     publish_if = PUBLISH_IF_MOBILE if len(plats) > 1 else f"needs.prod-{plats[0]}.result == 'success'"
     prod = header(f'{N}-prod', prod_in) + prod_validation('mobile', stack=stack) + change_open_job() \
-        + ''.join(mobile_build_job(p, framework, 'prod', symbols=False, needs='[validation, change-open]',
+        + ''.join(mobile_build_job(p, framework, 'prod', needs='[validation, change-open]',
                                    ref=E('needs.validation.outputs.final-tag')) for p in plats) \
         + ''.join(mobile_distribute_job(p, 'prod', f'[validation, change-open, build-{p}]', 'needs.validation.outputs.build-number',
                                         'needs.validation.outputs.version', True, False,
-                                        extra=(f"\n      play-rollout: {E('inputs.play-rollout')}" if p == 'android' else ''))
+                                        extra=(f"\n      play-rollout: {E('inputs.play-rollout')}" if p == 'android' else ''), symbols=True)
                   for p in plats) \
         + publish_job('assets', f'[validation, {prod_jobs}]', publish_if, assets='mobile-*') \
         + change_close_job([f'prod-{p}' for p in plats]) \
@@ -1274,7 +1287,6 @@ def gen_mobile(stack):
 
 
 NAMES['lib'] = 'workflow-library'
-LIB_REG = E("inputs.stack == 'maven' && needs.validation.outputs.nexus-maven-url || (inputs.stack == 'npm' && needs.validation.outputs.nexus-npm-url || '')")
 LIB_BS = inp('branching-strategy', 'Estrategia de ramas: las librerías solo soportan tbd.', req=False, default='tbd')
 LIB_TOOL_IN = (inp('working-directory', 'Directorio del proyecto (pom.xml, settings.gradle[.kts] o package.json).', req=False, default='.')
                + inp('java-version', 'maven | gradle: versión LTS de Java (17 | 21 | 25).', req=False, default='17')
@@ -1285,7 +1297,6 @@ LIB_TOOL_WITH = f"""      working-directory: {E('inputs.working-directory')}
       java-version: {E('inputs.java-version')}
       node-version: {E('inputs.node-version')}
       runner: {C('runner')}
-      registry-url: {LIB_REG}
 """
 
 
@@ -1300,10 +1311,10 @@ def lib_publish_job(jid, name, stage, needs, tag_expr, cond=None):
       packages: write
     uses: {wf('library-publish')}
     with:
-      stage: {stage}
+      job: {stage}
       stack: {E('inputs.stack')}
       tag: {tag_expr}
-{LIB_TOOL_WITH}{secrets_block(NEXUS + ARTIFACT)}"""
+{LIB_TOOL_WITH}{secrets_block(ARTIFACT)}"""
 
 
 LIB_QUALITY_JOB = f"""
@@ -1319,7 +1330,7 @@ LIB_QUALITY_JOB = f"""
       stack: {E('inputs.stack')}
 {LIB_TOOL_WITH}      sonar-host-url: {C('sonar-host-url')}
       sonar-project-key: {C('sonar-project-key')}
-{secrets_block(SONAR + NEXUS + ARTIFACT)}"""
+{secrets_block(SONAR + ARTIFACT)}"""
 
 LIB_PR_IN = LIB_STACK_IN + LIB_TOOL_IN + PR_COMMON_IN.replace(
     inp('branching-strategy', 'Estrategia de ramas (tbd | gitflow).'), LIB_BS)

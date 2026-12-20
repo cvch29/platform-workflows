@@ -47,7 +47,7 @@ jobs:
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
     with:
-      stage: rollback
+      job: rollback
       family: ms
       service-name: ${{ inputs.service-name }}
       environment: ${{ inputs.environment }}

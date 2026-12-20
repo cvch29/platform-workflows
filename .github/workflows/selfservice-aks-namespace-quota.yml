@@ -108,9 +108,8 @@ jobs:
           permission-pull-requests: write
       - name: GitOps
         id: gitops
-        uses: cvch29/platform-actions/self-service/gitops-app@main
+        uses: cvch29/platform-actions/self-service/gitops-namespace-quota@main
         with:
-          operation: quota
           token: ${{ steps.token.outputs.token }}
           gitops-repository: ${{ needs.config.outputs.gitops-repository }}
           gitops-ref: ${{ needs.config.outputs.gitops-ref }}

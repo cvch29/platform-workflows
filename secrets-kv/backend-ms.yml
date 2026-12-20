@@ -7,14 +7,6 @@ keyvault:
     produccion: kv-ncd-backend-prd
   prefix: backend
 secrets:
-  - env: NPM_TOKEN
-    key: npm-token
-  - env: MAVEN_SETTINGS
-    key: maven-settings
-    output:
-      type: file
-      filename: .mvn/settings.xml
-      decoding: base64
   - env: GOPRIVATE_TOKEN
     key: go-private-token
   - env: PACT_BROKER_TOKEN

@@ -50,7 +50,7 @@ jobs:
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
     with:
-      stage: prod
+      job: prod
       family: library
       stack: ${{ inputs.stack }}
       service-name: ${{ inputs.service-name }}
@@ -80,17 +80,14 @@ jobs:
       packages: write
     uses: cvch29/platform-workflows/.github/workflows/library-publish.yml@main
     with:
-      stage: prod
+      job: prod
       stack: ${{ inputs.stack }}
       tag: ${{ needs.validation.outputs.final-tag }}
       working-directory: ${{ inputs.working-directory }}
       java-version: ${{ inputs.java-version }}
       node-version: ${{ inputs.node-version }}
       runner: ${{ needs.validation.outputs.runner }}
-      registry-url: ${{ inputs.stack == 'maven' && needs.validation.outputs.nexus-maven-url || (inputs.stack == 'npm' && needs.validation.outputs.nexus-npm-url || '') }}
     secrets:
-      NEXUS_USERNAME: ${{ secrets.NEXUS_USERNAME }}
-      NEXUS_PASSWORD: ${{ secrets.NEXUS_PASSWORD }}
       ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
       ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
 

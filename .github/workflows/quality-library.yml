@@ -35,11 +35,6 @@ on:
         description: "Clave del proyecto en SonarQube."
         type: string
         required: true
-      registry-url:
-        description: "Grupo de dependencias en Nexus (maven | npm). Vacío = registries públicos."
-        type: string
-        required: false
-        default: ""
     secrets:
       ARTIFACT_USERNAME:
         description: "Usuario del registro de artefactos (vars.ARTIFACT_PROVIDER)."
@@ -50,12 +45,6 @@ on:
       SONAR_TOKEN:
         description: "Token de análisis de SonarQube."
         required: true
-      NEXUS_USERNAME:
-        description: "Usuario de Nexus."
-        required: false
-      NEXUS_PASSWORD:
-        description: "Password de Nexus."
-        required: false
 
 permissions:
   contents: read
@@ -87,18 +76,14 @@ jobs:
       - name: Artifact registry
         id: artifacts
         uses: cvch29/platform-actions/shared/artifact-registry@main
+        env:
+          ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
+          ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
         with:
           provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
           url: ${{ vars.ARTIFACT_URL }}
           repository: ${{ vars.ARTIFACT_REPOSITORY }}
-          maven-repository: ${{ vars.ARTIFACT_MAVEN_REPOSITORY }}
-          npm-repository: ${{ vars.ARTIFACT_NPM_REPOSITORY }}
-          npm-scope: ${{ vars.ARTIFACT_NPM_SCOPE }}
-          pip-repository: ${{ vars.ARTIFACT_PYPI_REPOSITORY }}
-          go-repository: ${{ vars.ARTIFACT_GO_REPOSITORY }}
-          spm-repository: ${{ vars.ARTIFACT_SPM_REPOSITORY }}
-          username: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
-          password: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
+          technology: ${{ inputs.stack }}
 
       - name: Build, test and Sonar
         uses: cvch29/platform-actions/domains/library/build@main
@@ -108,9 +93,6 @@ jobs:
           working-directory: ${{ inputs.working-directory }}
           java-version: ${{ inputs.java-version }}
           node-version: ${{ inputs.node-version }}
-          registry-url: ${{ steps.artifacts.outputs.configured != 'true' && inputs.registry-url || '' }}
-          registry-username: ${{ secrets.NEXUS_USERNAME }}
-          registry-password: ${{ secrets.NEXUS_PASSWORD }}
           sonar-host-url: ${{ inputs.sonar-host-url }}
           sonar-token: ${{ secrets.SONAR_TOKEN }}
           sonar-project-key: ${{ inputs.sonar-project-key }}

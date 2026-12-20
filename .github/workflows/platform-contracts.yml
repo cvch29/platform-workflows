@@ -39,7 +39,7 @@ jobs:
           [[ "$OP" =~ ^(check|record)$ ]] || { echo "::error::operation debe ser check|record"; exit 1; }
       - name: Pact
         if: vars.PACT_BROKER_URL != '' && vars.PACT_ENABLED == 'true'
-        uses: cvch29/platform-actions/testing-automation/contract-tests@main
+        uses: cvch29/platform-actions/testing-automation/contract-deploy@main
         with:
           operation: ${{ inputs.operation == 'check' && 'can-i-deploy' || 'record-deployment' }}
           broker-url: ${{ vars.PACT_BROKER_URL }}

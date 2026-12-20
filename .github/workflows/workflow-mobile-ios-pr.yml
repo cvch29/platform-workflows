@@ -45,7 +45,7 @@ jobs:
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
     with:
-      stage: pr
+      job: pr
       family: mobile
       stack: ios
       branching-strategy: ${{ inputs.branching-strategy }}

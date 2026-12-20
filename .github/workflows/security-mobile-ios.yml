@@ -45,14 +45,14 @@ jobs:
           persist-credentials: false
       - name: Artifact registry
         uses: cvch29/platform-actions/shared/artifact-registry@main
+        env:
+          ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
+          ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
         with:
           provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
           url: ${{ vars.ARTIFACT_URL }}
           repository: ${{ vars.ARTIFACT_REPOSITORY }}
-          ecosystems: spm
-          spm-repository: ${{ vars.ARTIFACT_SPM_REPOSITORY }}
-          username: ${{ secrets.ARTIFACT_USERNAME }}
-          password: ${{ secrets.ARTIFACT_PASSWORD }}
+          technology: spm
       - name: CodeQL
         uses: cvch29/platform-actions/security/codeql-stack@main
         with:

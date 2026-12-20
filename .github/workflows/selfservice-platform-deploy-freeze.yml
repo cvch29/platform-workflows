@@ -94,7 +94,7 @@ jobs:
           owner: ${{ needs.config.outputs.organization }}
       - name: Freeze
         id: freeze
-        uses: cvch29/platform-actions/platform-engineering/deploy-freeze@main
+        uses: cvch29/platform-actions/platform-engineering/deploy-freeze-window@main
         with:
           operation: ${{ inputs.operation }}
           token: ${{ steps.token.outputs.token }}

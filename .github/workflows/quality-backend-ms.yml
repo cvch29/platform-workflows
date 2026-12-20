@@ -33,11 +33,6 @@ on:
         description: "Clave del proyecto en SonarQube."
         type: string
         required: true
-      registry-url:
-        description: "Repositorio de dependencias de Nexus para el stack (maven | npm | goproxy)."
-        type: string
-        required: false
-        default: ""
       platform-client-id:
         description: "Client ID de la GitHub App de plataforma (lectura de platform-charts y platform-gitops-aks)."
         type: string
@@ -57,12 +52,6 @@ on:
       SONAR_TOKEN:
         description: "Token de SonarQube."
         required: true
-      NEXUS_USERNAME:
-        description: "Usuario de Nexus."
-        required: false
-      NEXUS_PASSWORD:
-        description: "Password/token de Nexus."
-        required: false
       PACT_BROKER_TOKEN:
         description: "Token del Pact Broker (solo con las variables PACT_BROKER_URL y PACT_ENABLED)."
         required: false
@@ -100,18 +89,14 @@ jobs:
       - name: Artifact registry
         id: artifacts
         uses: cvch29/platform-actions/shared/artifact-registry@main
+        env:
+          ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
+          ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
         with:
           provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
           url: ${{ vars.ARTIFACT_URL }}
           repository: ${{ vars.ARTIFACT_REPOSITORY }}
-          maven-repository: ${{ vars.ARTIFACT_MAVEN_REPOSITORY }}
-          npm-repository: ${{ vars.ARTIFACT_NPM_REPOSITORY }}
-          npm-scope: ${{ vars.ARTIFACT_NPM_SCOPE }}
-          pip-repository: ${{ vars.ARTIFACT_PYPI_REPOSITORY }}
-          go-repository: ${{ vars.ARTIFACT_GO_REPOSITORY }}
-          spm-repository: ${{ vars.ARTIFACT_SPM_REPOSITORY }}
-          username: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
-          password: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
+          technology: ${{ inputs.stack == 'java' && 'maven' || (inputs.stack == 'nodejs' && 'npm' || 'go') }}
 
       - name: Build, test and Sonar
         continue-on-error: true
@@ -125,9 +110,6 @@ jobs:
           stack: ${{ inputs.stack }}
           mode: verify
           version: ${{ inputs.version }}
-          registry-url: ${{ steps.artifacts.outputs.configured != 'true' && inputs.registry-url || '' }}
-          registry-username: ${{ secrets.NEXUS_USERNAME }}
-          registry-password: ${{ secrets.NEXUS_PASSWORD }}
           sonar-host-url: ${{ inputs.sonar-host-url }}
           sonar-token: ${{ secrets.SONAR_TOKEN }}
           sonar-project-key: ${{ inputs.sonar-project-key }}
@@ -158,9 +140,8 @@ jobs:
 
       - name: Publish contracts
         if: github.event_name == 'pull_request' && vars.PACT_BROKER_URL != '' && vars.PACT_ENABLED == 'true'
-        uses: cvch29/platform-actions/testing-automation/contract-tests@main
+        uses: cvch29/platform-actions/testing-automation/contract-publish@main
         with:
-          operation: publish
           broker-url: ${{ vars.PACT_BROKER_URL }}
           broker-token: ${{ secrets.PACT_BROKER_TOKEN }}
           pacticipant: ${{ inputs.service-name }}
@@ -181,18 +162,14 @@ jobs:
       - name: Artifact registry
         id: artifacts
         uses: cvch29/platform-actions/shared/artifact-registry@main
+        env:
+          ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
+          ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
         with:
           provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
           url: ${{ vars.ARTIFACT_URL }}
           repository: ${{ vars.ARTIFACT_REPOSITORY }}
-          maven-repository: ${{ vars.ARTIFACT_MAVEN_REPOSITORY }}
-          npm-repository: ${{ vars.ARTIFACT_NPM_REPOSITORY }}
-          npm-scope: ${{ vars.ARTIFACT_NPM_SCOPE }}
-          pip-repository: ${{ vars.ARTIFACT_PYPI_REPOSITORY }}
-          go-repository: ${{ vars.ARTIFACT_GO_REPOSITORY }}
-          spm-repository: ${{ vars.ARTIFACT_SPM_REPOSITORY }}
-          username: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
-          password: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
+          technology: ${{ inputs.stack == 'java' && 'maven' || (inputs.stack == 'nodejs' && 'npm' || 'go') }}
 
       - name: Token · charts
         id: app-token

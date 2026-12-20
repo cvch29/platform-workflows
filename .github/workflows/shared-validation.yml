@@ -3,7 +3,7 @@ name: shared-validation
 on:
   workflow_call:
     inputs:
-      stage:
+      job:
         description: "Etapa: pr | dev | release | prod | rollback."
         type: string
         required: true
@@ -98,18 +98,6 @@ on:
       sonar-project-key:
         description: "Clave del proyecto en SonarQube (<org>_<servicio>)."
         value: ${{ jobs.validation.outputs.sonar-project-key }}
-      nexus-maven-url:
-        description: "Grupo Maven de Nexus."
-        value: ${{ jobs.validation.outputs.nexus-maven-url }}
-      nexus-npm-url:
-        description: "Grupo npm de Nexus."
-        value: ${{ jobs.validation.outputs.nexus-npm-url }}
-      nexus-pypi-url:
-        description: "Índice PyPI de Nexus."
-        value: ${{ jobs.validation.outputs.nexus-pypi-url }}
-      nexus-goproxy-url:
-        description: "Proxy Go de Nexus."
-        value: ${{ jobs.validation.outputs.nexus-goproxy-url }}
       registry:
         description: "Login server de ACR del ambiente (prod: ACR_LOGIN_SERVER_PROD si existe)."
         value: ${{ jobs.validation.outputs.registry }}
@@ -191,7 +179,7 @@ permissions:
 
 jobs:
   validation:
-    name: Validate · ${{ inputs.stage }}
+    name: Validate · ${{ inputs.job }}
     runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
     timeout-minutes: 15
     permissions:
@@ -216,10 +204,6 @@ jobs:
       service-name: ${{ steps.cfg.outputs.service-name }}
       sonar-host-url: ${{ steps.cfg.outputs.sonar-host-url }}
       sonar-project-key: ${{ steps.cfg.outputs.sonar-project-key }}
-      nexus-maven-url: ${{ steps.cfg.outputs.nexus-maven-url }}
-      nexus-npm-url: ${{ steps.cfg.outputs.nexus-npm-url }}
-      nexus-pypi-url: ${{ steps.cfg.outputs.nexus-pypi-url }}
-      nexus-goproxy-url: ${{ steps.cfg.outputs.nexus-goproxy-url }}
       registry: ${{ steps.cfg.outputs.registry }}
       platform-client-id: ${{ steps.cfg.outputs.platform-client-id }}
       aks-resource-group: ${{ steps.cfg.outputs.aks-resource-group }}
@@ -255,7 +239,7 @@ jobs:
       - name: Check context
         id: ctx
         env:
-          STAGE: ${{ inputs.stage }}
+          JOB: ${{ inputs.job }}
           FAMILY: ${{ inputs.family }}
           STACK: ${{ inputs.stack }}
           STRATEGY: ${{ inputs.branching-strategy }}
@@ -267,7 +251,7 @@ jobs:
           RUN: ${{ github.run_number }}
         run: |
           set -euo pipefail
-          [[ "$STAGE" =~ ^(pr|dev|release|prod|rollback)$ ]] || { echo "::error::stage debe ser pr|dev|release|prod|rollback"; exit 1; }
+          [[ "$JOB" =~ ^(pr|dev|release|prod|rollback)$ ]] || { echo "::error::job debe ser pr|dev|release|prod|rollback"; exit 1; }
           case "$FAMILY" in
             ms)     STACKS='java|nodejs|golang' ;;
             fn)     STACKS='python' ;;
@@ -276,7 +260,7 @@ jobs:
             pr)     STACKS='java|nodejs|golang|python|android|ios|react-native' ;;
             *) echo "::error::family debe ser ms|fn|mobile|library|pr"; exit 1 ;;
           esac
-          if [[ "$STAGE" =~ ^(pr|dev|release)$ ]]; then
+          if [[ "$JOB" =~ ^(pr|dev|release)$ ]]; then
             [[ "$STACK" =~ ^($STACKS)$ ]] || { echo "::error::stack '$STACK' no soportado por la familia $FAMILY ($STACKS)"; exit 1; }
             [[ "$STRATEGY" =~ ^(tbd|gitflow)$ ]] || { echo "::error::branching-strategy debe ser tbd|gitflow"; exit 1; }
             [[ "$FAMILY" != "library" || "$STRATEGY" == "tbd" ]] || { echo "::error::Las librerías solo soportan Trunk-Based Development (branching-strategy: tbd)"; exit 1; }
@@ -284,7 +268,7 @@ jobs:
             [[ -z "$STACK" || "$STACK" =~ ^($STACKS)$ ]] || { echo "::error::stack '$STACK' no soportado por la familia $FAMILY"; exit 1; }
           fi
           ENVIRONMENT=""; LABEL=""; EXPECTED=""; HOTFIX=false
-          case "$STAGE" in
+          case "$JOB" in
             pr)
               case "$EVENT" in
                 pull_request)      LABEL="pr-$PR" ;;
@@ -313,9 +297,9 @@ jobs:
               (( ${#REASON} >= 10 )) || { echo "::error::reason obligatorio (mín. 10 caracteres, incluye ticket/incidente)"; exit 1; }
               ENVIRONMENT="$ENV_IN" ;;
           esac
-          SQUAD=false; [[ "$EVENT" == "workflow_dispatch" || "$STAGE" =~ ^(prod|rollback)$ ]] && SQUAD=true
+          SQUAD=false; [[ "$EVENT" == "workflow_dispatch" || "$JOB" =~ ^(prod|rollback)$ ]] && SQUAD=true
           [[ "$EVENT" != "schedule" ]] || SQUAD=false
-          BOTS=true; [[ ! "$STAGE" =~ ^(prod|rollback)$ ]] || BOTS=false
+          BOTS=true; [[ ! "$JOB" =~ ^(prod|rollback)$ ]] || BOTS=false
           {
             echo "environment=$ENVIRONMENT"; echo "label=$LABEL"; echo "expected-version=$EXPECTED"; echo "hotfix=$HOTFIX"
             echo "require-squad=$SQUAD"; echo "allow-bots=$BOTS"
@@ -325,7 +309,7 @@ jobs:
       #   id: resolve-env
       #   uses: cvch29/platform-actions/shared/resolve/environment@main
       #   with:
-      #     environment: ${{ inputs.stage == 'prod' && 'produccion' || inputs.stage == 'release' && 'calidad' || inputs.stage == 'dev' && 'desarrollo' || '' }}
+      #     environment: ${{ inputs.job == 'prod' && 'produccion' || inputs.job == 'release' && 'calidad' || inputs.job == 'dev' && 'desarrollo' || '' }}
       #     github-ref: ${{ github.ref }}
       #     github-ref-name: ${{ github.ref_name }}
 
@@ -345,17 +329,13 @@ jobs:
         id: cfg
         env:
           FAMILY: ${{ inputs.family }}
-          STAGE: ${{ inputs.stage }}
+          JOB: ${{ inputs.job }}
           ENVIRONMENT: ${{ steps.ctx.outputs.environment }}
           SERVICE: ${{ inputs.service-name || github.event.repository.name }}
           OWNER: ${{ github.repository_owner }}
           RUNNER_LINUX: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
           MACOS_RUNNER: ${{ vars.MACOS_RUNNER || 'macos-15' }}
           SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL || 'https://sonarqube.mi-dominio.internal' }}
-          NEXUS_MAVEN_URL: ${{ vars.NEXUS_MAVEN_URL || 'https://nexus.mi-dominio.internal/repository/maven-public/' }}
-          NEXUS_NPM_URL: ${{ vars.NEXUS_NPM_URL || 'https://nexus.mi-dominio.internal/repository/npm-group/' }}
-          NEXUS_PYPI_URL: ${{ vars.NEXUS_PYPI_URL || '' }}
-          NEXUS_GOPROXY_URL: ${{ vars.NEXUS_GOPROXY_URL || 'https://nexus.mi-dominio.internal/repository/go-proxy' }}
           ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER || 'miacr.azurecr.io' }}
           ACR_LOGIN_SERVER_PROD: ${{ vars.ACR_LOGIN_SERVER_PROD || '' }}
           PLATFORM_APP_CLIENT_ID: ${{ vars.PLATFORM_APP_CLIENT_ID || '' }}
@@ -377,8 +357,8 @@ jobs:
           GCP_SERVICE_ACCOUNT: ${{ vars.GCP_FIREBASE_SERVICE_ACCOUNT || '' }}
           PORT_ENABLED: ${{ vars.PORT_ENABLED || 'true' }}
           PLATFORM_CHARTS_REF: ${{ vars.PLATFORM_CHARTS_REF || 'v2.2.0' }}
-          TESTING_REF: ${{ vars.PLATFORM_TESTING_REF || 'v3.0.0' }}
-          CHAOS_REF: ${{ vars.PLATFORM_CHAOS_REF || 'v2.0.0' }}
+          TESTING_REF: ${{ vars.PLATFORM_TESTING_REF || 'main' }}
+          CHAOS_REF: ${{ vars.PLATFORM_CHAOS_REF || 'main' }}
           HAS_SONAR: ${{ secrets.SONAR_TOKEN != '' }}
           HAS_APP_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY != '' }}
           HAS_TENANT: ${{ secrets.AZURE_TENANT_ID != '' }}
@@ -387,7 +367,6 @@ jobs:
           HAS_DEV: ${{ secrets.AZURE_CLIENT_ID_DEV != '' }}
           HAS_QA: ${{ secrets.AZURE_CLIENT_ID_QA != '' }}
           HAS_PORT: ${{ secrets.PORT_CLIENT_ID != '' && secrets.PORT_CLIENT_SECRET != '' }}
-          HAS_NEXUS: ${{ secrets.NEXUS_USERNAME != '' && secrets.NEXUS_PASSWORD != '' }}
         run: |
           set -euo pipefail
           SERVICE="${SERVICE,,}"
@@ -399,8 +378,8 @@ jobs:
           need() { [[ "$2" == "true" ]] || MISSING+=("$1"); }
           MISSING=()
           need PLATFORM_APP_PRIVATE_KEY "$HAS_APP_KEY"
-          [[ "$STAGE" != "pr" ]] || need SONAR_TOKEN "$HAS_SONAR"
-          if [[ ! "$FAMILY" =~ ^(pr|library)$ && "$STAGE" != "pr" ]]; then
+          [[ "$JOB" != "pr" ]] || need SONAR_TOKEN "$HAS_SONAR"
+          if [[ ! "$FAMILY" =~ ^(pr|library)$ && "$JOB" != "pr" ]]; then
             need AZURE_TENANT_ID "$HAS_TENANT"
             if [[ "$FAMILY" != "mobile" ]]; then
               need AZURE_SUBSCRIPTION_ID_NONPROD "$HAS_SUB"; need AZURE_CLIENT_ID_CI "$HAS_CI"
@@ -409,10 +388,6 @@ jobs:
           fi
           (( ${#MISSING[@]} == 0 )) || { echo "::error::Secretos de organización no disponibles para este repo: ${MISSING[*]} (habilitar el repo en los secrets de la org)"; exit 1; }
           PORT="$PORT_ENABLED"; [[ "$HAS_PORT" == "true" ]] || PORT=false
-          if [[ "$HAS_NEXUS" != "true" ]]; then
-            echo "::warning::Sin NEXUS_USERNAME/NEXUS_PASSWORD: dependencias desde registries públicos"
-            NEXUS_MAVEN_URL=""; NEXUS_NPM_URL=""; NEXUS_PYPI_URL=""; NEXUS_GOPROXY_URL=""
-          fi
           REGISTRY="$ACR_LOGIN_SERVER"
           [[ "$ENVIRONMENT" != "prod" || -z "$ACR_LOGIN_SERVER_PROD" ]] || REGISTRY="$ACR_LOGIN_SERVER_PROD"
           case "$ENVIRONMENT" in
@@ -424,8 +399,6 @@ jobs:
           {
             echo "service-name=$SERVICE"; echo "runner=$RUNNER_LINUX"; echo "macos-runner=$MACOS_RUNNER"
             echo "sonar-host-url=$SONAR_HOST_URL"; echo "sonar-project-key=${OWNER}_${SERVICE}"
-            echo "nexus-maven-url=$NEXUS_MAVEN_URL"; echo "nexus-npm-url=$NEXUS_NPM_URL"
-            echo "nexus-pypi-url=$NEXUS_PYPI_URL"; echo "nexus-goproxy-url=$NEXUS_GOPROXY_URL"
             echo "registry=$REGISTRY"; echo "platform-client-id=$CLIENT_ID"
             echo "aks-resource-group=$AKS_RG"; echo "aks-cluster-name=$AKS"; echo "func-resource-group=$FUNC_RG"
             echo "aks-resource-group-dev=$AKS_RG_DEV"; echo "aks-cluster-name-dev=$AKS_DEV"
@@ -446,7 +419,7 @@ jobs:
           persist-credentials: false
 
       - name: Check branch base
-        if: inputs.stage == 'release'
+        if: inputs.job == 'release'
         env:
           STRATEGY: ${{ inputs.branching-strategy }}
           REF: ${{ github.ref_name }}
@@ -519,13 +492,13 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.read-token.outputs.token || github.token }}
           REPO: ${{ github.repository }}
-          STAGE: ${{ inputs.stage }}
+          JOB: ${{ inputs.job }}
           FAMILY: ${{ inputs.family }}
           ENVIRONMENT: ${{ steps.ctx.outputs.environment }}
         run: |
           set -euo pipefail
           github_api() { bash "$GITHUB_API_SH" "$@"; }
-          ENVS="$ENVIRONMENT"; [[ "$STAGE" != "release" ]] || ENVS="qa release"
+          ENVS="$ENVIRONMENT"; [[ "$JOB" != "release" ]] || ENVS="qa release"
           for e in $ENVS; do
             if OUT=$(github_api "repos/$REPO/environments/$e" --silent 2>&1); then
               echo "Environment $e: OK"
@@ -538,23 +511,23 @@ jobs:
 
       - name: Detect changes
         id: changes
-        if: contains(fromJSON('["pr","dev"]'), inputs.stage)
+        if: contains(fromJSON('["pr","dev"]'), inputs.job)
         uses: cvch29/platform-actions/shared/changed-files@main
         with:
           github-token: ${{ steps.read-token.outputs.token || github.token }}
           app-pattern: '^(src/|app/|lib/|cmd/|internal/|tests?/|Sources/|Tests/|__tests__/|pom\.xml$|build\.gradle|settings\.gradle|gradle\.properties$|gradle/|package(-lock)?\.json$|go\.(mod|sum)$|requirements.*\.txt$|function_app\.py$|host\.json$|project\.yml$|app\.json$|Dockerfile$|\.dockerignore$|helm/|api/|openapi|\.trivyignore$|CHANGELOG\.md$)'
 
-      - name: Version · ${{ inputs.stage == 'dev' && 'dev' || 'rc' }}
+      - name: Version · ${{ inputs.job == 'dev' && 'dev' || 'rc' }}
         id: version
-        if: contains(fromJSON('["dev","release"]'), inputs.stage)
+        if: contains(fromJSON('["dev","release"]'), inputs.job)
         uses: cvch29/platform-actions/shared/version-resolve@main
         with:
-          mode: ${{ inputs.stage == 'dev' && 'dev' || 'rc' }}
+          mode: ${{ inputs.job == 'dev' && 'dev' || 'rc' }}
           expected-version: ${{ steps.ctx.outputs.expected-version }}
 
       - name: Find release
         id: release
-        if: inputs.stage == 'prod'
+        if: inputs.job == 'prod'
         env:
           INPUT_TAG: ${{ inputs.release-tag }}
           REF_TYPE: ${{ github.ref_type }}
@@ -569,7 +542,7 @@ jobs:
 
       - name: Check release readiness
         id: readiness
-        if: inputs.stage == 'prod'
+        if: inputs.job == 'prod'
         uses: cvch29/platform-actions/platform-engineering/release-readiness@main
         with:
           release-tag: ${{ steps.release.outputs.tag }}
@@ -578,16 +551,16 @@ jobs:
           app-slug: ${{ steps.read-token.outputs.app-slug }}
 
       - name: Secret scan
-        if: inputs.stage == 'pr'
+        if: inputs.job == 'pr'
         uses: cvch29/platform-actions/security/secrets-scan@main
 
       - name: Lint workflows
-        if: contains(fromJSON('["pr","dev"]'), inputs.stage) && steps.changes.outputs.workflows == 'true'
+        if: contains(fromJSON('["pr","dev"]'), inputs.job) && steps.changes.outputs.workflows == 'true'
         uses: cvch29/platform-actions/quality/workflow-lint@main
 
       - name: Summary
         env:
-          STAGE: ${{ inputs.stage }}
+          JOB: ${{ inputs.job }}
           SERVICE: ${{ steps.cfg.outputs.service-name }}
           ENVIRONMENT: ${{ steps.ctx.outputs.environment }}
           REQUESTER: ${{ steps.actor.outputs.requester }}
@@ -597,7 +570,7 @@ jobs:
           REASON: ${{ inputs.reason }}
         run: |
           {
-            echo "### Validación · $SERVICE · $STAGE"
+            echo "### Validación · $SERVICE · $JOB"
             echo "| Ambiente | Versión | Ejecutor | Runner | Port |"; echo "|---|---|---|---|---|"
             echo "| ${ENVIRONMENT:-—} | ${VERSION:-—} | $REQUESTER | $RUNNER | $PORT |"
             [[ -z "$REASON" ]] || { echo; echo "> Motivo: $REASON"; }

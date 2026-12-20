@@ -30,11 +30,6 @@ on:
         type: string
         required: false
         default: "ubuntu-24.04"
-      registry-url:
-        description: "Repositorio de dependencias de Nexus para el stack (maven | npm | goproxy)."
-        type: string
-        required: false
-        default: ""
       registry:
         description: "Login server de ACR (obligatorio si publish es true)."
         type: string
@@ -92,12 +87,6 @@ on:
       ARTIFACT_PASSWORD:
         description: "Password o token del registro de artefactos."
         required: false
-      NEXUS_USERNAME:
-        description: "Usuario de Nexus."
-        required: false
-      NEXUS_PASSWORD:
-        description: "Password/token de Nexus."
-        required: false
       PLATFORM_APP_PRIVATE_KEY:
         description: "Llave privada de la GitHub App de plataforma."
         required: true
@@ -116,13 +105,6 @@ on:
       PORT_CLIENT_SECRET:
         description: "Client secret de Port."
         required: false
-    outputs:
-      image-ref:
-        description: "Imagen por digest (registry/nombre@sha256:...); local si publish es false."
-        value: ${{ jobs.build.outputs.image-ref }}
-      digest:
-        description: "Digest de la imagen publicada (vacío si publish es false)."
-        value: ${{ jobs.build.outputs.digest }}
 
 permissions:
   contents: read
@@ -136,9 +118,6 @@ jobs:
       contents: read
       security-events: write
       id-token: write
-    outputs:
-      image-ref: ${{ steps.image.outputs.image-ref }}
-      digest: ${{ steps.image.outputs.digest }}
     env:
       DIST_PATH: ${{ inputs.stack == 'java' && 'target/extracted' || '.dist' }}
     steps:
@@ -160,13 +139,27 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
+      - name: Validate secrets-provider
+        shell: bash
+        env:
+          PROVIDER: ${{ inputs.secrets-provider }}
+        run: '[[ "$PROVIDER" =~ ^(hv|kv|none)$ ]] || { echo "::error::secrets-provider debe ser hv | kv | none"; exit 1; }'
       - name: Platform config
         uses: cvch29/platform-actions/shared/platform-config@main
         with:
           app-config: ${{ inputs.app-config }}
           type: backend-ms
           environment: ${{ inputs.config-environment }}
-          secrets-provider: ${{ inputs.secrets-provider }}
+          platform-client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+      - name: Platform secrets · HashiCorp Vault
+        if: inputs.secrets-provider == 'hv'
+        uses: cvch29/platform-actions/shared/platform-secrets-hv@main
+        with:
+          app-config: ${{ inputs.app-config }}
+          type: backend-ms
+          environment: ${{ inputs.config-environment }}
           platform-client-id: ${{ inputs.platform-client-id }}
           private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
           config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
@@ -174,24 +167,30 @@ jobs:
           vault-prefix: ${{ vars.VAULT_PREFIX }}
           vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
           vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+      - name: Platform secrets · Key Vault
+        if: inputs.secrets-provider == 'kv'
+        uses: cvch29/platform-actions/shared/platform-secrets-kv@main
+        with:
+          app-config: ${{ inputs.app-config }}
+          type: backend-ms
+          environment: ${{ inputs.config-environment }}
+          platform-client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
           azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
           azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           azure-subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       - name: Artifact registry
         id: artifacts
         uses: cvch29/platform-actions/shared/artifact-registry@main
+        env:
+          ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
+          ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
         with:
           provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
           url: ${{ vars.ARTIFACT_URL }}
           repository: ${{ vars.ARTIFACT_REPOSITORY }}
-          maven-repository: ${{ vars.ARTIFACT_MAVEN_REPOSITORY }}
-          npm-repository: ${{ vars.ARTIFACT_NPM_REPOSITORY }}
-          npm-scope: ${{ vars.ARTIFACT_NPM_SCOPE }}
-          pip-repository: ${{ vars.ARTIFACT_PYPI_REPOSITORY }}
-          go-repository: ${{ vars.ARTIFACT_GO_REPOSITORY }}
-          spm-repository: ${{ vars.ARTIFACT_SPM_REPOSITORY }}
-          username: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
-          password: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
+          technology: ${{ inputs.stack == 'java' && 'maven' || (inputs.stack == 'nodejs' && 'npm' || 'go') }}
 
       - name: Build
         uses: cvch29/platform-actions/domains/backend-ms/build@main
@@ -199,9 +198,6 @@ jobs:
           stack: ${{ inputs.stack }}
           mode: package
           version: ${{ inputs.version }}
-          registry-url: ${{ steps.artifacts.outputs.configured != 'true' && inputs.registry-url || '' }}
-          registry-username: ${{ secrets.NEXUS_USERNAME }}
-          registry-password: ${{ secrets.NEXUS_PASSWORD }}
 
       - name: Token · charts
         id: app-token
