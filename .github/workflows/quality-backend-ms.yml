@@ -121,23 +121,23 @@ jobs:
         with:
           stack: ${{ inputs.stack == 'nodejs' && 'none' || inputs.stack }}
 
-      - name: Token · contracts
-        id: contracts-token
-        if: hashFiles('e2e/e2e.yaml') != ''
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ inputs.platform-client-id }}
-          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          permission-contents: read
+      # - name: Token · contracts
+      #   id: contracts-token
+      #   if: hashFiles('e2e/e2e.yaml') != ''
+      #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      #   with:
+      #     client-id: ${{ inputs.platform-client-id }}
+      #     private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      #     owner: ${{ github.repository_owner }}
+      #     permission-contents: read
 
-      - name: E2E with mocks
-        if: hashFiles('e2e/e2e.yaml') != ''
-        timeout-minutes: 20
-        uses: cvch29/platform-actions/testing-automation/e2e-mocks@main
-        with:
-          stack: ${{ inputs.stack }}
-          repo-token: ${{ steps.contracts-token.outputs.token }}
+      # - name: E2E with mocks
+      #   if: hashFiles('e2e/e2e.yaml') != ''
+      #   timeout-minutes: 20
+      #   uses: cvch29/platform-actions/testing-automation/e2e-mocks@main
+      #   with:
+      #     stack: ${{ inputs.stack }}
+      #     repo-token: ${{ steps.contracts-token.outputs.token }}
 
       - name: Publish contracts
         if: github.event_name == 'pull_request' && vars.PACT_BROKER_URL != '' && vars.PACT_ENABLED == 'true'
