@@ -81,7 +81,7 @@ Cambiar Sonar o el registro de artefactos (`ARTIFACT_*`) para toda la organizaci
 | Código, manifiestos, `CHANGELOG.md` | ✓ | ✓ | si también tocó `.github/` | ✓ |
 | Nocturno (`schedule`) o manual (`workflow_dispatch`) | — | ✓ historial completo | ✓ | ✓ |
 
-El job `gate` (`PR / PR gate`) es el único check requerido: exige `validation` en verde y acepta `skipped` en el resto solo cuando el cambio no aplicaba.
+El job `gate` (`PR / PR gate`, action `shared/pr-gate`) es el único check requerido: exige `validation` en verde y acepta `skipped` en el resto solo cuando el cambio no aplicaba. Su resumen detalla cada etapa (resultado, duración, enlace, pasos que fallaron o avisaron, motivo si se omitió) y qué revisar; necesita `actions: read`, que ya dan los `workflow-pr.yml` de los repos.
 
 ### Dónde se verifica el código
 

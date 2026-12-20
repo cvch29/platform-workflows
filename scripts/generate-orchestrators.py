@@ -452,26 +452,30 @@ def pr_security_job(ios_scheme=False):
     return job.rstrip('\n') + extra + '\n'
 
 
+PR_GATE_STAGES = {'validation': 'Validate', 'pr-lint': 'PR lint', 'quality': 'Quality', 'security': 'Security'}
+
+
 def pr_gate_job(needs):
+    stages = ''.join(f"            {k}={PR_GATE_STAGES[k]}\n" for k in needs)
     return f"""
   gate:
     name: PR gate
     if: always()
     needs: [{', '.join(needs)}]
     runs-on: {E("needs.validation.outputs.runner || 'ubuntu-24.04'")}
-    timeout-minutes: 2
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: read
     steps:
       - name: Check results
-        env:
-          NEEDS: {E('toJSON(needs)')}
-        run: |
-          set -euo pipefail
-          echo "$NEEDS" | jq -r 'to_entries[] | "| \\(.key) | \\(.value.result) |"' >> "$GITHUB_STEP_SUMMARY"
-          echo "$NEEDS" | jq -e '.validation.result == "success"' >/dev/null \\
-            || {{ echo "::error::La validación del pipeline falló"; exit 1; }}
-          echo "$NEEDS" | jq -e '[.[].result] | all(. == "success" or . == "skipped")' >/dev/null \\
-            || {{ echo "::error::Uno o más checks del PR fallaron o fueron cancelados"; exit 1; }}
-"""
+        uses: {act('shared/pr-gate')}
+        with:
+          needs: {E('toJSON(needs)')}
+          app-changed: {E('needs.validation.outputs.app')}
+          github-token: {E('github.token')}
+          stages: |
+{stages}"""
 
 
 

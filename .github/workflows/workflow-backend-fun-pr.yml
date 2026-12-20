@@ -104,15 +104,19 @@ jobs:
     if: always()
     needs: [validation, pr-lint, quality, security]
     runs-on: ${{ needs.validation.outputs.runner || 'ubuntu-24.04' }}
-    timeout-minutes: 2
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: read
     steps:
       - name: Check results
-        env:
-          NEEDS: ${{ toJSON(needs) }}
-        run: |
-          set -euo pipefail
-          echo "$NEEDS" | jq -r 'to_entries[] | "| \(.key) | \(.value.result) |"' >> "$GITHUB_STEP_SUMMARY"
-          echo "$NEEDS" | jq -e '.validation.result == "success"' >/dev/null \
-            || { echo "::error::La validación del pipeline falló"; exit 1; }
-          echo "$NEEDS" | jq -e '[.[].result] | all(. == "success" or . == "skipped")' >/dev/null \
-            || { echo "::error::Uno o más checks del PR fallaron o fueron cancelados"; exit 1; }
+        uses: cvch29/platform-actions/shared/pr-gate@main
+        with:
+          needs: ${{ toJSON(needs) }}
+          app-changed: ${{ needs.validation.outputs.app }}
+          github-token: ${{ github.token }}
+          stages: |
+            validation=Validate
+            pr-lint=PR lint
+            quality=Quality
+            security=Security
