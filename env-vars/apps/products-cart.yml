@@ -1,0 +1,5 @@
+apiVersion: platform/v1
+environments:
+  calidad:
+    PRODUCTS_API_URL:
+      value: https://ms-products-tbd.qa.mi-dominio.internal

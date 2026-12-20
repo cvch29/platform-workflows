@@ -255,9 +255,21 @@ jobs:
             fi
           done
           echo "Chaos SDK guard: el build release no contiene mobile-chaos-sdk" >> "$GITHUB_STEP_SUMMARY"
+      - name: Check Chaos SDK key
+        id: chaos-key
+        if: inputs.chaos-build == 'true'
+        continue-on-error: true
+        env:
+          CHAOS_SDK_KEY: ${{ secrets.CHAOS_SDK_KEY }}
+        run: |
+          set -euo pipefail
+          [[ -n "$CHAOS_SDK_KEY" ]] || { echo "::error::El secret CHAOS_SDK_KEY está vacío o no está disponible para este repo (créalo en la org o en el repo; genera uno con: openssl rand -hex 32)"; exit 1; }
+          K="${CHAOS_SDK_KEY//[[:space:]]/}"
+          [[ "$K" == "$CHAOS_SDK_KEY" ]] || { echo "::error::CHAOS_SDK_KEY tiene espacios o saltos de línea: guárdalo sin ellos"; exit 1; }
+          [[ "$K" =~ ^([0-9a-fA-F]{2}){32,}$ ]] || { echo "::error::CHAOS_SDK_KEY debe ser hexadecimal de al menos 64 caracteres (32 bytes); tiene ${#K} caracteres"; exit 1; }
       - name: Token · Chaos SDK
         id: chaos-token
-        if: inputs.chaos-build == 'true'
+        if: steps.chaos-key.outcome == 'success'
         continue-on-error: true
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
