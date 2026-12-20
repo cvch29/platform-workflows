@@ -35,6 +35,13 @@ on:
         description: "Clave del proyecto en SonarQube."
         type: string
         required: true
+    outputs:
+      sonar-quality-gate:
+        description: "Estado del Quality Gate de SonarQube: OK | ERROR | WARN | NONE (vacío si no corrió)."
+        value: ${{ jobs.quality.outputs.sonar-quality-gate }}
+      sonar-dashboard-url:
+        description: "URL del análisis en SonarQube (vacío si no corrió)."
+        value: ${{ jobs.quality.outputs.sonar-dashboard-url }}
     secrets:
       ARTIFACT_USERNAME:
         description: "Usuario del registro de artefactos (vars.ARTIFACT_PROVIDER)."
@@ -52,6 +59,9 @@ permissions:
 jobs:
   quality:
     name: Quality · ${{ inputs.stack }}
+    outputs:
+      sonar-quality-gate: ${{ steps.sonar.outputs.sonar-quality-gate }}
+      sonar-dashboard-url: ${{ steps.sonar.outputs.sonar-dashboard-url }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 45
     permissions:
@@ -86,6 +96,7 @@ jobs:
           technology: ${{ inputs.stack }}
 
       - name: Build, test and Sonar
+        id: sonar
         uses: cvch29/platform-actions/domains/library/build@main
         with:
           stack: ${{ inputs.stack }}

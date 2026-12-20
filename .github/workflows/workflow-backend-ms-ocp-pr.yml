@@ -118,12 +118,15 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pull-requests: write
     steps:
       - name: Check results
         uses: cvch29/platform-actions/shared/pr-gate@main
         with:
           needs: ${{ toJSON(needs) }}
           app-changed: ${{ needs.validation.outputs.app }}
+          sonar-host-url: ${{ needs.validation.outputs.sonar-host-url }}
+          sonar-project-key: ${{ needs.validation.outputs.sonar-project-key }}
           github-token: ${{ github.token }}
           stages: |
             validation=Validate

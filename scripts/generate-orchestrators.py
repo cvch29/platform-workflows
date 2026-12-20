@@ -467,12 +467,15 @@ def pr_gate_job(needs):
     permissions:
       contents: read
       actions: read
+      pull-requests: write
     steps:
       - name: Check results
         uses: {act('shared/pr-gate')}
         with:
           needs: {E('toJSON(needs)')}
           app-changed: {E('needs.validation.outputs.app')}
+          sonar-host-url: {C('sonar-host-url')}
+          sonar-project-key: {C('sonar-project-key')}
           github-token: {E('github.token')}
           stages: |
 {stages}"""
