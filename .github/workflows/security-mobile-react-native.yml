@@ -112,7 +112,7 @@ jobs:
         with:
           language: java-kotlin
           build-mode: manual
-          build-command: cd android && ${{ steps.android.outputs.gradle }} --no-daemon ${{ inputs.gradle-task }}
+          build-command: cd android && ${{ steps.android.outputs.gradle }} --no-daemon clean ${{ inputs.gradle-task }} --no-build-cache --no-configuration-cache -Pkotlin.incremental=false -Pkotlin.compiler.execution.strategy=in-process
           config: mobile/react-native
 
   mobile-sast:
