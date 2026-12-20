@@ -103,6 +103,8 @@ jobs:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
       NEXUS_USERNAME: ${{ secrets.NEXUS_USERNAME }}
       NEXUS_PASSWORD: ${{ secrets.NEXUS_PASSWORD }}
+      ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
+      ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
 
   security:
     name: Security
@@ -116,6 +118,9 @@ jobs:
     uses: cvch29/platform-workflows/.github/workflows/security-library.yml@main
     with:
       stack: ${{ inputs.stack }}
+    secrets:
+      ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
+      ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
 
   gate:
     name: PR gate

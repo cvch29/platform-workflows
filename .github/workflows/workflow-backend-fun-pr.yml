@@ -86,6 +86,8 @@ jobs:
       pip-index-url: ${{ needs.validation.outputs.nexus-pypi-url }}
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
+      ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
 
   security:
     name: Security

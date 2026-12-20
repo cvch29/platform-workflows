@@ -66,28 +66,28 @@ jobs:
       target-tag: ${{ steps.history.outputs.target-tag }}
       source-revision: ${{ steps.history.outputs.source-revision }}
     steps:
-      - name: Token · charts
+      - name: Token · GitOps
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ needs.validation.outputs.platform-client-id }}
           private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
-          repositories: platform-charts,${{ github.event.repository.name }}
+          repositories: platform-gitops-aks,${{ github.event.repository.name }}
           permission-contents: read
-      - name: Checkout charts
+      - name: Checkout GitOps
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: ${{ github.repository_owner }}/platform-charts
+          repository: ${{ github.repository_owner }}/platform-gitops-aks
           token: ${{ steps.token.outputs.token }}
-          path: platform-charts
+          path: platform-gitops-aks
           fetch-depth: 0
           persist-credentials: false
       - name: Resolve version
         id: history
         uses: cvch29/platform-actions/platform-engineering/gitops-history@main
         with:
-          gitops-path: platform-charts
+          gitops-path: platform-gitops-aks
           environment: ${{ inputs.environment }}
           service-name: ${{ needs.validation.outputs.service-name }}
           target-version: ${{ inputs.target-version }}

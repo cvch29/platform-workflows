@@ -91,6 +91,8 @@ jobs:
     secrets:
       NEXUS_USERNAME: ${{ secrets.NEXUS_USERNAME }}
       NEXUS_PASSWORD: ${{ secrets.NEXUS_PASSWORD }}
+      ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
+      ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
 
   publish:
     name: Publish release

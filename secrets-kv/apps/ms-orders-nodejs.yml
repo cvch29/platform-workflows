@@ -1,0 +1,10 @@
+apiVersion: platform/v1
+keyvault:
+  prefix: ms-orders-nodejs
+secrets:
+  - env: TEST_DB_PASSWORD
+    key: test-db-password
+  - env: PAYMENTS_API_KEY
+    key: payments-api-key
+  - env: NPM_TOKEN
+    key: npm-token-orders

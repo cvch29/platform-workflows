@@ -1,0 +1,17 @@
+apiVersion: platform/v1
+type: backend-fun
+keyvault:
+  names:
+    desarrollo: kv-ncd-backend-dev
+    calidad: kv-ncd-backend-qa
+    produccion: kv-ncd-backend-prd
+  prefix: functions
+secrets:
+  - env: PIP_INDEX_URL
+    key: pip-index-url
+    output:
+      type: text
+      quoted: true
+  - env: SONAR_TOKEN
+    key: sonar-token
+    prefix: backend

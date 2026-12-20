@@ -2,9 +2,10 @@ apiVersion: platform/v1
 type: mobile-android
 keyvault:
   names:
-    desarrollo: kv-ncd-android-dev
-    calidad: kv-ncd-android-qa
-    produccion: kv-ncd-android-prd
+    desarrollo: kv-ncd-mobile-dev
+    calidad: kv-ncd-mobile-qa
+    produccion: kv-ncd-mobile-prd
+  prefix: android
 secrets:
   - env: COOKIE
     key: forgerock-cookie

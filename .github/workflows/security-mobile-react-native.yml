@@ -23,6 +23,13 @@ on:
         type: string
         required: false
         default: "CRITICAL,HIGH"
+    secrets:
+      ARTIFACT_USERNAME:
+        description: "Usuario del registro de artefactos (vars.ARTIFACT_PROVIDER)."
+        required: false
+      ARTIFACT_PASSWORD:
+        description: "Password o token del registro de artefactos."
+        required: false
 
 permissions:
   contents: read
@@ -41,6 +48,22 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Artifact registry
+        id: artifacts
+        uses: cvch29/platform-actions/shared/artifact-registry@main
+        with:
+          provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
+          url: ${{ vars.ARTIFACT_URL }}
+          repository: ${{ vars.ARTIFACT_REPOSITORY }}
+          maven-repository: ${{ vars.ARTIFACT_MAVEN_REPOSITORY }}
+          npm-repository: ${{ vars.ARTIFACT_NPM_REPOSITORY }}
+          npm-scope: ${{ vars.ARTIFACT_NPM_SCOPE }}
+          pip-repository: ${{ vars.ARTIFACT_PYPI_REPOSITORY }}
+          go-repository: ${{ vars.ARTIFACT_GO_REPOSITORY }}
+          spm-repository: ${{ vars.ARTIFACT_SPM_REPOSITORY }}
+          username: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
+          password: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
+
       - name: CodeQL
         uses: cvch29/platform-actions/security/codeql-stack@main
         with:
@@ -66,6 +89,22 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Artifact registry
+        id: artifacts
+        uses: cvch29/platform-actions/shared/artifact-registry@main
+        with:
+          provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
+          url: ${{ vars.ARTIFACT_URL }}
+          repository: ${{ vars.ARTIFACT_REPOSITORY }}
+          maven-repository: ${{ vars.ARTIFACT_MAVEN_REPOSITORY }}
+          npm-repository: ${{ vars.ARTIFACT_NPM_REPOSITORY }}
+          npm-scope: ${{ vars.ARTIFACT_NPM_SCOPE }}
+          pip-repository: ${{ vars.ARTIFACT_PYPI_REPOSITORY }}
+          go-repository: ${{ vars.ARTIFACT_GO_REPOSITORY }}
+          spm-repository: ${{ vars.ARTIFACT_SPM_REPOSITORY }}
+          username: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
+          password: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
+
       - name: RN prebuild
         uses: cvch29/platform-actions/domains/mobile/react-native/setup@main
         with:
@@ -96,6 +135,22 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Artifact registry
+        id: artifacts
+        uses: cvch29/platform-actions/shared/artifact-registry@main
+        with:
+          provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
+          url: ${{ vars.ARTIFACT_URL }}
+          repository: ${{ vars.ARTIFACT_REPOSITORY }}
+          maven-repository: ${{ vars.ARTIFACT_MAVEN_REPOSITORY }}
+          npm-repository: ${{ vars.ARTIFACT_NPM_REPOSITORY }}
+          npm-scope: ${{ vars.ARTIFACT_NPM_SCOPE }}
+          pip-repository: ${{ vars.ARTIFACT_PYPI_REPOSITORY }}
+          go-repository: ${{ vars.ARTIFACT_GO_REPOSITORY }}
+          spm-repository: ${{ vars.ARTIFACT_SPM_REPOSITORY }}
+          username: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
+          password: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
+
       - name: mobsfscan
         uses: cvch29/platform-actions/security/mobile-sast@main
 
@@ -112,6 +167,22 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Artifact registry
+        id: artifacts
+        uses: cvch29/platform-actions/shared/artifact-registry@main
+        with:
+          provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
+          url: ${{ vars.ARTIFACT_URL }}
+          repository: ${{ vars.ARTIFACT_REPOSITORY }}
+          maven-repository: ${{ vars.ARTIFACT_MAVEN_REPOSITORY }}
+          npm-repository: ${{ vars.ARTIFACT_NPM_REPOSITORY }}
+          npm-scope: ${{ vars.ARTIFACT_NPM_SCOPE }}
+          pip-repository: ${{ vars.ARTIFACT_PYPI_REPOSITORY }}
+          go-repository: ${{ vars.ARTIFACT_GO_REPOSITORY }}
+          spm-repository: ${{ vars.ARTIFACT_SPM_REPOSITORY }}
+          username: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
+          password: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
+
       - name: Dependency review
         if: github.event_name == 'pull_request'
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1

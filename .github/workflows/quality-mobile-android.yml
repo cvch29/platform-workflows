@@ -17,6 +17,12 @@ on:
         required: false
         default: ""
     secrets:
+      ARTIFACT_USERNAME:
+        description: "Usuario del registro de artefactos (vars.ARTIFACT_PROVIDER)."
+        required: false
+      ARTIFACT_PASSWORD:
+        description: "Password o token del registro de artefactos."
+        required: false
       SONAR_TOKEN:
         description: "Token de SonarQube."
         required: true
@@ -41,6 +47,22 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Artifact registry
+        id: artifacts
+        uses: cvch29/platform-actions/shared/artifact-registry@main
+        with:
+          provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
+          url: ${{ vars.ARTIFACT_URL }}
+          repository: ${{ vars.ARTIFACT_REPOSITORY }}
+          maven-repository: ${{ vars.ARTIFACT_MAVEN_REPOSITORY }}
+          npm-repository: ${{ vars.ARTIFACT_NPM_REPOSITORY }}
+          npm-scope: ${{ vars.ARTIFACT_NPM_SCOPE }}
+          pip-repository: ${{ vars.ARTIFACT_PYPI_REPOSITORY }}
+          go-repository: ${{ vars.ARTIFACT_GO_REPOSITORY }}
+          spm-repository: ${{ vars.ARTIFACT_SPM_REPOSITORY }}
+          username: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
+          password: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
+
       - name: Test and Sonar
         uses: cvch29/platform-actions/domains/mobile/test@main
         with:

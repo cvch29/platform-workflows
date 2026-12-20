@@ -2,9 +2,10 @@ apiVersion: platform/v1
 type: mobile-firebase
 keyvault:
   names:
-    desarrollo: kv-ncd-firebase-dev
-    calidad: kv-ncd-firebase-qa
-    produccion: kv-ncd-firebase-prd
+    desarrollo: kv-ncd-mobile-dev
+    calidad: kv-ncd-mobile-qa
+    produccion: kv-ncd-mobile-prd
+  prefix: firebase
 secrets:
   - env: FIREBASE_ANDROID_APP_ID
     key: firebase-android-app-id

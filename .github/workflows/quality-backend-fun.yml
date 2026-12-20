@@ -27,6 +27,12 @@ on:
         required: false
         default: "ubuntu-24.04"
     secrets:
+      ARTIFACT_USERNAME:
+        description: "Usuario del registro de artefactos (vars.ARTIFACT_PROVIDER)."
+        required: false
+      ARTIFACT_PASSWORD:
+        description: "Password o token del registro de artefactos."
+        required: false
       SONAR_TOKEN:
         description: "Token de SonarQube."
         required: true
@@ -55,11 +61,27 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Artifact registry
+        id: artifacts
+        uses: cvch29/platform-actions/shared/artifact-registry@main
+        with:
+          provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
+          url: ${{ vars.ARTIFACT_URL }}
+          repository: ${{ vars.ARTIFACT_REPOSITORY }}
+          maven-repository: ${{ vars.ARTIFACT_MAVEN_REPOSITORY }}
+          npm-repository: ${{ vars.ARTIFACT_NPM_REPOSITORY }}
+          npm-scope: ${{ vars.ARTIFACT_NPM_SCOPE }}
+          pip-repository: ${{ vars.ARTIFACT_PYPI_REPOSITORY }}
+          go-repository: ${{ vars.ARTIFACT_GO_REPOSITORY }}
+          spm-repository: ${{ vars.ARTIFACT_SPM_REPOSITORY }}
+          username: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
+          password: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
+
       - name: Setup Python
         uses: cvch29/platform-actions/domains/backend-fun/python/setup@main
         with:
           python-version: ${{ inputs.python-version }}
-          pip-index-url: ${{ inputs.pip-index-url }}
+          pip-index-url: ${{ steps.artifacts.outputs.configured != 'true' && inputs.pip-index-url || '' }}
       - name: Test
         uses: cvch29/platform-actions/domains/backend-fun/python/build-test@main
         with:

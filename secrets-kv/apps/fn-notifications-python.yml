@@ -1,0 +1,11 @@
+apiVersion: platform/v1
+keyvault:
+  prefix: fn-notifications-python
+secrets:
+  - env: SENDGRID_API_KEY
+    key: sendgrid-api-key
+  - env: TEST_SERVICEBUS_CONNECTION
+    key: test-servicebus-connection
+    output:
+      type: text
+      quoted: true

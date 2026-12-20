@@ -2,9 +2,10 @@ apiVersion: platform/v1
 type: mobile-ios
 keyvault:
   names:
-    desarrollo: kv-ncd-ios-dev
-    calidad: kv-ncd-ios-qa
-    produccion: kv-ncd-ios-prd
+    desarrollo: kv-ncd-mobile-dev
+    calidad: kv-ncd-mobile-qa
+    produccion: kv-ncd-mobile-prd
+  prefix: ios
 secrets:
   - env: PROV_PROFILE_IOS
     key: provisioning-profile-ios

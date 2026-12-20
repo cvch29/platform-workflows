@@ -27,6 +27,16 @@ on:
         type: string
         required: false
         default: ""
+      app-config:
+        description: "Configuración de plataforma de la app en platform-workflows (env-vars/apps/<app-config>.yml, secrets-<proveedor>/apps/<app-config>.yml). Vacío = no carga variables ni secretos de plataforma."
+        type: string
+        required: false
+        default: ""
+      secrets-provider:
+        description: "Origen de los secretos de la app: hv (HashiCorp Vault) | kv (Azure Key Vault) | none."
+        type: string
+        required: false
+        default: "hv"
       namespace:
         description: "Namespace del servicio en AKS."
         type: string
@@ -107,13 +117,20 @@ jobs:
       registry: ${{ needs.validation.outputs.registry }}
       port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
       ref: ${{ needs.validation.outputs.final-tag }}
+      app-config: ${{ inputs.app-config }}
+      config-environment: produccion
+      secrets-provider: ${{ inputs.secrets-provider }}
     secrets:
       NEXUS_USERNAME: ${{ secrets.NEXUS_USERNAME }}
       NEXUS_PASSWORD: ${{ secrets.NEXUS_PASSWORD }}
+      ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
+      ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_CI_PROD }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_PROD }}
+      VAULT_ROLE_ID: ${{ secrets.VAULT_ROLE_ID }}
+      VAULT_SECRET_ID: ${{ secrets.VAULT_SECRET_ID }}
       PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
       PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
 

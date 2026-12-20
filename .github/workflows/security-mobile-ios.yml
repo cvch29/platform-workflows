@@ -18,6 +18,13 @@ on:
         type: string
         required: false
         default: "CRITICAL,HIGH"
+    secrets:
+      ARTIFACT_USERNAME:
+        description: "Usuario del registro de artefactos (vars.ARTIFACT_PROVIDER)."
+        required: false
+      ARTIFACT_PASSWORD:
+        description: "Password o token del registro de artefactos."
+        required: false
 
 permissions:
   contents: read
@@ -36,6 +43,16 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Artifact registry
+        uses: cvch29/platform-actions/shared/artifact-registry@main
+        with:
+          provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
+          url: ${{ vars.ARTIFACT_URL }}
+          repository: ${{ vars.ARTIFACT_REPOSITORY }}
+          ecosystems: spm
+          spm-repository: ${{ vars.ARTIFACT_SPM_REPOSITORY }}
+          username: ${{ secrets.ARTIFACT_USERNAME }}
+          password: ${{ secrets.ARTIFACT_PASSWORD }}
       - name: CodeQL
         uses: cvch29/platform-actions/security/codeql-stack@main
         with:

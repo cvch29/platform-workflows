@@ -56,6 +56,12 @@ on:
         required: false
         default: ""
     secrets:
+      ARTIFACT_USERNAME:
+        description: "Usuario del registro de artefactos (vars.ARTIFACT_PROVIDER)."
+        required: false
+      ARTIFACT_PASSWORD:
+        description: "Password o token del registro de artefactos."
+        required: false
       PLATFORM_APP_PRIVATE_KEY:
         description: "Llave de la GitHub App de plataforma (con app-config)."
         required: false
@@ -130,78 +136,39 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.ref }}
-      - name: Token · platform config
-        id: config-token
-        if: inputs.app-config != ''
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      - name: Platform config
+        uses: cvch29/platform-actions/shared/platform-config@main
         with:
-          client-id: ${{ inputs.platform-client-id }}
-          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: platform-workflows
-          permission-contents: read
-      - name: Checkout platform config
-        if: inputs.app-config != ''
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ github.repository_owner }}/platform-workflows
-          ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
-          token: ${{ steps.config-token.outputs.token }}
-          path: platform-config
-          persist-credentials: false
-          sparse-checkout: |
-            env-vars
-            secrets-hv
-            secrets-kv
-      - name: Resolve config files
-        id: config
-        if: inputs.app-config != ''
-        env:
-          APP: ${{ inputs.app-config }}
-          ENVIRONMENT: ${{ inputs.config-environment }}
-          PROVIDER: ${{ inputs.secrets-provider }}
-          PLATFORM: android
-        run: |
-          set -euo pipefail
-          [[ "$APP" =~ ^[a-z0-9][a-z0-9-]{0,40}$ ]] || { echo "::error::app-config inválido (kebab-case)"; exit 1; }
-          [[ "$ENVIRONMENT" =~ ^(desarrollo|calidad|produccion)$ ]] || { echo "::error::config-environment debe ser desarrollo | calidad | produccion"; exit 1; }
-          [[ "$PROVIDER" =~ ^(hv|kv|none)$ ]] || { echo "::error::secrets-provider debe ser hv | kv | none"; exit 1; }
-          files() { local f; for f in "platform-config/$1/mobile-$PLATFORM.yml" "platform-config/$1/apps/$APP.yml"; do [[ ! -f "$f" ]] || echo "$f"; done; }
-          VARS=$(files env-vars); SECRETS=""
-          [[ "$PROVIDER" == "none" ]] || SECRETS=$(files "secrets-$PROVIDER")
-          [[ -n "$VARS" ]] || echo "::warning::No hay env-vars/mobile-$PLATFORM.yml ni env-vars/apps/$APP.yml"
-          if [[ "$PROVIDER" != "none" && -z "$SECRETS" ]]; then echo "::error::No hay secrets-$PROVIDER/mobile-$PLATFORM.yml ni secrets-$PROVIDER/apps/$APP.yml"; exit 1; fi
-          D="EOF_$(openssl rand -hex 8)"
-          { echo "vars<<$D"; echo "$VARS"; echo "$D"; echo "secrets<<$D"; echo "$SECRETS"; echo "$D"; } >> "$GITHUB_OUTPUT"
-          { echo "### Configuración de plataforma · $APP · $ENVIRONMENT"; echo "Variables: ${VARS//$'\n'/, }"; echo; echo "Secretos ($PROVIDER): ${SECRETS//$'\n'/, }"; } >> "$GITHUB_STEP_SUMMARY"
-      - name: Load vars
-        if: inputs.app-config != '' && steps.config.outputs.vars != ''
-        uses: cvch29/platform-actions/shared/load-vars@main
-        with:
-          config-files: ${{ steps.config.outputs.vars }}
+          app-config: ${{ inputs.app-config }}
+          type: mobile-android
           environment: ${{ inputs.config-environment }}
-      - name: Load secrets · HashiCorp Vault
-        if: inputs.app-config != '' && inputs.secrets-provider == 'hv'
-        uses: cvch29/platform-actions/shared/load-secrets@main
-        with:
-          config-files: ${{ steps.config.outputs.secrets }}
+          secrets-provider: ${{ inputs.secrets-provider }}
+          platform-client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
           vault-url: ${{ vars.VAULT_URL }}
           vault-prefix: ${{ vars.VAULT_PREFIX }}
-          role-id: ${{ secrets.VAULT_ROLE_ID }}
-          secret-id: ${{ secrets.VAULT_SECRET_ID }}
-      - name: Azure login · Key Vault
-        if: inputs.app-config != '' && inputs.secrets-provider == 'kv'
-        uses: cvch29/platform-actions/shared/azure-login@main
+          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
+          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Artifact registry
+        id: artifacts
+        uses: cvch29/platform-actions/shared/artifact-registry@main
         with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-      - name: Load secrets · Key Vault
-        if: inputs.app-config != '' && inputs.secrets-provider == 'kv'
-        uses: cvch29/platform-actions/shared/load-secrets-kv@main
-        with:
-          config-files: ${{ steps.config.outputs.secrets }}
-          environment: ${{ inputs.config-environment }}
+          provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
+          url: ${{ vars.ARTIFACT_URL }}
+          repository: ${{ vars.ARTIFACT_REPOSITORY }}
+          maven-repository: ${{ vars.ARTIFACT_MAVEN_REPOSITORY }}
+          npm-repository: ${{ vars.ARTIFACT_NPM_REPOSITORY }}
+          npm-scope: ${{ vars.ARTIFACT_NPM_SCOPE }}
+          pip-repository: ${{ vars.ARTIFACT_PYPI_REPOSITORY }}
+          go-repository: ${{ vars.ARTIFACT_GO_REPOSITORY }}
+          spm-repository: ${{ vars.ARTIFACT_SPM_REPOSITORY }}
+          username: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
+          password: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
+
       - name: RN prebuild
         if: inputs.framework == 'react-native'
         uses: cvch29/platform-actions/domains/mobile/react-native/setup@main

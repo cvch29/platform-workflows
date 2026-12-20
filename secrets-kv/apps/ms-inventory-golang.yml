@@ -1,0 +1,12 @@
+apiVersion: platform/v1
+keyvault:
+  prefix: ms-inventory-golang
+secrets:
+  - env: TEST_REDIS_PASSWORD
+    key: test-redis-password
+  - env: MTLS_CA_BUNDLE
+    key: mtls-ca-bundle
+    prefix: shared
+    output:
+      type: file
+      filename: certs/ca-bundle.pem

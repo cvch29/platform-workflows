@@ -102,7 +102,7 @@ jobs:
           client-id: ${{ needs.config.outputs.client-id }}
           private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
           owner: ${{ needs.config.outputs.organization }}
-          repositories: ${{ inputs.repository }},${{ needs.config.outputs.gitops-repository }}
+          repositories: ${{ inputs.repository }},${{ needs.config.outputs.gitops-repository-name }}
           permission-administration: write
           permission-contents: read
 

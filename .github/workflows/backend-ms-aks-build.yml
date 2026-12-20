@@ -64,7 +64,34 @@ on:
         type: boolean
         required: false
         default: false
+      app-config:
+        description: "Configuración de plataforma de la app (env-vars, secrets-hv o secrets-kv: <type>.yml + apps/<app-config>.yml). Vacío = no carga nada."
+        type: string
+        required: false
+        default: ""
+      config-environment:
+        description: "Ambiente de la configuración (desarrollo | calidad | produccion)."
+        type: string
+        required: false
+        default: "desarrollo"
+      secrets-provider:
+        description: "Origen de los secretos de la app: hv | kv | none."
+        type: string
+        required: false
+        default: "hv"
     secrets:
+      VAULT_ROLE_ID:
+        description: "AppRole role_id de HashiCorp Vault (secrets-provider hv)."
+        required: false
+      VAULT_SECRET_ID:
+        description: "AppRole secret_id de HashiCorp Vault (secrets-provider hv)."
+        required: false
+      ARTIFACT_USERNAME:
+        description: "Usuario del registro de artefactos (vars.ARTIFACT_PROVIDER)."
+        required: false
+      ARTIFACT_PASSWORD:
+        description: "Password o token del registro de artefactos."
+        required: false
       NEXUS_USERNAME:
         description: "Usuario de Nexus."
         required: false
@@ -133,6 +160,38 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
+      - name: Platform config
+        uses: cvch29/platform-actions/shared/platform-config@main
+        with:
+          app-config: ${{ inputs.app-config }}
+          type: backend-ms
+          environment: ${{ inputs.config-environment }}
+          secrets-provider: ${{ inputs.secrets-provider }}
+          platform-client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+          vault-url: ${{ vars.VAULT_URL }}
+          vault-prefix: ${{ vars.VAULT_PREFIX }}
+          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
+          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Artifact registry
+        id: artifacts
+        uses: cvch29/platform-actions/shared/artifact-registry@main
+        with:
+          provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
+          url: ${{ vars.ARTIFACT_URL }}
+          repository: ${{ vars.ARTIFACT_REPOSITORY }}
+          maven-repository: ${{ vars.ARTIFACT_MAVEN_REPOSITORY }}
+          npm-repository: ${{ vars.ARTIFACT_NPM_REPOSITORY }}
+          npm-scope: ${{ vars.ARTIFACT_NPM_SCOPE }}
+          pip-repository: ${{ vars.ARTIFACT_PYPI_REPOSITORY }}
+          go-repository: ${{ vars.ARTIFACT_GO_REPOSITORY }}
+          spm-repository: ${{ vars.ARTIFACT_SPM_REPOSITORY }}
+          username: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
+          password: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
 
       - name: Build
         uses: cvch29/platform-actions/domains/backend-ms/build@main
@@ -140,7 +199,7 @@ jobs:
           stack: ${{ inputs.stack }}
           mode: package
           version: ${{ inputs.version }}
-          registry-url: ${{ inputs.registry-url }}
+          registry-url: ${{ steps.artifacts.outputs.configured != 'true' && inputs.registry-url || '' }}
           registry-username: ${{ secrets.NEXUS_USERNAME }}
           registry-password: ${{ secrets.NEXUS_PASSWORD }}
 
@@ -151,7 +210,7 @@ jobs:
           client-id: ${{ inputs.platform-client-id }}
           private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
-          repositories: platform-charts
+          repositories: platform-charts,platform-gitops-aks
           permission-contents: read
 
       - name: Checkout charts
@@ -163,6 +222,15 @@ jobs:
           path: .platform-charts
           persist-credentials: false
 
+      - name: Checkout GitOps
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/platform-gitops-aks
+          token: ${{ steps.app-token.outputs.token }}
+          path: .platform-gitops-aks
+          sparse-checkout: envs
+          persist-credentials: false
+
       - name: Helm checks
         uses: cvch29/platform-actions/platform-engineering/helm-validate@main
         with:
@@ -170,6 +238,7 @@ jobs:
           service-values: helm/values.yaml
           environments: ${{ inputs.environments }}
           platform-charts-path: .platform-charts
+          gitops-path: .platform-gitops-aks
           output-dir: .rendered
 
       # # - name: IaC · Hadolint y Trivy config
@@ -180,7 +249,7 @@ jobs:
       # #     severity: ${{ inputs.severity }}
 
       # # - name: Imagen · limpiar contexto (sin charts ni manifiestos)
-      # #   run: rm -rf .platform-charts .rendered
+      # #   run: rm -rf .platform-charts .platform-gitops-aks .rendered
 
       # # # ======================================================== 3) imagen
       # # - name: Azure · login OIDC

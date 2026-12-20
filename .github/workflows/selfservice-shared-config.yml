@@ -118,7 +118,7 @@ jobs:
           PLATFORM_APP_SLUG: ${{ vars.PLATFORM_APP_SLUG || format('{0}-platform-pipelines', github.repository_owner) }}
           REQUIRED_REVIEWERS: ${{ vars.PLATFORM_REQUIRED_REVIEWERS || '' }}
           TEMPLATE_PREFIX: ${{ vars.SELFSERVICE_TEMPLATE_PREFIX || 'template-' }}
-          GITOPS_REPO: ${{ vars.PLATFORM_GITOPS_REPOSITORY || format('{0}/platform-charts', github.repository_owner) }}
+          GITOPS_REPO: ${{ vars.PLATFORM_GITOPS_REPOSITORY || format('{0}/platform-gitops-aks', github.repository_owner) }}
           GITOPS_REF: ${{ vars.PLATFORM_GITOPS_REF || 'main' }}
           AKS_RG_DEV: ${{ vars.AKS_RESOURCE_GROUP_DEV || 'rg-aks-dev' }}
           AKS_DEV: ${{ vars.AKS_CLUSTER_NAME_DEV || 'aks-platform-dev' }}

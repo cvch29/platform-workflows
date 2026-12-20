@@ -67,7 +67,7 @@ jobs:
           client-id: ${{ needs.config.outputs.client-id }}
           private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
           owner: ${{ needs.config.outputs.organization }}
-          repositories: ${{ inputs.service }},platform-charts
+          repositories: ${{ inputs.service }},${{ needs.config.outputs.gitops-repository-name }}
           permission-contents: read
           permission-members: read
           permission-repository-custom-properties: read

@@ -250,7 +250,7 @@ jobs:
             [[ "$BRANCHING" == "tbd" ]] || echo "- Crear la rama \`develop\` desde \`main\` (GitFlow) — ya está protegida por el ruleset."
             echo "- Habilitar el repo en los secrets/vars de organización de la plataforma (\"selected repositories\")."
             case "$FAMILY" in
-              backend-ms)  echo "- Registrar el servicio en platform-charts: \`envs/<env>/<servicio>/{app.yaml,values.yaml}\` y su namespace en el AppProject." ;;
+              backend-ms)  echo "- Registrar el servicio en platform-gitops-aks: \`envs/<env>/<servicio>/{app.yaml,values.yaml}\` y su namespace en el AppProject." ;;
               backend-fun) echo "- Crear las Function Apps \`func-<servicio>-{dev,qa,prod}\` (slot \`staging\` en prod) y sus federated credentials." ;;
               mobile)      echo "- Registrar la app en Firebase / Play Console / App Store Connect y cargar los secretos de firma." ;;
             esac

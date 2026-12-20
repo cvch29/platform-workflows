@@ -70,7 +70,7 @@ jobs:
           client-id: ${{ needs.config.outputs.client-id }}
           private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
           owner: ${{ needs.config.outputs.organization }}
-          repositories: ${{ inputs.service }},platform-charts
+          repositories: ${{ inputs.service }},${{ needs.config.outputs.gitops-repository-name }}
           permission-contents: read
           permission-members: read
           permission-repository-custom-properties: read
@@ -125,12 +125,12 @@ jobs:
         with:
           resource-group: ${{ needs.config.outputs.aks-resource-group }}
           cluster-name: ${{ needs.config.outputs.aks-cluster-name }}
-      - name: Reiniciar Rollout
+      - name: Reiniciar workload
         uses: cvch29/platform-actions/self-service/aks-restart-workload@main
         with:
           namespace: ${{ needs.authorize.outputs.namespace }}
           name: ${{ needs.authorize.outputs.workload }}
-          kind: rollout
+          kind: auto
       - name: Auditoría
         env:
           REQUESTER: ${{ needs.authorize.outputs.requester }}

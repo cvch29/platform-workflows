@@ -1,0 +1,20 @@
+apiVersion: platform/v1
+keyvault:
+  prefix: ms-products-tbd
+secrets:
+  - env: TEST_DB_PASSWORD
+    key: test-db-password
+  - env: KAFKA_TRUSTSTORE
+    key: kafka-truststore
+    output:
+      type: file
+      filename: src/test/resources/kafka.truststore.jks
+      decoding: base64
+  - env: KAFKA_TRUSTSTORE_PASSWORD
+    key: kafka-truststore-password
+  - env: MTLS_CA_BUNDLE
+    key: mtls-ca-bundle
+    prefix: shared
+    output:
+      type: file
+      filename: certs/ca-bundle.pem

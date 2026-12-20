@@ -101,7 +101,7 @@ jobs:
           set -euo pipefail
           [[ "$ENVIRONMENT" =~ ^(dev|qa|prod|tools)$ ]] || { echo "::error::environment debe ser dev|qa|prod|tools"; exit 1; }
           [[ "$TOOL" =~ ^[a-z][a-z0-9-]{1,40}$ ]] || { echo "::error::tool inválido"; exit 1; }
-          [[ "$TOOL" != "argo-cd" ]] || { echo "::error::argo-cd se instala con el bootstrap de platform-charts, no con este workflow"; exit 1; }
+          [[ "$TOOL" != "argo-cd" ]] || { echo "::error::argo-cd se instala con scripts/bootstrap.sh de platform-charts, no con este workflow"; exit 1; }
           [[ "$CMD" =~ ^(plan|apply|destroy)$ ]] || { echo "::error::command debe ser plan|apply|destroy"; exit 1; }
           [[ "$CHARTS_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "::error::charts-repository inválido"; exit 1; }
           [[ "$CHARTS_REF" =~ ^[A-Za-z0-9._/-]{1,100}$ ]] || { echo "::error::charts-ref inválido"; exit 1; }
@@ -116,7 +116,7 @@ jobs:
           client-id: ${{ inputs.platform-client-id }}
           private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
           owner: ${{ steps.cfg.outputs.charts-owner }}
-          repositories: ${{ steps.cfg.outputs.charts-name }}
+          repositories: ${{ steps.cfg.outputs.charts-name }},platform-gitops-aks
           permission-contents: read
 
       - name: Checkout charts
@@ -128,6 +128,15 @@ jobs:
           path: platform-charts
           persist-credentials: false
 
+      - name: Checkout GitOps
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ steps.cfg.outputs.charts-owner }}/platform-gitops-aks
+          token: ${{ steps.token.outputs.token }}
+          path: platform-gitops-aks
+          sparse-checkout: argocd
+          persist-credentials: false
+
       - name: Detect owner
         id: tool
         env:
@@ -137,17 +146,18 @@ jobs:
         run: |
           set -euo pipefail
           C=platform-charts
+          G=platform-gitops-aks
           [[ -f "$C/tools/$TOOL/Chart.yaml" ]] || { echo "::error::No existe el chart $C/tools/$TOOL"; exit 1; }
-          FILES=("$C/argocd/values.yaml"); [[ ! -f "$C/argocd/values-$ENVIRONMENT.yaml" ]] || FILES+=("$C/argocd/values-$ENVIRONMENT.yaml")
+          FILES=("$G/argocd/values.yaml"); [[ ! -f "$G/argocd/values-$ENVIRONMENT.yaml" ]] || FILES+=("$G/argocd/values-$ENVIRONMENT.yaml")
           # shellcheck disable=SC2016 # $i es variable de yq, no de bash
           CFG=$(yq eval-all -o=json '. as $i ireduce ({}; . * $i) | .tools["'"$TOOL"'"] // {}' "${FILES[@]}")
           NS=$(jq -r '.namespace // ""' <<<"$CFG")
           INJ=$(jq -r '.injection // false' <<<"$CFG")
           ENABLED=$(jq -r '.enabled // false' <<<"$CFG")
-          [[ -n "$NS" ]] || { echo "::error::tools.$TOOL no tiene namespace en $C/argocd/values.yaml"; exit 1; }
+          [[ -n "$NS" ]] || { echo "::error::tools.$TOOL no tiene namespace en $G/argocd/values.yaml"; exit 1; }
           [[ "$NS" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || { echo "::error::namespace inválido: $NS"; exit 1; }
           if [[ "$ENABLED" == "true" && "$CMD" != "destroy" ]]; then
-            echo "::error::$TOOL está habilitado en Argo CD para $ENVIRONMENT (tools.$TOOL.enabled): lo gestiona GitOps. Desactívalo en argocd/values-$ENVIRONMENT.yaml antes de gestionarlo con Terraform."
+            echo "::error::$TOOL está habilitado en Argo CD para $ENVIRONMENT (tools.$TOOL.enabled): lo gestiona GitOps. Desactívalo en platform-gitops-aks/argocd/values-$ENVIRONMENT.yaml antes de gestionarlo con Terraform."
             exit 1
           fi
           jq -n --arg env "$ENVIRONMENT" --arg tool "$TOOL" --arg ns "$NS" --argjson inj "$INJ" \

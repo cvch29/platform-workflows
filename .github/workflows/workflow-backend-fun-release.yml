@@ -17,6 +17,16 @@ on:
         type: string
         required: false
         default: ""
+      app-config:
+        description: "Configuración de plataforma de la app en platform-workflows (env-vars/apps/<app-config>.yml, secrets-<proveedor>/apps/<app-config>.yml). Vacío = no carga variables ni secretos de plataforma."
+        type: string
+        required: false
+        default: ""
+      secrets-provider:
+        description: "Origen de los secretos de la app: hv (HashiCorp Vault) | kv (Azure Key Vault) | none."
+        type: string
+        required: false
+        default: "hv"
       python-version:
         description: "Runtime de Python (3.11 | 3.12 | 3.13)."
         type: string
@@ -77,12 +87,26 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      id-token: write
     uses: cvch29/platform-workflows/.github/workflows/backend-fun-build.yml@main
     with:
       version: ${{ needs.validation.outputs.tag }}
       runner: ${{ needs.validation.outputs.runner }}
       python-version: ${{ inputs.python-version }}
       pip-index-url: ${{ needs.validation.outputs.nexus-pypi-url }}
+      app-config: ${{ inputs.app-config }}
+      config-environment: calidad
+      secrets-provider: ${{ inputs.secrets-provider }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+    secrets:
+      ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
+      ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      VAULT_ROLE_ID: ${{ secrets.VAULT_ROLE_ID }}
+      VAULT_SECRET_ID: ${{ secrets.VAULT_SECRET_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_CI }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
 
   tag-rc:
     name: Tag RC

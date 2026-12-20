@@ -39,7 +39,7 @@ on:
         required: false
         default: ""
       platform-client-id:
-        description: "Client ID de la GitHub App de plataforma (lectura de platform-charts)."
+        description: "Client ID de la GitHub App de plataforma (lectura de platform-charts y platform-gitops-aks)."
         type: string
         required: true
       platform-charts-ref:
@@ -48,6 +48,12 @@ on:
         required: false
         default: "main"
     secrets:
+      ARTIFACT_USERNAME:
+        description: "Usuario del registro de artefactos (vars.ARTIFACT_PROVIDER)."
+        required: false
+      ARTIFACT_PASSWORD:
+        description: "Password o token del registro de artefactos."
+        required: false
       SONAR_TOKEN:
         description: "Token de SonarQube."
         required: true
@@ -91,6 +97,21 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Artifact registry
+        id: artifacts
+        uses: cvch29/platform-actions/shared/artifact-registry@main
+        with:
+          provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
+          url: ${{ vars.ARTIFACT_URL }}
+          repository: ${{ vars.ARTIFACT_REPOSITORY }}
+          maven-repository: ${{ vars.ARTIFACT_MAVEN_REPOSITORY }}
+          npm-repository: ${{ vars.ARTIFACT_NPM_REPOSITORY }}
+          npm-scope: ${{ vars.ARTIFACT_NPM_SCOPE }}
+          pip-repository: ${{ vars.ARTIFACT_PYPI_REPOSITORY }}
+          go-repository: ${{ vars.ARTIFACT_GO_REPOSITORY }}
+          spm-repository: ${{ vars.ARTIFACT_SPM_REPOSITORY }}
+          username: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
+          password: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
 
       - name: Build, test and Sonar
         continue-on-error: true
@@ -104,7 +125,7 @@ jobs:
           stack: ${{ inputs.stack }}
           mode: verify
           version: ${{ inputs.version }}
-          registry-url: ${{ inputs.registry-url }}
+          registry-url: ${{ steps.artifacts.outputs.configured != 'true' && inputs.registry-url || '' }}
           registry-username: ${{ secrets.NEXUS_USERNAME }}
           registry-password: ${{ secrets.NEXUS_PASSWORD }}
           sonar-host-url: ${{ inputs.sonar-host-url }}
@@ -157,6 +178,21 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Artifact registry
+        id: artifacts
+        uses: cvch29/platform-actions/shared/artifact-registry@main
+        with:
+          provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
+          url: ${{ vars.ARTIFACT_URL }}
+          repository: ${{ vars.ARTIFACT_REPOSITORY }}
+          maven-repository: ${{ vars.ARTIFACT_MAVEN_REPOSITORY }}
+          npm-repository: ${{ vars.ARTIFACT_NPM_REPOSITORY }}
+          npm-scope: ${{ vars.ARTIFACT_NPM_SCOPE }}
+          pip-repository: ${{ vars.ARTIFACT_PYPI_REPOSITORY }}
+          go-repository: ${{ vars.ARTIFACT_GO_REPOSITORY }}
+          spm-repository: ${{ vars.ARTIFACT_SPM_REPOSITORY }}
+          username: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
+          password: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
 
       - name: Token · charts
         id: app-token
@@ -165,7 +201,7 @@ jobs:
           client-id: ${{ inputs.platform-client-id }}
           private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
-          repositories: platform-charts
+          repositories: platform-charts,platform-gitops-aks
           permission-contents: read
 
       - name: Checkout charts
@@ -177,6 +213,15 @@ jobs:
           path: .platform-charts
           persist-credentials: false
 
+      - name: Checkout GitOps
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/platform-gitops-aks
+          token: ${{ steps.app-token.outputs.token }}
+          path: .platform-gitops-aks
+          sparse-checkout: envs
+          persist-credentials: false
+
       - name: Helm checks
         uses: cvch29/platform-actions/platform-engineering/helm-validate@main
         with:
@@ -184,4 +229,5 @@ jobs:
           service-values: helm/values.yaml
           environments: ${{ inputs.environments }}
           platform-charts-path: .platform-charts
+          gitops-path: .platform-gitops-aks
           output-dir: .rendered
