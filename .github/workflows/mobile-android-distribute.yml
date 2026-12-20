@@ -59,10 +59,10 @@ on:
         description: "Service account de Play Console (qa / prod / halt)."
         required: false
       KOBITON_USERNAME:
-        description: "Usuario de Kobiton (dev / qa)."
+        description: "Usuario de Kobiton (qa)."
         required: false
       KOBITON_API_KEY:
-        description: "API key de Kobiton (dev / qa)."
+        description: "API key de Kobiton (qa)."
         required: false
       PORT_CLIENT_ID:
         description: "Client ID de Port."
@@ -72,7 +72,7 @@ on:
         required: false
     outputs:
       kobiton-app:
-        description: "Versión subida a Kobiton (kobiton-store:v<versionId>; dev / qa)."
+        description: "Versión subida a Kobiton (kobiton-store:v<versionId>; qa)."
         value: ${{ jobs.kobiton.outputs.app }}
       kobiton-app-id:
         description: "ID de la app en Kobiton (vacío si la API no lo devuelve)."
@@ -128,7 +128,7 @@ jobs:
 
   kobiton:
     name: Kobiton
-    if: contains(fromJSON('["dev","qa"]'), inputs.stage)
+    if: inputs.stage == 'qa'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

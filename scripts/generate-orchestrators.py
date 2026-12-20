@@ -980,10 +980,11 @@ def mob_in(plats):
     return s
 
 
-def mobile_build_job(platform, framework, cond=None):
+def mobile_build_job(platform, framework, cond=None, symbols=True):
     c = f'\n    if: {cond}' if cond else ''
     ios = f"\n      apple-team-id: {E('inputs.apple-team-id')}\n      ios-scheme: {E('inputs.ios-scheme')}\n      macos-runner: {C('macos-runner')}" if platform == 'ios' else ''
-    crash = E(f"inputs.crashlytics == 'true' && inputs.firebase-app-id-{platform} || ''")
+    crash = E(f"inputs.crashlytics == 'true' && inputs.firebase-app-id-{platform} || ''") if symbols else '""'
+    dt = E('inputs.dynatrace-app-id') if symbols else '""'
     return f"""
   build-{platform}:
     name: Build {platform}
@@ -997,7 +998,7 @@ def mobile_build_job(platform, framework, cond=None):
       version-name: {E('needs.validation.outputs.version')}
       build-number: {E('needs.validation.outputs.build-number')}
       bundle-id: {E(BUNDLE[platform])}
-      dynatrace-app-id: {E('inputs.dynatrace-app-id')}
+      dynatrace-app-id: {dt}
       crashlytics-app-id: {crash}{ios}
 {secrets_block([(s, s) for s in SIGN_SECRETS[platform]])}"""
 
@@ -1048,7 +1049,7 @@ def mobile_distribute_job(platform, stage, needs, build_expr="needs.validation.o
       version-name: {E(version_expr)}
       build-number: {E(build_expr)}{b}{fbl}{extra}
       port-enabled: {E("needs.validation.outputs.port-enabled == 'true'")}
-{secrets_block([(s, s) for s in STORE_SECRETS[platform]] + (KOBITON if stage in ('dev', 'qa') else []) + PORT)}"""
+{secrets_block([(s, s) for s in STORE_SECRETS[platform]] + (KOBITON if stage == 'qa' else []) + PORT)}"""
 
 
 KOBITON = [('KOBITON_USERNAME', 'KOBITON_USERNAME'), ('KOBITON_API_KEY', 'KOBITON_API_KEY')]
@@ -1122,8 +1123,7 @@ def gen_mobile(stack):
 
     dev = header(f'{N}-dev', IN) \
         + validation_job('dev', 'mobile', stack=stack) \
-        + ''.join(mobile_build_job(p, framework, APP_CHANGED) for p in plats) \
-        + ''.join(mobile_symbols_job(p) for p in plats) \
+        + ''.join(mobile_build_job(p, framework, APP_CHANGED, symbols=False) for p in plats) \
         + ''.join(mobile_distribute_job(p, 'dev', f'[validation, build-{p}]') for p in plats) \
         + CHERRY_PICK_JOB
     open(f'{OUT}/{N}-dev.yml', 'w').write(dev)

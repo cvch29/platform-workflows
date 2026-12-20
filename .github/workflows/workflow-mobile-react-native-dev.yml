@@ -85,8 +85,8 @@ jobs:
       version-name: ${{ needs.validation.outputs.version }}
       build-number: ${{ needs.validation.outputs.build-number }}
       bundle-id: ${{ inputs.android-package }}
-      dynatrace-app-id: ${{ inputs.dynatrace-app-id }}
-      crashlytics-app-id: ${{ inputs.crashlytics == 'true' && inputs.firebase-app-id-android || '' }}
+      dynatrace-app-id: ""
+      crashlytics-app-id: ""
     secrets:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -106,8 +106,8 @@ jobs:
       version-name: ${{ needs.validation.outputs.version }}
       build-number: ${{ needs.validation.outputs.build-number }}
       bundle-id: ${{ inputs.ios-bundle-id }}
-      dynatrace-app-id: ${{ inputs.dynatrace-app-id }}
-      crashlytics-app-id: ${{ inputs.crashlytics == 'true' && inputs.firebase-app-id-ios || '' }}
+      dynatrace-app-id: ""
+      crashlytics-app-id: ""
       apple-team-id: ${{ inputs.apple-team-id }}
       ios-scheme: ${{ inputs.ios-scheme }}
       macos-runner: ${{ needs.validation.outputs.macos-runner }}
@@ -116,53 +116,6 @@ jobs:
       IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
       IOS_APPSTORE_PROFILE_BASE64: ${{ secrets.IOS_APPSTORE_PROFILE_BASE64 }}
       IOS_ADHOC_PROFILE_BASE64: ${{ secrets.IOS_ADHOC_PROFILE_BASE64 }}
-
-  symbols-android:
-    name: Symbols android
-    needs: [validation, build-android]
-    if: needs.build-android.outputs.has-dynatrace == 'true' || needs.build-android.outputs.has-crashlytics == 'true'
-    permissions:
-      contents: read
-      actions: read
-      id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/mobile-android-symbols.yml@main
-    with:
-      bundle-id: ${{ inputs.android-package }}
-      version-name: ${{ needs.validation.outputs.version }}
-      build-number: ${{ needs.validation.outputs.build-number }}
-      dynatrace: ${{ needs.build-android.outputs.has-dynatrace == 'true' }}
-      crashlytics: ${{ needs.build-android.outputs.has-crashlytics == 'true' }}
-      dynatrace-app-id: ${{ inputs.dynatrace-app-id }}
-      dynatrace-url: ${{ needs.validation.outputs.dynatrace-url }}
-      crashlytics-app-id: ${{ inputs.crashlytics == 'true' && inputs.firebase-app-id-android || '' }}
-      gcp-wif-provider: ${{ needs.validation.outputs.gcp-wif-provider }}
-      gcp-service-account: ${{ needs.validation.outputs.gcp-service-account }}
-    secrets:
-      DYNATRACE_API_TOKEN: ${{ secrets.DYNATRACE_API_TOKEN }}
-
-  symbols-ios:
-    name: Symbols ios
-    needs: [validation, build-ios]
-    if: needs.build-ios.outputs.has-dynatrace == 'true' || needs.build-ios.outputs.has-crashlytics == 'true'
-    permissions:
-      contents: read
-      actions: read
-    uses: cvch29/platform-workflows/.github/workflows/mobile-ios-symbols.yml@main
-    with:
-      bundle-id: ${{ inputs.ios-bundle-id }}
-      version-name: ${{ needs.validation.outputs.version }}
-      build-number: ${{ needs.validation.outputs.build-number }}
-      dynatrace: ${{ needs.build-ios.outputs.has-dynatrace == 'true' }}
-      crashlytics: ${{ needs.build-ios.outputs.has-crashlytics == 'true' }}
-      dynatrace-app-id: ${{ inputs.dynatrace-app-id }}
-      dynatrace-url: ${{ needs.validation.outputs.dynatrace-url }}
-      crashlytics-app-id: ${{ inputs.crashlytics == 'true' && inputs.firebase-app-id-ios || '' }}
-      macos-runner: ${{ needs.validation.outputs.macos-runner }}
-      app-name: ${{ needs.validation.outputs.service-name }}
-      dss-client-url: ${{ needs.validation.outputs.dynatrace-dssclient-url }}
-      dss-client-sha256: ${{ needs.validation.outputs.dynatrace-dssclient-sha256 }}
-    secrets:
-      DYNATRACE_API_TOKEN: ${{ secrets.DYNATRACE_API_TOKEN }}
 
   dev-android:
     name: Distribute dev android
@@ -185,8 +138,6 @@ jobs:
       port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
       PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-      KOBITON_USERNAME: ${{ secrets.KOBITON_USERNAME }}
-      KOBITON_API_KEY: ${{ secrets.KOBITON_API_KEY }}
       PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
       PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
 
@@ -213,8 +164,6 @@ jobs:
       APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
       APPSTORE_API_ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
       APPSTORE_API_KEY_P8_BASE64: ${{ secrets.APPSTORE_API_KEY_P8_BASE64 }}
-      KOBITON_USERNAME: ${{ secrets.KOBITON_USERNAME }}
-      KOBITON_API_KEY: ${{ secrets.KOBITON_API_KEY }}
       PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
       PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
 
