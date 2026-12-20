@@ -88,7 +88,7 @@ CHERRY_PICK_JOB = f"""
   cherry-pick:
     name: Cherry-pick
     needs: validation
-    if: github.event_name == 'push' && inputs.branching-strategy == 'tbd' && {APP_CHANGED}
+    if: github.event_name == 'push' && inputs.branching-strategy == 'tbd' && {APP_CHANGED} && needs.validation.outputs.cherry-pick == 'true'
     permissions:
       contents: read
     uses: {wf('shared-cherry-pick')}
@@ -117,15 +117,6 @@ def security_code_job(needs='[validation]'):
       stack: {E('inputs.stack')}
       macos-runner: {C('macos-runner')}
 """
-
-
-DEPENDENCY_GRAPH_ANDROID_JOB = f"""
-  dependency-graph:
-    name: Dependency graph
-    permissions:
-      contents: write
-    uses: {wf('dependency-graph-android')}
-{secrets_block(ARTIFACT)}"""
 
 
 def security_job(wfname, with_lines='', contents='read', artifacts=False):
@@ -1172,7 +1163,6 @@ def gen_mobile(stack):
 
     dev = header(f'{N}-dev', IN) \
         + validation_job('dev', 'mobile', stack=stack) \
-        + (DEPENDENCY_GRAPH_ANDROID_JOB if stack == 'android' else '') \
         + ''.join(mobile_build_job(p, framework, 'dev', APP_CHANGED, symbols=False) for p in plats) \
         + ''.join(mobile_distribute_job(p, 'dev', f'[validation, build-{p}]') for p in plats) \
         + CHERRY_PICK_JOB

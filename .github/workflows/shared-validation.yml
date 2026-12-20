@@ -68,6 +68,9 @@ on:
       app:
         description: "Cambió la app (true | false)."
         value: ${{ jobs.validation.outputs.app }}
+      cherry-pick:
+        description: "Solo dev TBD en push: el PR fusionado tiene label cherry-pick o cherry-pick/X.Y.Z (true | false)."
+        value: ${{ jobs.validation.outputs.cherry-pick }}
       workflows:
         description: "Cambió .github/ o configuración de CI (true | false)."
         value: ${{ jobs.validation.outputs.workflows }}
@@ -194,6 +197,7 @@ jobs:
       expected-version: ${{ steps.ctx.outputs.expected-version }}
       hotfix: ${{ steps.ctx.outputs.hotfix }}
       app: ${{ steps.changes.outputs.app || 'true' }}
+      cherry-pick: ${{ steps.cherry.outputs.labeled || 'false' }}
       workflows: ${{ steps.changes.outputs.workflows || 'false' }}
       requester: ${{ steps.actor.outputs.requester }}
       version: ${{ steps.version.outputs.version || steps.readiness.outputs.version }}
@@ -508,6 +512,31 @@ jobs:
               echo "::warning::No se pudo verificar el environment '$e' (permisos del token)"
             fi
           done
+
+      - name: Check cherry-pick label
+        id: cherry
+        if: inputs.job == 'dev' && github.event_name == 'push' && inputs.branching-strategy == 'tbd'
+        env:
+          GH_TOKEN: ${{ steps.read-token.outputs.token || github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          github_api() { bash "$GITHUB_API_SH" "$@"; }
+          if ! JSON=$(github_api "repos/$REPO/commits/$SHA/pulls" 2>&1); then
+            echo "::warning::No se pudo leer el PR del commit ($JSON); el cherry-pick decidirá por su cuenta"
+            echo "labeled=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          PR=$(jq -r --arg sha "$SHA" '[.[] | select(.merged_at != null and .merge_commit_sha == $sha)][0].number // empty' <<<"$JSON")
+          LABELED=false
+          if [[ -z "$PR" ]]; then
+            echo "${SHA:0:7} no viene de un PR fusionado: sin cherry-pick"
+          elif jq -e --argjson n "$PR" 'any(.[] | select(.number == $n) | .labels[].name; test("^cherry-pick(/v?[0-9]+\\.[0-9]+\\.[0-9]+)?$"))' <<<"$JSON" >/dev/null; then
+            LABELED=true; echo "PR #$PR con label cherry-pick"
+          else
+            echo "PR #$PR sin label cherry-pick: se omite el job"
+          fi
+          echo "labeled=$LABELED" >> "$GITHUB_OUTPUT"
 
       - name: Detect changes
         id: changes

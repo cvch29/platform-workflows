@@ -62,15 +62,6 @@ jobs:
       service-name: ${{ inputs.service-name }}
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
-  dependency-graph:
-    name: Dependency graph
-    permissions:
-      contents: write
-    uses: cvch29/platform-workflows/.github/workflows/dependency-graph-android.yml@main
-    secrets:
-      ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
-      ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
-
   build-android:
     name: Build android
     needs: validation
@@ -132,7 +123,7 @@ jobs:
   cherry-pick:
     name: Cherry-pick
     needs: validation
-    if: github.event_name == 'push' && inputs.branching-strategy == 'tbd' && needs.validation.outputs.app == 'true'
+    if: github.event_name == 'push' && inputs.branching-strategy == 'tbd' && needs.validation.outputs.app == 'true' && needs.validation.outputs.cherry-pick == 'true'
     permissions:
       contents: read
     uses: cvch29/platform-workflows/.github/workflows/shared-cherry-pick.yml@main
