@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Genera los orquestadores workflow-*.yml de platform-workflows (uno por plataforma y etapa).
+"""Genera los orquestadores workflow-*.yml de platform-workflows (uno por plataforma y job del pipeline).
 Uso: python3 scripts/generate-orchestrators.py && actionlint .github/workflows/workflow-*.yml
 Editar aquí (no a mano en los YAML) para mantener las variantes consistentes."""
 import os
@@ -48,7 +48,7 @@ jobs:
 """
 
 
-def validation_job(stage, family, stack=True, strategy=True, extra=''):
+def validation_job(job, family, stack=True, strategy=True, extra=''):
     """Job ÚNICO de validación: contexto + configuración + ejecutor + environments + versión (+ readiness en prod)."""
     s = f"\n      stack: {E('inputs.stack')}" if stack is True else (f"\n      stack: {stack}" if stack else '')
     b = f"\n      branching-strategy: {E('inputs.branching-strategy')}" if strategy else ''
@@ -60,7 +60,7 @@ def validation_job(stage, family, stack=True, strategy=True, extra=''):
       pull-requests: read
     uses: {wf('shared-validation')}
     with:
-      job: {stage}
+      job: {job}
       family: {family}{s}{b}
       service-name: {E('inputs.service-name')}
 {extra}    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
@@ -140,7 +140,7 @@ def security_job(wfname, with_lines='', contents='read', artifacts=False):
 
 
 
-def ms_build_job(version_expr, needs='[validation]', environments='dev', cond=None, target='aks', ref='', stage='dev'):
+def ms_build_job(version_expr, needs='[validation]', environments='dev', cond=None, target='aks', ref='', job='dev'):
     """Job ÚNICO de empaquetado (dev / release / prod desde el tag certificado): runtime → IaC (Helm por ambiente + Kyverno + Hadolint) → imagen
     publicada en ACR con SBOM + firma, registrada en Port. Pruebas y Sonar corren en el PR (quality-backend-ms)."""
     c = f'\n    if: {cond}' if cond else ''
@@ -167,9 +167,9 @@ def ms_build_job(version_expr, needs='[validation]', environments='dev', cond=No
       registry: {C('registry')}
       port-enabled: {E("needs.validation.outputs.port-enabled == 'true'")}{r}
       app-config: {E('inputs.app-config')}
-      config-environment: {CONFIG_ENV[stage]}
+      config-environment: {CONFIG_ENV[job]}
       secrets-provider: {E('inputs.secrets-provider')}
-{secrets_block(ARTIFACT + PLAT + az + VAULT(stage) + PORT)}"""
+{secrets_block(ARTIFACT + PLAT + az + VAULT(job) + PORT)}"""
 
 
 def ms_quality_job(cond=None):
@@ -401,7 +401,7 @@ APP_CONFIG_IN = inp('app-config', 'Configuración de plataforma de la app en pla
     + inp('secrets-provider', 'Origen de los secretos de la app: hv (HashiCorp Vault) | kv (Azure Key Vault) | none.', req=False, default='hv')
 CONFIG_ENV = {'dev': 'desarrollo', 'release': 'calidad', 'prod': 'produccion'}
 VAULT_ENV = {'dev': 'DEV', 'release': 'QA', 'prod': 'PROD'}
-VAULT = lambda stage: [(s, f'{VAULT_ENV[stage]}_{s}') for s in ('VAULT_ROLE_ID', 'VAULT_SECRET_ID')]
+VAULT = lambda job: [(s, f'{VAULT_ENV[job]}_{s}') for s in ('VAULT_ROLE_ID', 'VAULT_SECRET_ID')]
 COMMON_SVC_IN = (inp('branching-strategy', 'Estrategia de ramas del repositorio (tbd | gitflow).')
                  + inp('service-name', 'Nombre del servicio (vacío = nombre del repositorio).', req=False, default=''))
 MS_IN = (inp('stack', 'Stack del microservicio (java | nodejs | golang).') + COMMON_SVC_IN + APP_CONFIG_IN
@@ -453,11 +453,11 @@ def pr_security_job(ios_scheme=False):
     return job.rstrip('\n') + extra + '\n'
 
 
-PR_GATE_STAGES = {'validation': 'Validate', 'pr-lint': 'PR lint', 'quality': 'Quality', 'security': 'Security'}
+PR_GATE_JOBS = {'validation': 'Validate', 'pr-lint': 'PR lint', 'quality': 'Quality', 'security': 'Security'}
 
 
 def pr_gate_job(needs):
-    stages = ''.join(f"            {k}={PR_GATE_STAGES[k]}\n" for k in needs)
+    jobs = ''.join(f"            {k}={PR_GATE_JOBS[k]}\n" for k in needs)
     return f"""
   gate:
     name: PR gate
@@ -478,8 +478,8 @@ def pr_gate_job(needs):
           sonar-host-url: {C('sonar-host-url')}
           sonar-project-key: {C('sonar-project-key')}
           github-token: {E('github.token')}
-          stages: |
-{stages}"""
+          jobs: |
+{jobs}"""
 
 
 
@@ -529,7 +529,7 @@ ms_rel_in = MS_IN + REL_EXTRA + inp('qa-base-url', 'URL https del servicio en qa
     + inp('chaos-experiments', 'Lista JSON de plantillas Litmus.', req=False, default='["experiments/web-api/pod-delete.yaml","experiments/web-api/pod-cpu-hog.yaml","experiments/web-api/pod-network-latency.yaml"]')
 ms_rel = header(f"{NAMES['aks']}-release", ms_rel_in) \
     + validation_job('release', 'ms') \
-    + ms_build_job(E('needs.validation.outputs.tag'), environments='qa prod', stage='release') \
+    + ms_build_job(E('needs.validation.outputs.tag'), environments='qa prod', job='release') \
     + tag_rc_job('[validation, build]') \
     + ms_deploy_job('deploy-qa', 'Deploy qa', 'qa', '[validation, tag-rc]', E('needs.validation.outputs.tag'), 'AZURE_CLIENT_ID_QA') \
     + api_publish_job('api-qa', 'qa', '[validation, deploy-qa]', f"http://{C('service-name')}.{E('inputs.namespace')}.svc.cluster.local:{E('inputs.service-port')}", E('needs.validation.outputs.tag'), 'AZURE_CLIENT_ID_QA') \
@@ -697,7 +697,7 @@ ms_prod_in = inp('stack', 'java | nodejs | golang.') + PROD_COMMON_IN + APP_CONF
     + inp('service-port', 'Puerto del Service.', 'number', False, '8080') + inp('test-suite', 'Suite Karate (vacío = service-name).', req=False, default='') \
     + inp('openapi-path', 'Contrato OpenAPI (vacío = sin APIM).', req=False, default='') + inp('api-path', 'Sufijo público en APIM.', req=False, default='')
 ms_prod = header(f"{NAMES['aks']}-prod", ms_prod_in) + prod_validation('ms') + contracts_job('check') \
-    + ms_build_job(E('needs.validation.outputs.final-tag'), environments='prod', ref=E('needs.validation.outputs.final-tag'), stage='prod') \
+    + ms_build_job(E('needs.validation.outputs.final-tag'), environments='prod', ref=E('needs.validation.outputs.final-tag'), job='prod') \
     + change_open_job('[validation, contracts-check, build]') \
     + ms_deploy_job('deploy-prod', 'Deploy prod', 'prod', '[validation, change-open]', E('needs.validation.outputs.final-tag'), None) \
     + api_publish_job('api-prod', 'prod', '[validation, deploy-prod]', f"http://{C('service-name')}.{E('inputs.namespace')}.svc.cluster.local:{E('inputs.service-port')}", E('needs.validation.outputs.final-tag'), None) \
@@ -814,7 +814,7 @@ open(f"{OUT}/{NAMES['ocp']}-dev.yml", 'w').write(ocp_dev)
 ocp_rel_in = OCP_IN + inp('qa-base-url', 'URL https del servicio en qa (DAST).')
 ocp_rel = header(f"{NAMES['ocp']}-release", ocp_rel_in) \
     + validation_job('release', 'ms') \
-    + ms_build_job(E('needs.validation.outputs.tag'), environments='qa prod', target='ocp', stage='release') \
+    + ms_build_job(E('needs.validation.outputs.tag'), environments='qa prod', target='ocp', job='release') \
     + tag_rc_job('[validation, build]') \
     + ocp_deploy_job('deploy-qa', 'qa', '[validation, tag-rc]', E('needs.validation.outputs.tag')) \
     + dast_job('deploy-qa', E('inputs.qa-base-url')) \
@@ -825,7 +825,7 @@ open(f"{OUT}/{NAMES['ocp']}-release.yml", 'w').write(ocp_rel)
 ocp_prod_in = inp('stack', 'java | nodejs | golang.') + PROD_COMMON_IN + APP_CONFIG_IN + inp('namespace', 'Proyecto (namespace) del servicio en OCP.') \
     + inp('service-port', 'Puerto del Service.', 'number', False, '8080') + inp('test-suite', 'Suite Karate (vacío = service-name).', req=False, default='')
 ocp_prod = header(f"{NAMES['ocp']}-prod", ocp_prod_in) + prod_validation('ms') + contracts_job('check') \
-    + ms_build_job(E('needs.validation.outputs.final-tag'), environments='prod', target='ocp', ref=E('needs.validation.outputs.final-tag'), stage='prod') \
+    + ms_build_job(E('needs.validation.outputs.final-tag'), environments='prod', target='ocp', ref=E('needs.validation.outputs.final-tag'), job='prod') \
     + change_open_job('[validation, contracts-check, build]') \
     + ocp_deploy_job('deploy-prod', 'prod', '[validation, change-open]', E('needs.validation.outputs.final-tag')) \
     + publish_job('image', '[validation, deploy-prod]', "needs.deploy-prod.result == 'success'") + contracts_job('record') + change_close_job(['deploy-prod']) \
@@ -873,7 +873,7 @@ FN_IN = (inp('stack', 'Stack de la función (python).', req=False, default='pyth
          + inp('api-path', 'Sufijo público en APIM.', req=False, default=''))
 
 
-def fn_build_job(version_expr, cond=None, stage='dev'):
+def fn_build_job(version_expr, cond=None, job='dev'):
     """Solo paquete: pruebas, Sonar y pip-audit ya corrieron en workflow-backend-fun-pr."""
     c = f'\n    if: {cond}' if cond else ''
     return f"""
@@ -890,10 +890,10 @@ def fn_build_job(version_expr, cond=None, stage='dev'):
       runner: {C('runner')}
       python-version: {E('inputs.python-version')}
       app-config: {E('inputs.app-config')}
-      config-environment: {CONFIG_ENV[stage]}
+      config-environment: {CONFIG_ENV[job]}
       secrets-provider: {E('inputs.secrets-provider')}
       platform-client-id: {CLIENT_ID}
-{secrets_block(ARTIFACT + PLAT + VAULT(stage) + AZ_NONPROD('AZURE_CLIENT_ID_CI'))}"""
+{secrets_block(ARTIFACT + PLAT + VAULT(job) + AZ_NONPROD('AZURE_CLIENT_ID_CI'))}"""
 
 
 fn_dev = header(f"{NAMES['fn']}-dev", FN_IN) \
@@ -908,7 +908,7 @@ open(f"{OUT}/{NAMES['fn']}-dev.yml", 'w').write(fn_dev)
 fn_rel_in = FN_IN + REL_EXTRA
 fn_rel = header(f"{NAMES['fn']}-release", fn_rel_in) \
     + validation_job('release', 'fn') \
-    + fn_build_job(E('needs.validation.outputs.tag'), stage='release') \
+    + fn_build_job(E('needs.validation.outputs.tag'), job='release') \
     + tag_rc_job('[validation, build]', 'function-package', 'assets') \
     + fn_deploy_job('deploy-qa', 'qa', '[validation, tag-rc]', E('needs.validation.outputs.tag'), 'artifact', 'AZURE_CLIENT_ID_QA') \
     + api_publish_job('api-qa', 'qa', '[validation, deploy-qa]', E('needs.deploy-qa.outputs.url'), E('needs.validation.outputs.tag'), 'AZURE_CLIENT_ID_QA') \
@@ -1011,7 +1011,7 @@ def mob_in(plats):
     return s
 
 
-def mobile_build_job(platform, framework, stage, cond=None, symbols=True, needs='validation', ref='', chaos=False):
+def mobile_build_job(platform, framework, job, cond=None, symbols=True, needs='validation', ref='', chaos=False):
     c = f'\n    if: {cond}' if cond else ''
     ios = f"\n      apple-team-id: {E('inputs.apple-team-id')}\n      ios-scheme: {E('inputs.ios-scheme')}\n      macos-runner: {C('macos-runner')}" if platform == 'ios' else ''
     crash = E(f"inputs.crashlytics == 'true' && inputs.firebase-app-id-{platform} || ''") if symbols else '""'
@@ -1036,13 +1036,13 @@ def mobile_build_job(platform, framework, stage, cond=None, symbols=True, needs=
       dynatrace-app-id: {dt}
       crashlytics-app-id: {crash}{ios}{prod}{chaos_in}
       app-config: {E('inputs.app-config')}
-      config-environment: {CONFIG_ENV[stage]}
+      config-environment: {CONFIG_ENV[job]}
       secrets-provider: {E('inputs.secrets-provider')}
       platform-client-id: {CLIENT_ID}
-{secrets_block([(s, s) for s in SIGN_SECRETS[platform]] + PLAT + VAULT(stage) + [(s, s) for s in CONFIG_SECRETS] + ARTIFACT + chaos_sec)}"""
+{secrets_block([(s, s) for s in SIGN_SECRETS[platform]] + PLAT + VAULT(job) + [(s, s) for s in CONFIG_SECRETS] + ARTIFACT + chaos_sec)}"""
 
 
-def mobile_distribute_job(platform, stage, needs, build_expr="needs.validation.outputs.build-number", version_expr='needs.validation.outputs.version', binaries=True, firebase=True, extra='', symbols=False):
+def mobile_distribute_job(platform, job, needs, build_expr="needs.validation.outputs.build-number", version_expr='needs.validation.outputs.version', binaries=True, firebase=True, extra='', symbols=False):
     fb = E(f'inputs.firebase-app-id-{platform}')
     b = f"\n      binaries-artifact: mobile-{platform}" if binaries else ''
     gcp = f"\n      gcp-wif-provider: {C('gcp-wif-provider')}\n      gcp-service-account: {C('gcp-service-account')}"
@@ -1059,8 +1059,8 @@ def mobile_distribute_job(platform, stage, needs, build_expr="needs.validation.o
             fbl += (f"\n      macos-runner: {C('macos-runner')}\n      app-name: {C('service-name')}"
                     f"\n      dss-client-url: {C('dynatrace-dssclient-url')}\n      dss-client-sha256: {C('dynatrace-dssclient-sha256')}")
     return f"""
-  {stage}-{platform}:
-    name: Distribute {stage} {platform}
+  {job}-{platform}:
+    name: Distribute {job} {platform}
     needs: {needs}
     permissions:
       contents: read
@@ -1068,13 +1068,13 @@ def mobile_distribute_job(platform, stage, needs, build_expr="needs.validation.o
       actions: read
     uses: {wf(f'mobile-{platform}-distribute')}
     with:
-      job: {stage}
+      job: {job}
       service-name: {C('service-name')}
       bundle-id: {E(BUNDLE[platform])}
       version-name: {E(version_expr)}
       build-number: {E(build_expr)}{b}{fbl}{extra}
       port-enabled: {E("needs.validation.outputs.port-enabled == 'true'")}
-{secrets_block([(s, s) for s in STORE_SECRETS[platform]] + (KOBITON if stage == 'qa' else []) + ([('DYNATRACE_API_TOKEN', 'DYNATRACE_API_TOKEN')] if symbols else []) + PORT)}"""
+{secrets_block([(s, s) for s in STORE_SECRETS[platform]] + (KOBITON if job == 'qa' else []) + ([('DYNATRACE_API_TOKEN', 'DYNATRACE_API_TOKEN')] if symbols else []) + PORT)}"""
 
 
 KOBITON = [('KOBITON_USERNAME', 'KOBITON_USERNAME'), ('KOBITON_API_KEY', 'KOBITON_API_KEY')]
@@ -1311,7 +1311,7 @@ LIB_TOOL_WITH = f"""      working-directory: {E('inputs.working-directory')}
 """
 
 
-def lib_publish_job(jid, name, stage, needs, tag_expr, cond=None):
+def lib_publish_job(jid, name, job, needs, tag_expr, cond=None):
     c = f'\n    if: {cond}' if cond else ''
     return f"""
   {jid}:
@@ -1322,7 +1322,7 @@ def lib_publish_job(jid, name, stage, needs, tag_expr, cond=None):
       packages: write
     uses: {wf('library-publish')}
     with:
-      job: {stage}
+      job: {job}
       stack: {E('inputs.stack')}
       tag: {tag_expr}
 {LIB_TOOL_WITH}{secrets_block(ARTIFACT)}"""

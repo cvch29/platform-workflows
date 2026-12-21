@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       job:
-        description: "Etapa: pr | dev | release | prod | rollback."
+        description: "Job del pipeline: pr | dev | release | prod | rollback."
         type: string
         required: true
       family:
