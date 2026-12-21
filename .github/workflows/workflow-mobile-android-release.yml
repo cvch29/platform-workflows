@@ -4,9 +4,10 @@ on:
   workflow_call:
     inputs:
       branching-strategy:
-        description: "Estrategia de ramas del repositorio (tbd | gitflow)."
+        description: "Estrategia de ramas (tbd | gitflow). Vacío = custom property branching del repo."
         type: string
-        required: true
+        required: false
+        default: ""
       service-name:
         description: "Nombre del servicio (vacío = nombre del repositorio)."
         type: string
@@ -23,22 +24,27 @@ on:
         required: false
         default: "hv"
       dynatrace-app-id:
-        description: "Application ID de la app en Dynatrace (vacío = no sube símbolos)."
+        description: "Application ID de la app en Dynatrace. Vacío = variable DYNATRACE_APP_ID del repo; sin ninguna no sube símbolos."
         type: string
         required: false
         default: ""
       crashlytics:
-        description: "Subir símbolos (mapping / dSYM) a Firebase Crashlytics con firebase-app-id-<plataforma>: true | false."
+        description: "false = no subir símbolos (mapping / dSYM) a Firebase Crashlytics. Vacío = se suben si la app incluye Crashlytics."
         type: string
         required: false
-        default: "false"
+        default: ""
       android-package:
-        description: "applicationId Android."
+        description: "applicationId Android esperado. Vacío = el del APK compilado."
         type: string
         required: false
         default: ""
       firebase-app-id-android:
-        description: "Firebase App ID Android."
+        description: "Firebase App ID Android. Vacío = variable FIREBASE_APP_ID_ANDROID del repo."
+        type: string
+        required: false
+        default: ""
+      build-task:
+        description: "Tasks de Gradle del release, solo los permitidos por DevSecOps en platform-actions (android/build-release/allowed-tasks.txt). Vacío = :app:bundleRelease :app:assembleRelease. Debe ser el mismo en dev, release y prod."
         type: string
         required: false
         default: ""
@@ -98,8 +104,9 @@ jobs:
       version-name: ${{ needs.validation.outputs.version }}
       build-number: ${{ needs.validation.outputs.build-number }}
       bundle-id: ${{ inputs.android-package }}
-      dynatrace-app-id: ${{ inputs.dynatrace-app-id }}
-      crashlytics-app-id: ${{ inputs.crashlytics == 'true' && inputs.firebase-app-id-android || '' }}
+      dynatrace-app-id: ${{ inputs.dynatrace-app-id || needs.validation.outputs.dynatrace-app-id }}
+      crashlytics-app-id: ${{ inputs.crashlytics != 'false' && (inputs.firebase-app-id-android || needs.validation.outputs.firebase-app-id-android) || '' }}
+      build-task: ${{ inputs.build-task }}
       chaos-build: ${{ inputs.chaos-sdk }}
       app-config: ${{ inputs.app-config }}
       config-environment: calidad
@@ -145,17 +152,17 @@ jobs:
     with:
       job: qa
       service-name: ${{ needs.validation.outputs.service-name }}
-      bundle-id: ${{ inputs.android-package }}
+      bundle-id: ${{ needs.build-android.outputs.bundle-id }}
       version-name: ${{ needs.validation.outputs.version }}
       build-number: ${{ needs.validation.outputs.build-number }}
       binaries-artifact: mobile-android
-      firebase-app-id: ${{ inputs.firebase-app-id-android }}
+      firebase-app-id: ${{ inputs.firebase-app-id-android || needs.validation.outputs.firebase-app-id-android }}
       gcp-wif-provider: ${{ needs.validation.outputs.gcp-wif-provider }}
       gcp-service-account: ${{ needs.validation.outputs.gcp-service-account }}
       symbols-artifact: symbols-android
-      dynatrace-app-id: ${{ needs.build-android.outputs.has-dynatrace == 'true' && inputs.dynatrace-app-id || '' }}
+      dynatrace-app-id: ${{ needs.build-android.outputs.has-dynatrace == 'true' && (inputs.dynatrace-app-id || needs.validation.outputs.dynatrace-app-id) || '' }}
       dynatrace-url: ${{ needs.validation.outputs.dynatrace-url }}
-      crashlytics-app-id: ${{ needs.build-android.outputs.has-crashlytics == 'true' && inputs.firebase-app-id-android || '' }}
+      crashlytics-app-id: ${{ needs.build-android.outputs.has-crashlytics == 'true' && (inputs.firebase-app-id-android || needs.validation.outputs.firebase-app-id-android) || '' }}
       chaos-artifact: ${{ needs.build-android.outputs.has-chaos == 'true' && 'chaos-android' || '' }}
       port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:

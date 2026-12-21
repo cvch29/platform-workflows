@@ -34,15 +34,15 @@ on:
         required: false
         default: "hv"
       dynatrace-app-id:
-        description: "Application ID de la app en Dynatrace (vacío = no sube símbolos)."
+        description: "Application ID de la app en Dynatrace. Vacío = variable DYNATRACE_APP_ID del repo; sin ninguna no sube símbolos."
         type: string
         required: false
         default: ""
       crashlytics:
-        description: "Subir símbolos (mapping / dSYM) a Firebase Crashlytics con firebase-app-id-<plataforma>: true | false."
+        description: "false = no subir símbolos (mapping / dSYM) a Firebase Crashlytics. Vacío = se suben si la app incluye Crashlytics."
         type: string
         required: false
-        default: "false"
+        default: ""
       ios-bundle-id:
         description: "Bundle identifier iOS."
         type: string
@@ -59,7 +59,7 @@ on:
         required: false
         default: "App"
       firebase-app-id-ios:
-        description: "Firebase App ID iOS (Crashlytics)."
+        description: "Firebase App ID iOS. Vacío = variable FIREBASE_APP_ID_IOS del repo."
         type: string
         required: false
         default: ""
@@ -110,8 +110,8 @@ jobs:
       version-name: ${{ needs.validation.outputs.version }}
       build-number: ${{ needs.validation.outputs.build-number }}
       bundle-id: ${{ inputs.ios-bundle-id }}
-      dynatrace-app-id: ${{ inputs.dynatrace-app-id }}
-      crashlytics-app-id: ${{ inputs.crashlytics == 'true' && inputs.firebase-app-id-ios || '' }}
+      dynatrace-app-id: ${{ inputs.dynatrace-app-id || needs.validation.outputs.dynatrace-app-id }}
+      crashlytics-app-id: ${{ inputs.crashlytics != 'false' && (inputs.firebase-app-id-ios || needs.validation.outputs.firebase-app-id-ios) || '' }}
       apple-team-id: ${{ inputs.apple-team-id }}
       ios-scheme: ${{ inputs.ios-scheme }}
       macos-runner: ${{ needs.validation.outputs.macos-runner }}
@@ -152,9 +152,9 @@ jobs:
       gcp-wif-provider: ${{ needs.validation.outputs.gcp-wif-provider }}
       gcp-service-account: ${{ needs.validation.outputs.gcp-service-account }}
       symbols-artifact: symbols-ios
-      dynatrace-app-id: ${{ needs.build-ios.outputs.has-dynatrace == 'true' && inputs.dynatrace-app-id || '' }}
+      dynatrace-app-id: ${{ needs.build-ios.outputs.has-dynatrace == 'true' && (inputs.dynatrace-app-id || needs.validation.outputs.dynatrace-app-id) || '' }}
       dynatrace-url: ${{ needs.validation.outputs.dynatrace-url }}
-      crashlytics-app-id: ${{ needs.build-ios.outputs.has-crashlytics == 'true' && inputs.firebase-app-id-ios || '' }}
+      crashlytics-app-id: ${{ needs.build-ios.outputs.has-crashlytics == 'true' && (inputs.firebase-app-id-ios || needs.validation.outputs.firebase-app-id-ios) || '' }}
       macos-runner: ${{ needs.validation.outputs.macos-runner }}
       app-name: ${{ needs.validation.outputs.service-name }}
       dss-client-url: ${{ needs.validation.outputs.dynatrace-dssclient-url }}

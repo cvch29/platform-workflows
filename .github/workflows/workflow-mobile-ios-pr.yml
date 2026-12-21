@@ -4,9 +4,10 @@ on:
   workflow_call:
     inputs:
       branching-strategy:
-        description: "Estrategia de ramas (tbd | gitflow)."
+        description: "Estrategia de ramas (tbd | gitflow). Vacío = custom property branching del repo."
         type: string
-        required: true
+        required: false
+        default: ""
       service-name:
         description: "Nombre del servicio (vacío = nombre del repositorio)."
         type: string
@@ -71,7 +72,7 @@ jobs:
       pull-requests: write
     uses: cvch29/platform-workflows/.github/workflows/quality-pr-lint.yml@main
     with:
-      branching-strategy: ${{ inputs.branching-strategy }}
+      branching-strategy: ${{ needs.validation.outputs.branching-strategy }}
       runner: ${{ needs.validation.outputs.runner }}
       ticket-pattern: ${{ inputs.ticket-pattern }}
       max-changed-lines: ${{ inputs.max-changed-lines }}

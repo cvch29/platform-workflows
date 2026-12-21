@@ -34,22 +34,27 @@ on:
         required: false
         default: "hv"
       dynatrace-app-id:
-        description: "Application ID de la app en Dynatrace (vacío = no sube símbolos)."
+        description: "Application ID de la app en Dynatrace. Vacío = variable DYNATRACE_APP_ID del repo; sin ninguna no sube símbolos."
         type: string
         required: false
         default: ""
       crashlytics:
-        description: "Subir símbolos (mapping / dSYM) a Firebase Crashlytics con firebase-app-id-<plataforma>: true | false."
+        description: "false = no subir símbolos (mapping / dSYM) a Firebase Crashlytics. Vacío = se suben si la app incluye Crashlytics."
         type: string
         required: false
-        default: "false"
+        default: ""
+      build-task:
+        description: "Tasks de Gradle del release, solo los permitidos por DevSecOps en platform-actions (android/build-release/allowed-tasks.txt). Vacío = :app:bundleRelease :app:assembleRelease. Debe ser el mismo en dev, release y prod."
+        type: string
+        required: false
+        default: ""
       android-package:
-        description: "applicationId Android."
+        description: "applicationId Android esperado. Vacío = el del APK compilado."
         type: string
         required: false
         default: ""
       firebase-app-id-android:
-        description: "Firebase App ID Android (Crashlytics)."
+        description: "Firebase App ID Android. Vacío = variable FIREBASE_APP_ID_ANDROID del repo."
         type: string
         required: false
         default: ""
@@ -105,9 +110,11 @@ jobs:
       version-name: ${{ needs.validation.outputs.version }}
       build-number: ${{ needs.validation.outputs.build-number }}
       bundle-id: ${{ inputs.android-package }}
-      dynatrace-app-id: ${{ inputs.dynatrace-app-id }}
-      crashlytics-app-id: ${{ inputs.crashlytics == 'true' && inputs.firebase-app-id-android || '' }}
+      dynatrace-app-id: ${{ inputs.dynatrace-app-id || needs.validation.outputs.dynatrace-app-id }}
+      crashlytics-app-id: ${{ inputs.crashlytics != 'false' && (inputs.firebase-app-id-android || needs.validation.outputs.firebase-app-id-android) || '' }}
       ref: ${{ needs.validation.outputs.final-tag }}
+      build-task: ${{ inputs.build-task }}
+      certified-tag: ${{ needs.validation.outputs.rc-tag }}
       app-config: ${{ inputs.app-config }}
       config-environment: produccion
       secrets-provider: ${{ inputs.secrets-provider }}
@@ -137,16 +144,16 @@ jobs:
     with:
       job: prod
       service-name: ${{ needs.validation.outputs.service-name }}
-      bundle-id: ${{ inputs.android-package }}
+      bundle-id: ${{ needs.build-android.outputs.bundle-id }}
       version-name: ${{ needs.validation.outputs.version }}
       build-number: ${{ needs.validation.outputs.build-number }}
       binaries-artifact: mobile-android
       gcp-wif-provider: ${{ needs.validation.outputs.gcp-wif-provider }}
       gcp-service-account: ${{ needs.validation.outputs.gcp-service-account }}
       symbols-artifact: symbols-android
-      dynatrace-app-id: ${{ needs.build-android.outputs.has-dynatrace == 'true' && inputs.dynatrace-app-id || '' }}
+      dynatrace-app-id: ${{ needs.build-android.outputs.has-dynatrace == 'true' && (inputs.dynatrace-app-id || needs.validation.outputs.dynatrace-app-id) || '' }}
       dynatrace-url: ${{ needs.validation.outputs.dynatrace-url }}
-      crashlytics-app-id: ${{ needs.build-android.outputs.has-crashlytics == 'true' && inputs.firebase-app-id-android || '' }}
+      crashlytics-app-id: ${{ needs.build-android.outputs.has-crashlytics == 'true' && (inputs.firebase-app-id-android || needs.validation.outputs.firebase-app-id-android) || '' }}
       play-rollout: ${{ inputs.play-rollout }}
       port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:

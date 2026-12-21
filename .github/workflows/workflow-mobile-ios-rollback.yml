@@ -50,6 +50,7 @@ jobs:
       contents: read
     outputs:
       build-number: ${{ steps.r.outputs.build }}
+      bundle-id: ${{ steps.r.outputs.bundle-id }}
     steps:
       - name: Token · read release
         id: read-token
@@ -75,7 +76,7 @@ jobs:
           [[ "$PLATFORM" =~ ^(android|ios)$ ]] || { echo "::error::platform inválida"; exit 1; }
           github_api() { bash "$GITHUB_API_SH" "$@"; }
           github_api release download "v$VERSION" --repo "$REPO" --pattern "build-info-$PLATFORM.json" --dir bi
-          echo "build=$(jq -r .buildNumber "bi/build-info-$PLATFORM.json")" >> "$GITHUB_OUTPUT"
+          jq -r '"build=\(.buildNumber)", "bundle-id=\(.bundleId // "")"' "bi/build-info-$PLATFORM.json" >> "$GITHUB_OUTPUT"
           echo "### Halt $PLATFORM v$VERSION" >> "$GITHUB_STEP_SUMMARY"
 
   halt-ios:

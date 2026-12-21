@@ -12,9 +12,10 @@ on:
         type: string
         required: true
       bundle-id:
-        description: "applicationId."
+        description: "applicationId esperado: el build falla si el APK tiene otro. Vacío = no se compara."
         type: string
-        required: true
+        required: false
+        default: ""
       ref:
         description: "Ref a compilar (prod: tag vX.Y.Z certificado por QA). Vacío = el commit del run."
         type: string
@@ -88,6 +89,9 @@ on:
         description: "Password de la llave. Alternativa si los secretos de plataforma (app-config) no lo entregan."
         required: false
     outputs:
+      bundle-id:
+        description: "applicationId leído del APK."
+        value: ${{ jobs.package.outputs.bundle-id }}
       artifact:
         description: "Artifact con AAB, APK y build-info-android.json."
         value: ${{ jobs.package.outputs.artifact }}
@@ -111,6 +115,7 @@ jobs:
       id-token: write
     outputs:
       artifact: mobile-android
+      bundle-id: ${{ steps.aab.outputs.application-id }}
       has-dynatrace: ${{ inputs.dynatrace-app-id != '' && steps.aab.outputs.mapping-path != '' }}
       has-crashlytics: ${{ inputs.crashlytics-app-id != '' && steps.aab.outputs.mapping-path != '' && steps.aab.outputs.crashlytics-resource-path != '' }}
     steps:
@@ -209,15 +214,18 @@ jobs:
         env:
           VN: ${{ inputs.version-name }}
           BN: ${{ inputs.build-number }}
-          BID: ${{ inputs.bundle-id }}
+          BID: ${{ steps.aab.outputs.application-id }}
+          EXPECTED_BID: ${{ inputs.bundle-id }}
+          TASK: ${{ steps.aab.outputs.build-task }}
           AAB: ${{ steps.aab.outputs.aab-path }}
           APK: ${{ steps.aab.outputs.apk-path }}
         run: |
           set -euo pipefail
+          [[ -z "$EXPECTED_BID" || "$EXPECTED_BID" == "$BID" ]] || { echo "::error::El APK tiene applicationId $BID y se esperaba $EXPECTED_BID"; exit 1; }
           mkdir -p mobile-dist
           cp "$AAB" mobile-dist/app-release.aab; cp "$APK" mobile-dist/app-release.apk
-          jq -n --arg v "$VN" --arg b "$BN" --arg id "$BID" --arg sha "$GITHUB_SHA" \
-            '{platform:"android", versionName:$v, buildNumber:$b, bundleId:$id, commit:$sha}' > mobile-dist/build-info-android.json
+          jq -n --arg v "$VN" --arg b "$BN" --arg id "$BID" --arg sha "$GITHUB_SHA" --arg task "$TASK" \
+            '{platform:"android", versionName:$v, buildNumber:$b, bundleId:$id, commit:$sha, buildTask:$task}' > mobile-dist/build-info-android.json
           (cd mobile-dist && shasum -a 256 -- * > SHA256SUMS-android)
       - name: Chaos SDK guard
         env:
@@ -243,6 +251,11 @@ jobs:
           platform: android
           artifact-path: mobile-dist/app-release.aab
           min-target-sdk: ${{ vars.ANDROID_MIN_TARGET_SDK || '35' }}
+      - name: Check symbols config
+        if: inputs.config-environment != 'desarrollo' && inputs.dynatrace-app-id == ''
+        run: |
+          echo "::notice::Sin DYNATRACE_APP_ID: no se suben símbolos a Dynatrace"
+          echo "Sin variable \`DYNATRACE_APP_ID\` en el repo: no se suben símbolos a Dynatrace" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload binaries
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -264,7 +277,7 @@ jobs:
           cp "$MAPPING" symbols-out/mapping.txt
           if [[ "$CRASHLYTICS" == "true" ]]; then
             if [[ -n "$RES" ]]; then cp "$RES" symbols-out/crashlytics-mapping-id.xml
-            else echo "::warning::crashlytics-app-id sin el plugin de Gradle de Crashlytics (no hay mapping file id compilado): no se suben símbolos a Crashlytics"; fi
+            else echo "::notice::App sin el plugin de Gradle de Crashlytics (no hay mapping file id compilado): no se suben símbolos a Crashlytics"; fi
             if [[ -n "$NATIVE" ]]; then cp -R "$NATIVE" symbols-out/native; fi
           fi
       - name: Upload symbols

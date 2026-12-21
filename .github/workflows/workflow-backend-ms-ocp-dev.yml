@@ -8,9 +8,10 @@ on:
         type: string
         required: true
       branching-strategy:
-        description: "Estrategia de ramas del repositorio (tbd | gitflow)."
+        description: "Estrategia de ramas (tbd | gitflow). Vacío = custom property branching del repo."
         type: string
-        required: true
+        required: false
+        default: ""
       service-name:
         description: "Nombre del servicio (vacío = nombre del repositorio)."
         type: string
@@ -126,7 +127,7 @@ jobs:
   cherry-pick:
     name: Cherry-pick
     needs: validation
-    if: github.event_name == 'push' && inputs.branching-strategy == 'tbd' && needs.validation.outputs.app == 'true' && needs.validation.outputs.cherry-pick == 'true'
+    if: github.event_name == 'push' && needs.validation.outputs.branching-strategy == 'tbd' && needs.validation.outputs.app == 'true' && needs.validation.outputs.cherry-pick == 'true'
     permissions:
       contents: read
     uses: cvch29/platform-workflows/.github/workflows/shared-cherry-pick.yml@main

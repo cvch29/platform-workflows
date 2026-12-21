@@ -4,9 +4,10 @@ on:
   workflow_call:
     inputs:
       android-package:
-        description: "applicationId."
+        description: "applicationId. Vacío = el de build-info-android.json del último Release."
         type: string
-        required: true
+        required: false
+        default: ""
       steps:
         description: "Fracciones del rollout."
         type: string
@@ -25,17 +26,37 @@ permissions:
 
 jobs:
   rollout:
-    name: Rollout · ${{ inputs.android-package }}
+    name: Rollout
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
     steps:
+      - name: GitHub API client
+        uses: cvch29/platform-actions/shared/github-api@main
+      - name: Resolve app
+        id: app
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PACKAGE: ${{ inputs.android-package }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$PACKAGE" ]]; then
+            TAGS=$(bash "$GITHUB_API_SH" release finals --repo "$REPO")
+            TAG="${TAGS%%$'\n'*}"
+            if [[ -z "$TAG" ]]; then echo "::notice::Sin Release final: no hay rollout que evaluar"; exit 0; fi
+            bash "$GITHUB_API_SH" release download "$TAG" --repo "$REPO" --pattern build-info-android.json --dir "$RUNNER_TEMP/build-info"
+            PACKAGE=$(jq -r '.bundleId // ""' "$RUNNER_TEMP/build-info/build-info-android.json")
+            [[ -n "$PACKAGE" ]] || { echo "::error::build-info-android.json de $TAG no tiene bundleId"; exit 1; }
+          fi
+          echo "package=$PACKAGE" >> "$GITHUB_OUTPUT"
       - name: Rollout
         id: rollout
+        if: steps.app.outputs.package != ''
         uses: cvch29/platform-actions/domains/mobile/rollout-advance@main
         with:
-          package-name: ${{ inputs.android-package }}
+          package-name: ${{ steps.app.outputs.package }}
           service-account-json: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           mode: ${{ vars.MOBILE_ROLLOUT_MODE == 'auto' && 'auto' || 'report' }}
           steps: ${{ inputs.steps }}
@@ -45,7 +66,7 @@ jobs:
         with:
           webhook-url: ${{ secrets.TEAMS_WEBHOOK_URL }}
           status: ${{ steps.rollout.outputs.decision == 'halt' && 'failure' || (steps.rollout.outputs.decision == 'hold' && 'warning' || 'info') }}
-          title: "Google Play · ${{ inputs.android-package }} ${{ steps.rollout.outputs.version }}"
+          title: "Google Play · ${{ steps.app.outputs.package }} ${{ steps.rollout.outputs.version }}"
           message: ${{ steps.rollout.outputs.detail }}
           facts: |
             Aplicado: ${{ steps.rollout.outputs.applied == 'true' && 'sí' || 'no (solo recomendación)' }}

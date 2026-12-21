@@ -17,7 +17,7 @@ on:
         required: false
         default: ""
       branching-strategy:
-        description: "tbd | gitflow (obligatorio en pr, dev y release)."
+        description: "tbd | gitflow. Vacío = custom property branching del repo (o topic branching-*). Solo pr, dev y release."
         type: string
         required: false
         default: ""
@@ -47,6 +47,18 @@ on:
         required: false
         default: ""
     outputs:
+      branching-strategy:
+        description: "Estrategia de ramas resuelta (tbd | gitflow; vacío en prod y rollback)."
+        value: ${{ jobs.validation.outputs.branching-strategy }}
+      dynatrace-app-id:
+        description: "Application ID de la app en Dynatrace (variable DYNATRACE_APP_ID del repo)."
+        value: ${{ jobs.validation.outputs.dynatrace-app-id }}
+      firebase-app-id-android:
+        description: "Firebase App ID Android (variable FIREBASE_APP_ID_ANDROID del repo)."
+        value: ${{ jobs.validation.outputs.firebase-app-id-android }}
+      firebase-app-id-ios:
+        description: "Firebase App ID iOS (variable FIREBASE_APP_ID_IOS del repo)."
+        value: ${{ jobs.validation.outputs.firebase-app-id-ios }}
       environment:
         description: "Ambiente destino (dev | qa | prod; vacío en pr)."
         value: ${{ jobs.validation.outputs.environment }}
@@ -190,6 +202,10 @@ jobs:
       actions: read
       pull-requests: read
     outputs:
+      branching-strategy: ${{ steps.branching.outputs.strategy }}
+      dynatrace-app-id: ${{ vars.DYNATRACE_APP_ID }}
+      firebase-app-id-android: ${{ vars.FIREBASE_APP_ID_ANDROID }}
+      firebase-app-id-ios: ${{ vars.FIREBASE_APP_ID_IOS }}
       environment: ${{ steps.ctx.outputs.environment }}
       runner: ${{ steps.cfg.outputs.runner }}
       macos-runner: ${{ steps.cfg.outputs.macos-runner }}
@@ -240,13 +256,20 @@ jobs:
       # runner-ncd-general: ${{ steps.resolve-runners.outputs.runner_ncd_general }}
       # vault-prefix: ${{ steps.resolve-vault.outputs.vault_prefix }}
     steps:
+      - name: Resolve branching
+        id: branching
+        if: contains(fromJSON('["pr","dev","release"]'), inputs.job)
+        uses: cvch29/platform-actions/shared/repo-branching@main
+        with:
+          github-token: ${{ github.token }}
+          branching-strategy: ${{ inputs.branching-strategy }}
       - name: Check context
         id: ctx
         env:
           JOB: ${{ inputs.job }}
           FAMILY: ${{ inputs.family }}
           STACK: ${{ inputs.stack }}
-          STRATEGY: ${{ inputs.branching-strategy }}
+          STRATEGY: ${{ steps.branching.outputs.strategy }}
           ENV_IN: ${{ inputs.environment }}
           REASON: ${{ inputs.reason }}
           EVENT: ${{ github.event_name }}
@@ -425,7 +448,7 @@ jobs:
       - name: Check branch base
         if: inputs.job == 'release'
         env:
-          STRATEGY: ${{ inputs.branching-strategy }}
+          STRATEGY: ${{ steps.branching.outputs.strategy }}
           REF: ${{ github.ref_name }}
         run: |
           set -euo pipefail
@@ -515,7 +538,7 @@ jobs:
 
       - name: Check cherry-pick label
         id: cherry
-        if: inputs.job == 'dev' && github.event_name == 'push' && inputs.branching-strategy == 'tbd'
+        if: inputs.job == 'dev' && github.event_name == 'push' && steps.branching.outputs.strategy == 'tbd'
         env:
           GH_TOKEN: ${{ steps.read-token.outputs.token || github.token }}
           REPO: ${{ github.repository }}

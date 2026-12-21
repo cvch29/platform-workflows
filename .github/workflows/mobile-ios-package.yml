@@ -308,7 +308,7 @@ jobs:
               cp "$PLIST" "$OUT/crashlytics/GoogleService-Info.plist"
               echo "crashlytics=true" >> "$GITHUB_OUTPUT"
             else
-              echo "::warning::crashlytics-app-id sin FirebaseCrashlytics (upload-symbols) o sin GoogleService-Info.plist: no se suben dSYM a Crashlytics"
+              echo "::notice::App sin FirebaseCrashlytics (upload-symbols) o sin GoogleService-Info.plist: no se suben dSYM a Crashlytics"
             fi
           fi
       - name: Upload symbols

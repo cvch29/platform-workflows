@@ -88,7 +88,7 @@ CHERRY_PICK_JOB = f"""
   cherry-pick:
     name: Cherry-pick
     needs: validation
-    if: github.event_name == 'push' && inputs.branching-strategy == 'tbd' && {APP_CHANGED} && needs.validation.outputs.cherry-pick == 'true'
+    if: github.event_name == 'push' && needs.validation.outputs.branching-strategy == 'tbd' && {APP_CHANGED} && needs.validation.outputs.cherry-pick == 'true'
     permissions:
       contents: read
     uses: {wf('shared-cherry-pick')}
@@ -402,7 +402,8 @@ APP_CONFIG_IN = inp('app-config', 'Configuración de plataforma de la app en pla
 CONFIG_ENV = {'dev': 'desarrollo', 'release': 'calidad', 'prod': 'produccion'}
 VAULT_ENV = {'dev': 'DEV', 'release': 'QA', 'prod': 'PROD'}
 VAULT = lambda job: [(s, f'{VAULT_ENV[job]}_{s}') for s in ('VAULT_ROLE_ID', 'VAULT_SECRET_ID')]
-COMMON_SVC_IN = (inp('branching-strategy', 'Estrategia de ramas del repositorio (tbd | gitflow).')
+BRANCHING_IN = inp('branching-strategy', 'Estrategia de ramas (tbd | gitflow). Vacío = custom property branching del repo.', req=False, default='')
+COMMON_SVC_IN = (BRANCHING_IN
                  + inp('service-name', 'Nombre del servicio (vacío = nombre del repositorio).', req=False, default=''))
 MS_IN = (inp('stack', 'Stack del microservicio (java | nodejs | golang).') + COMMON_SVC_IN + APP_CONFIG_IN
          + inp('namespace', 'Namespace del servicio en AKS.')
@@ -411,7 +412,7 @@ MS_IN = (inp('stack', 'Stack del microservicio (java | nodejs | golang).') + COM
          + inp('openapi-path', 'Contrato OpenAPI a publicar en APIM (vacío = no se publica).', req=False, default='')
          + inp('api-path', 'Sufijo público en APIM (ej. orders).', req=False, default=''))
 
-PR_COMMON_IN = (inp('branching-strategy', 'Estrategia de ramas (tbd | gitflow).')
+PR_COMMON_IN = (BRANCHING_IN
                 + inp('service-name', 'Nombre del servicio (vacío = nombre del repositorio).', req=False, default='')
                 + inp('ticket-pattern', 'Regex del ticket exigido en título o rama (vacío = no exigir).', req=False, default='[A-Z][A-Z0-9]+-[0-9]+')
                 + inp('max-changed-lines', 'Máximo de líneas cambiadas por PR.', 'number', False, '800')
@@ -427,7 +428,7 @@ PR_LINT_JOB = f"""
       pull-requests: write
     uses: {wf('quality-pr-lint')}
     with:
-      branching-strategy: {E('inputs.branching-strategy')}
+      branching-strategy: {C('branching-strategy')}
       runner: {C('runner')}
       ticket-pattern: {E('inputs.ticket-pattern')}
       max-changed-lines: {E('inputs.max-changed-lines')}
@@ -988,36 +989,46 @@ STORE_SECRETS = {'android': ['PLAY_SERVICE_ACCOUNT_JSON'],
                  'ios': ['APPSTORE_API_KEY_ID', 'APPSTORE_API_ISSUER_ID', 'APPSTORE_API_KEY_P8_BASE64']}
 MOBILE_PLATFORMS = {'android': ['android'], 'ios': ['ios'], 'react-native': ['android', 'ios']}
 BUNDLE = {'android': 'inputs.android-package', 'ios': 'inputs.ios-bundle-id'}
+BUNDLE_BUILT = {'android': 'needs.build-android.outputs.bundle-id', 'ios': BUNDLE['ios']}
+BUNDLE_HALT = {'android': 'inputs.android-package || needs.resolve.outputs.bundle-id', 'ios': BUNDLE['ios']}
+DYNATRACE_APP = 'inputs.dynatrace-app-id || needs.validation.outputs.dynatrace-app-id'
+FIREBASE_APP = {p: f'inputs.firebase-app-id-{p} || needs.validation.outputs.firebase-app-id-{p}' for p in ('android', 'ios')}
+ANDROID_PACKAGE_IN = inp('android-package', 'applicationId Android esperado. Vacío = el del APK compilado.', req=False, default='')
+FIREBASE_IN = {p: inp(f'firebase-app-id-{p}', f'Firebase App ID {n}. Vacío = variable FIREBASE_APP_ID_{p.upper()} del repo.', req=False, default='')
+               for p, n in (('android', 'Android'), ('ios', 'iOS'))}
+BUILD_TASK_IN = inp('build-task', 'Tasks de Gradle del release, solo los permitidos por DevSecOps en platform-actions (android/build-release/allowed-tasks.txt). Vacío = :app:bundleRelease :app:assembleRelease. Debe ser el mismo en dev, release y prod.', req=False, default='')
 
 
 MOBILE_CONFIG_IN = APP_CONFIG_IN
 CONFIG_SECRETS = ['AZURE_CLIENT_ID', 'AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID']
 
 
-MOBILE_SYMBOLS_IN = inp('dynatrace-app-id', 'Application ID de la app en Dynatrace (vacío = no sube símbolos).', req=False, default='') \
-    + inp('crashlytics', 'Subir símbolos (mapping / dSYM) a Firebase Crashlytics con firebase-app-id-<plataforma>: true | false.', req=False, default='false')
+MOBILE_SYMBOLS_IN = inp('dynatrace-app-id', 'Application ID de la app en Dynatrace. Vacío = variable DYNATRACE_APP_ID del repo; sin ninguna no sube símbolos.', req=False, default='') \
+    + inp('crashlytics', 'false = no subir símbolos (mapping / dSYM) a Firebase Crashlytics. Vacío = se suben si la app incluye Crashlytics.', req=False, default='')
 
 
 def mob_in(plats):
     s = COMMON_SVC_IN + MOBILE_CONFIG_IN + MOBILE_SYMBOLS_IN
     if 'android' in plats:
-        s += inp('android-package', 'applicationId Android.', req=False, default='') \
-            + inp('firebase-app-id-android', 'Firebase App ID Android.', req=False, default='')
+        s += ANDROID_PACKAGE_IN + FIREBASE_IN['android']
     if 'ios' in plats:
         s += inp('ios-bundle-id', 'Bundle identifier iOS.', req=False, default='') \
             + inp('apple-team-id', 'Apple Team ID.', req=False, default='') \
             + inp('ios-scheme', 'Scheme de Xcode.', req=False, default='App') \
-            + inp('firebase-app-id-ios', 'Firebase App ID iOS.', req=False, default='')
+            + FIREBASE_IN['ios']
     return s
 
 
 def mobile_build_job(platform, framework, job, cond=None, symbols=True, needs='validation', ref='', chaos=False):
     c = f'\n    if: {cond}' if cond else ''
     ios = f"\n      apple-team-id: {E('inputs.apple-team-id')}\n      ios-scheme: {E('inputs.ios-scheme')}\n      macos-runner: {C('macos-runner')}" if platform == 'ios' else ''
-    crash = E(f"inputs.crashlytics == 'true' && inputs.firebase-app-id-{platform} || ''") if symbols else '""'
-    dt = E('inputs.dynatrace-app-id') if symbols else '""'
+    crash = E(f"inputs.crashlytics != 'false' && ({FIREBASE_APP[platform]}) || ''") if symbols else '""'
+    dt = E(DYNATRACE_APP) if symbols else '""'
     prod = f"\n      ref: {ref}" if ref else ''
     chaos_in = f"\n      chaos-build: {E('inputs.chaos-sdk')}" if chaos else ''
+    task = f"\n      build-task: {E('inputs.build-task')}" if platform == 'android' and framework == 'native' else ''
+    if task and job == 'prod':
+        task += f"\n      certified-tag: {C('rc-tag')}"
     chaos_sec = [('CHAOS_SDK_KEY', 'CHAOS_SDK_KEY')] if chaos else []
     package = f'mobile-react-native-{platform}-package' if framework == 'react-native' else f'mobile-{platform}-package'
     return f"""
@@ -1034,7 +1045,7 @@ def mobile_build_job(platform, framework, job, cond=None, symbols=True, needs='v
       build-number: {E('needs.validation.outputs.build-number')}
       bundle-id: {E(BUNDLE[platform])}
       dynatrace-app-id: {dt}
-      crashlytics-app-id: {crash}{ios}{prod}{chaos_in}
+      crashlytics-app-id: {crash}{ios}{prod}{task}{chaos_in}
       app-config: {E('inputs.app-config')}
       config-environment: {CONFIG_ENV[job]}
       secrets-provider: {E('inputs.secrets-provider')}
@@ -1043,14 +1054,14 @@ def mobile_build_job(platform, framework, job, cond=None, symbols=True, needs='v
 
 
 def mobile_distribute_job(platform, job, needs, build_expr="needs.validation.outputs.build-number", version_expr='needs.validation.outputs.version', binaries=True, firebase=True, extra='', symbols=False):
-    fb = E(f'inputs.firebase-app-id-{platform}')
+    fb = E(FIREBASE_APP[platform])
     b = f"\n      binaries-artifact: mobile-{platform}" if binaries else ''
     gcp = f"\n      gcp-wif-provider: {C('gcp-wif-provider')}\n      gcp-service-account: {C('gcp-service-account')}"
     fbl = (f"\n      firebase-app-id: {fb}" if firebase else '') + (gcp if firebase or symbols else '')
     if symbols:
         o = f'needs.build-{platform}.outputs'
-        dt_expr = E(f"{o}.has-dynatrace == 'true' && inputs.dynatrace-app-id || ''")
-        cr_expr = E(f"{o}.has-crashlytics == 'true' && inputs.firebase-app-id-{platform} || ''")
+        dt_expr = E(f"{o}.has-dynatrace == 'true' && ({DYNATRACE_APP}) || ''")
+        cr_expr = E(f"{o}.has-crashlytics == 'true' && ({FIREBASE_APP[platform]}) || ''")
         fbl += (f"\n      symbols-artifact: symbols-{platform}"
                 f"\n      dynatrace-app-id: {dt_expr}"
                 f"\n      dynatrace-url: {C('dynatrace-url')}"
@@ -1070,7 +1081,7 @@ def mobile_distribute_job(platform, job, needs, build_expr="needs.validation.out
     with:
       job: {job}
       service-name: {C('service-name')}
-      bundle-id: {E(BUNDLE[platform])}
+      bundle-id: {E(BUNDLE_BUILT[platform])}
       version-name: {E(version_expr)}
       build-number: {E(build_expr)}{b}{fbl}{extra}
       port-enabled: {E("needs.validation.outputs.port-enabled == 'true'")}
@@ -1135,7 +1146,7 @@ def halt_job(platform, multi):
     with:
       job: halt
       service-name: {C('service-name')}
-      bundle-id: {E(BUNDLE[platform])}
+      bundle-id: {E(BUNDLE_HALT[platform])}
       version-name: {E('inputs.version')}
       build-number: {E('needs.resolve.outputs.build-number')}
       port-enabled: {E("needs.validation.outputs.port-enabled == 'true'")}
@@ -1147,7 +1158,8 @@ def gen_mobile(stack):
     framework = 'react-native' if stack == 'react-native' else 'native'
     label = {'android': 'Android nativo', 'ios': 'iOS nativo', 'react-native': 'React Native (Android + iOS)'}[stack]
     has_android, has_ios = 'android' in plats, 'ios' in plats
-    IN = mob_in(plats)
+    build_task_in = BUILD_TASK_IN if stack == 'android' else ''
+    IN = mob_in(plats) + build_task_in
 
     ios_test = f"\n      ios-scheme: {E('inputs.ios-scheme')}\n      ios-sources: {E('inputs.ios-sources')}\n      ios-tests: {E('inputs.ios-tests')}\n      macos-runner: {C('macos-runner')}" if stack == 'ios' else ''
     sec_with = f"      ios-scheme: {E('inputs.ios-scheme')}\n      macos-runner: {C('macos-runner')}\n" if stack == 'ios' else ''
@@ -1227,13 +1239,12 @@ def gen_mobile(stack):
 """ + qa_signoff_job('assets')
     open(f'{OUT}/{N}-release.yml', 'w').write(rel)
 
-    prod_in = PROD_COMMON_IN + MOBILE_CONFIG_IN + MOBILE_SYMBOLS_IN \
-        + (inp('android-package', 'applicationId Android.', req=False, default='')
-           + inp('firebase-app-id-android', 'Firebase App ID Android (Crashlytics).', req=False, default='')
+    prod_in = PROD_COMMON_IN + MOBILE_CONFIG_IN + MOBILE_SYMBOLS_IN + build_task_in \
+        + (ANDROID_PACKAGE_IN + FIREBASE_IN['android']
            + inp('play-rollout', 'Fracción inicial del rollout en Google Play (0.01-1.0).', req=False, default='0.1') if has_android else '') \
         + (inp('ios-bundle-id', 'Bundle identifier iOS.', req=False, default='') + inp('apple-team-id', 'Apple Team ID (prod compila el IPA).', req=False, default='')
            + inp('ios-scheme', 'Scheme de Xcode.', req=False, default='App')
-           + inp('firebase-app-id-ios', 'Firebase App ID iOS (Crashlytics).', req=False, default='') if has_ios else '')
+           + FIREBASE_IN['ios'] if has_ios else '')
     prod_jobs = ', '.join(f'prod-{p}' for p in plats)
     publish_if = PUBLISH_IF_MOBILE if len(plats) > 1 else f"needs.prod-{plats[0]}.result == 'success'"
     prod = header(f'{N}-prod', prod_in) + prod_validation('mobile', stack=stack) + change_open_job() \
@@ -1253,7 +1264,7 @@ def gen_mobile(stack):
     plat_expr = E('inputs.platform') if multi else plats[0]
     rb_in = (inp('platform', 'Plataforma (android | ios).') if multi else '') + inp('version', 'Versión en producción a detener (X.Y.Z).') \
         + inp('reason', 'Motivo (incidente / ticket).') + inp('service-name', 'Nombre de la app (vacío = repositorio).', req=False, default='') \
-        + (inp('android-package', 'applicationId Android.', req=False, default='') if has_android else '') \
+        + (inp('android-package', 'applicationId Android. Vacío = el de build-info-android.json del Release.', req=False, default='') if has_android else '') \
         + (inp('ios-bundle-id', 'Bundle identifier iOS.', req=False, default='') if has_ios else '')
     rb = header(f'{N}-rollback', rb_in) \
         + rollback_validation('mobile', 'prod') + f"""
@@ -1266,6 +1277,7 @@ def gen_mobile(stack):
       contents: read
     outputs:
       build-number: {E('steps.r.outputs.build')}
+      bundle-id: {E('steps.r.outputs.bundle-id')}
     steps:
       - name: Token · read release
         id: read-token
@@ -1291,7 +1303,7 @@ def gen_mobile(stack):
           [[ "$PLATFORM" =~ ^(android|ios)$ ]] || {{ echo "::error::platform inválida"; exit 1; }}
           github_api() {{ bash "$GITHUB_API_SH" "$@"; }}
           github_api release download "v$VERSION" --repo "$REPO" --pattern "build-info-$PLATFORM.json" --dir bi
-          echo "build=$(jq -r .buildNumber "bi/build-info-$PLATFORM.json")" >> "$GITHUB_OUTPUT"
+          jq -r '"build=\\(.buildNumber)", "bundle-id=\\(.bundleId // "")"' "bi/build-info-$PLATFORM.json" >> "$GITHUB_OUTPUT"
           echo "### Halt $PLATFORM v$VERSION" >> "$GITHUB_STEP_SUMMARY"
 """ + ''.join(halt_job(p, multi) for p in plats)
     open(f'{OUT}/{N}-rollback.yml', 'w').write(rb)
@@ -1344,7 +1356,7 @@ LIB_QUALITY_JOB = f"""
 {secrets_block(SONAR + ARTIFACT)}"""
 
 LIB_PR_IN = LIB_STACK_IN + LIB_TOOL_IN + PR_COMMON_IN.replace(
-    inp('branching-strategy', 'Estrategia de ramas (tbd | gitflow).'), LIB_BS)
+    BRANCHING_IN, LIB_BS)
 assert 'gitflow' not in LIB_PR_IN
 lib_pr = header(f"{NAMES['lib']}-pr", LIB_PR_IN) \
     + validation_job('pr', 'library') + PR_LINT_JOB + LIB_QUALITY_JOB \

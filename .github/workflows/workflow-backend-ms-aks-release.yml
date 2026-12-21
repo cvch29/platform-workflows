@@ -8,9 +8,10 @@ on:
         type: string
         required: true
       branching-strategy:
-        description: "Estrategia de ramas del repositorio (tbd | gitflow)."
+        description: "Estrategia de ramas (tbd | gitflow). Vacío = custom property branching del repo."
         type: string
-        required: true
+        required: false
+        default: ""
       service-name:
         description: "Nombre del servicio (vacío = nombre del repositorio)."
         type: string
