@@ -35,6 +35,12 @@ on:
       PLATFORM_APP_PRIVATE_KEY:
         description: "Llave privada de la GitHub App de plataforma."
         required: true
+      E2E_QA_EMAIL:
+        description: "Correo de la cuenta de prueba de la app (opcional: sin él, las pruebas que necesitan sesión se omiten)."
+        required: false
+      E2E_QA_PASSWORD:
+        description: "Contraseña de la cuenta de prueba de la app (opcional)."
+        required: false
 
 permissions:
   contents: read
@@ -69,3 +75,5 @@ jobs:
           testing-repository: ${{ github.repository_owner }}/platform-testing-automation
           testing-ref: ${{ inputs.testing-ref }}
           repo-token: ${{ steps.token.outputs.token }}
+          qa-email: ${{ secrets.E2E_QA_EMAIL }}
+          qa-password: ${{ secrets.E2E_QA_PASSWORD }}

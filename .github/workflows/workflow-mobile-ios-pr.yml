@@ -32,6 +32,16 @@ on:
         type: string
         required: false
         default: "App"
+      ios-sources:
+        description: "Carpetas de código para Sonar, separadas por coma."
+        type: string
+        required: false
+        default: "Sources"
+      ios-tests:
+        description: "Carpetas de pruebas para Sonar, separadas por coma."
+        type: string
+        required: false
+        default: "Tests"
 
 permissions:
   contents: read
@@ -77,6 +87,8 @@ jobs:
     uses: cvch29/platform-workflows/.github/workflows/quality-mobile-ios.yml@main
     with:
       ios-scheme: ${{ inputs.ios-scheme }}
+      ios-sources: ${{ inputs.ios-sources }}
+      ios-tests: ${{ inputs.ios-tests }}
       macos-runner: ${{ needs.validation.outputs.macos-runner }}
       sonar-host-url: ${{ needs.validation.outputs.sonar-host-url }}
       sonar-project-key: ${{ needs.validation.outputs.sonar-project-key }}

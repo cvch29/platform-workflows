@@ -196,6 +196,8 @@ jobs:
       KOBITON_USERNAME: ${{ secrets.KOBITON_USERNAME }}
       KOBITON_API_KEY: ${{ secrets.KOBITON_API_KEY }}
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      E2E_QA_EMAIL: ${{ secrets.E2E_QA_EMAIL }}
+      E2E_QA_PASSWORD: ${{ secrets.E2E_QA_PASSWORD }}
 
   chaos-ios:
     name: Chaos ios

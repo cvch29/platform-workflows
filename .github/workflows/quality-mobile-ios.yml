@@ -8,6 +8,16 @@ on:
         type: string
         required: false
         default: "App"
+      ios-sources:
+        description: "Carpetas de código para Sonar, separadas por coma."
+        type: string
+        required: false
+        default: "Sources"
+      ios-tests:
+        description: "Carpetas de pruebas para Sonar, separadas por coma."
+        type: string
+        required: false
+        default: "Tests"
       macos-runner:
         description: "Label del runner macOS."
         type: string
@@ -85,6 +95,8 @@ jobs:
         with:
           stack: ios
           ios-scheme: ${{ inputs.ios-scheme }}
+          ios-sources: ${{ inputs.ios-sources }}
+          ios-tests: ${{ inputs.ios-tests }}
           sonar-host-url: ${{ inputs.sonar-host-url }}
           sonar-allow-http: ${{ vars.SONAR_ALLOW_HTTP == 'true' }}
           sonar-token: ${{ secrets.SONAR_TOKEN }}

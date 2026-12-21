@@ -1077,6 +1077,7 @@ def mobile_distribute_job(platform, stage, needs, build_expr="needs.validation.o
 
 
 KOBITON = [('KOBITON_USERNAME', 'KOBITON_USERNAME'), ('KOBITON_API_KEY', 'KOBITON_API_KEY')]
+E2E_QA = [('E2E_QA_EMAIL', 'E2E_QA_EMAIL'), ('E2E_QA_PASSWORD', 'E2E_QA_PASSWORD')]
 def chaos_artifact(platform):
     return "\n      chaos-artifact: " + E(f"needs.build-{platform}.outputs.has-chaos == 'true' && 'chaos-{platform}' || ''")
 
@@ -1094,7 +1095,7 @@ def kobiton_job(platform):
       suite: {E('inputs.kobiton-suite')}
       platform-client-id: {CLIENT_ID}
       testing-ref: {C('testing-ref')}
-{secrets_block(KOBITON + PLAT)}"""
+{secrets_block(KOBITON + PLAT + E2E_QA)}"""
 
 
 def mobile_chaos_job(platform):
@@ -1147,9 +1148,11 @@ def gen_mobile(stack):
     has_android, has_ios = 'android' in plats, 'ios' in plats
     IN = mob_in(plats)
 
-    ios_test = f"\n      ios-scheme: {E('inputs.ios-scheme')}\n      macos-runner: {C('macos-runner')}" if stack == 'ios' else ''
+    ios_test = f"\n      ios-scheme: {E('inputs.ios-scheme')}\n      ios-sources: {E('inputs.ios-sources')}\n      ios-tests: {E('inputs.ios-tests')}\n      macos-runner: {C('macos-runner')}" if stack == 'ios' else ''
     sec_with = f"      ios-scheme: {E('inputs.ios-scheme')}\n      macos-runner: {C('macos-runner')}\n" if stack == 'ios' else ''
-    pr_in = PR_COMMON_IN + (inp('ios-scheme', 'Scheme de Xcode con pruebas.', req=False, default='App') if stack == 'ios' else '')
+    pr_in = PR_COMMON_IN + (inp('ios-scheme', 'Scheme de Xcode con pruebas.', req=False, default='App')
+                            + inp('ios-sources', 'Carpetas de código para Sonar, separadas por coma.', req=False, default='Sources')
+                            + inp('ios-tests', 'Carpetas de pruebas para Sonar, separadas por coma.', req=False, default='Tests') if stack == 'ios' else '')
     pr = header(f'{N}-pr', pr_in) \
         + validation_job('pr', 'mobile', stack=stack) + PR_LINT_JOB + f"""
   quality:
