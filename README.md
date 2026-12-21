@@ -81,7 +81,7 @@ Cambiar Sonar o el registro de artefactos (`ARTIFACT_*`) para toda la organizaci
 | Código, manifiestos, `CHANGELOG.md` | ✓ | ✓ | si también tocó `.github/` | ✓ |
 | Nocturno (`schedule`) o manual (`workflow_dispatch`) | — | ✓ historial completo | ✓ | ✓ |
 
-El job `gate` (`PR / PR gate`, action `shared/pr-gate`) es el único check requerido: exige `validation` en verde y acepta `skipped` en el resto solo cuando el cambio no aplicaba. Su resumen detalla cada etapa (resultado, duración, enlace, pasos que fallaron o avisaron, motivo si se omitió), el Quality Gate de SonarQube con enlace al análisis y qué revisar, y se publica también como comentario del PR (uno solo, actualizado en cada run). Necesita `actions: read` y `pull-requests: write`, que ya dan los `workflow-pr.yml` de los repos. Los `quality-*.yml` exponen `sonar-quality-gate` y `sonar-dashboard-url` para el gate.
+El job `gate` (`PR / PR gate`, action `shared/pr-gate`) es el único check requerido: exige `validation` en verde y acepta `skipped` en el resto solo cuando el cambio no aplicaba. Su resumen detalla cada etapa (resultado, duración, enlace, pasos que fallaron o avisaron, motivo si se omitió), el Quality Gate de SonarQube con enlace al análisis y qué revisar, y se publica también como comentario del PR (uno solo, actualizado en cada run). Necesita `actions: read` y `pull-requests: write`, que ya dan los `workflow-pr.yml` de los repos. Los `quality-*.yml` exponen `sonar-quality-gate`, `sonar-dashboard-url` y `sonar-summary` (condiciones y métricas que se muestran en el comentario) para el gate.
 
 ### Dónde se verifica el código
 

@@ -49,6 +49,9 @@ on:
       sonar-dashboard-url:
         description: "URL del análisis en SonarQube (vacío si no corrió)."
         value: ${{ jobs.quality.outputs.sonar-dashboard-url }}
+      sonar-summary:
+        description: "JSON con el detalle del análisis de SonarQube (vacío si no corrió)."
+        value: ${{ jobs.quality.outputs.sonar-summary }}
     secrets:
       ARTIFACT_USERNAME:
         description: "Usuario del registro de artefactos (vars.ARTIFACT_PROVIDER)."
@@ -75,6 +78,7 @@ jobs:
     outputs:
       sonar-quality-gate: ${{ steps.sonar.outputs.sonar-quality-gate }}
       sonar-dashboard-url: ${{ steps.sonar.outputs.sonar-dashboard-url }}
+      sonar-summary: ${{ steps.sonar.outputs.sonar-summary }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 45
     permissions:
