@@ -3,6 +3,11 @@ name: quality-backend-fun
 on:
   workflow_call:
     inputs:
+      build-task:
+        description: "Comando de pruebas (pytest y sus argumentos), solo los que DevSecOps permite para el ambiente, la tribu y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista."
+        type: string
+        required: false
+        default: ""
       python-version:
         description: "Versión de Python del runtime (3.11 | 3.12 | 3.13)."
         type: string
@@ -65,6 +70,14 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$SONAR_URL" =~ ^https:// && -n "$SONAR_KEY" ]] || { echo "::error::sonar-host-url (https) y sonar-project-key son obligatorios"; exit 1; }
+      - name: Check build task
+        id: task
+        uses: cvch29/platform-actions/shared/build-task@main
+        with:
+          github-token: ${{ github.token }}
+          stack: python
+          environment: pr
+          task: ${{ inputs.build-task }}
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -89,6 +102,7 @@ jobs:
       - name: Test
         uses: cvch29/platform-actions/domains/backend-fun/python/build-test@main
         with:
+          build-task: ${{ steps.task.outputs.task }}
           source-package: src
       - name: Test report
         if: always()

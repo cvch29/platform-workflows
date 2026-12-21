@@ -95,6 +95,21 @@ Esto se sostiene con dos condiciones:
 
 Los fixes a `release/*` o `hotfix/*` entran por PR, así que también pasan por este pipeline.
 
+## Tasks de las apps
+
+Cada app envía en su workflow el task que quiere ejecutar y `platform-actions/shared/build-task` lo permite o rechaza antes de compilar, según `allowlist.yml` (ambiente, tribu y repo). Sin task se usa el estándar.
+
+| Stack | PR (`build-task`) | dev, release y prod (`build-task`) |
+|---|---|---|
+| android | `:app:lintDebug :app:testDebugUnitTest :app:jacocoTestReport :app:assembleDebug` | `:app:bundleRelease :app:assembleRelease` |
+| react-native | `typecheck lint test:ci` | el de android; iOS usa `ios-scheme` |
+| ios | `ios-scheme: App`, se valida como `test -scheme App` | `ios-scheme: App`, se valida como `archive -scheme App` |
+| java | `clean verify` | `clean verify` (la plataforma omite las pruebas) |
+| nodejs | `lint test:ci build` | `build` |
+| golang | `test ./...` | `build ./cmd/server` |
+| python | `pytest` | No aplica: se empaqueta el código |
+| librerías maven, gradle, npm | `clean verify`, `build`, `lint test:ci build` | No aplica: la publicación la fija la plataforma |
+
 ## Workflows de dominio
 
 | Dominio | Workflow | Responsabilidad |

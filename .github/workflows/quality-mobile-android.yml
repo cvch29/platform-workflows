@@ -3,6 +3,11 @@ name: quality-mobile-android
 on:
   workflow_call:
     inputs:
+      build-task:
+        description: "Tasks de Gradle de lint, pruebas, cobertura y build debug, solo los que DevSecOps permite para el ambiente, la tribu y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista."
+        type: string
+        required: false
+        default: ""
       sonar-host-url:
         description: "URL https de SonarQube."
         type: string
@@ -56,6 +61,14 @@ jobs:
       contents: read
       pull-requests: read
     steps:
+      - name: Check build task
+        id: task
+        uses: cvch29/platform-actions/shared/build-task@main
+        with:
+          github-token: ${{ github.token }}
+          stack: android
+          environment: pr
+          task: ${{ inputs.build-task }}
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,6 +90,7 @@ jobs:
         id: sonar
         uses: cvch29/platform-actions/domains/mobile/test@main
         with:
+          build-task: ${{ steps.task.outputs.task }}
           stack: android
           sonar-host-url: ${{ inputs.sonar-host-url }}
           sonar-allow-http: ${{ vars.SONAR_ALLOW_HTTP == 'true' }}

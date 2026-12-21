@@ -3,6 +3,11 @@ name: quality-backend-ms
 on:
   workflow_call:
     inputs:
+      build-task:
+        description: "Task de build y pruebas (java: goals y perfiles de Maven · nodejs: scripts npm · golang: test …), solo los que DevSecOps permite para el ambiente, la tribu y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista."
+        type: string
+        required: false
+        default: ""
       stack:
         description: "Stack del microservicio (java | nodejs | golang)."
         type: string
@@ -95,6 +100,14 @@ jobs:
           [[ "$STACK" =~ ^(java|nodejs|golang)$ ]] || { echo "::error::stack debe ser java|nodejs|golang"; exit 1; }
           [[ "$SONAR_URL" =~ ^https:// && -n "$SONAR_KEY" ]] || { echo "::error::sonar-host-url (https) y sonar-project-key son obligatorios"; exit 1; }
 
+      - name: Check build task
+        id: task
+        uses: cvch29/platform-actions/shared/build-task@main
+        with:
+          github-token: ${{ github.token }}
+          stack: ${{ inputs.stack }}
+          environment: pr
+          task: ${{ inputs.build-task }}
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -122,6 +135,7 @@ jobs:
           PACT_PROVIDER_VERSION: ${{ github.event.pull_request.head.sha || github.sha }}
           PACT_PROVIDER_BRANCH: ${{ github.head_ref || github.ref_name }}
         with:
+          build-task: ${{ steps.task.outputs.task }}
           stack: ${{ inputs.stack }}
           mode: verify
           version: ${{ inputs.version }}

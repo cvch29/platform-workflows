@@ -7,6 +7,11 @@ on:
         description: "Stack del microservicio (java | nodejs | golang)."
         type: string
         required: true
+      build-task:
+        description: "Task de build (java: goals y perfiles de Maven · nodejs: scripts npm · golang: build …), solo los que DevSecOps permite para el ambiente, la tribu y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista. Usa el mismo en dev, release y prod."
+        type: string
+        required: false
+        default: ""
       branching-strategy:
         description: "Estrategia de ramas (tbd | gitflow). Vacío = custom property branching del repo."
         type: string
@@ -85,6 +90,7 @@ jobs:
     uses: cvch29/platform-workflows/.github/workflows/backend-ms-ocp-build.yml@main
     with:
       stack: ${{ inputs.stack }}
+      build-task: ${{ inputs.build-task }}
       service-name: ${{ needs.validation.outputs.service-name }}
       version: ${{ needs.validation.outputs.tag }}
       publish: true

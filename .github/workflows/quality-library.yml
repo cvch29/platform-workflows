@@ -3,6 +3,11 @@ name: quality-library
 on:
   workflow_call:
     inputs:
+      build-task:
+        description: "Task de build y pruebas (maven: goals · gradle: tasks · npm: scripts), solo los que DevSecOps permite para el ambiente, la tribu y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista."
+        type: string
+        required: false
+        default: ""
       stack:
         description: "maven | gradle | npm."
         type: string
@@ -82,6 +87,14 @@ jobs:
           [[ "$STACK" =~ ^(maven|gradle|npm)$ ]] || { echo "::error::stack debe ser maven|gradle|npm"; exit 1; }
           [[ "$SONAR_URL" =~ ^https:// && -n "$SONAR_KEY" ]] || { echo "::error::sonar-host-url (https) y sonar-project-key son obligatorios"; exit 1; }
 
+      - name: Check build task
+        id: task
+        uses: cvch29/platform-actions/shared/build-task@main
+        with:
+          github-token: ${{ github.token }}
+          stack: ${{ inputs.stack }}
+          environment: pr
+          task: ${{ inputs.build-task }}
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -103,6 +116,7 @@ jobs:
         id: sonar
         uses: cvch29/platform-actions/domains/library/build@main
         with:
+          build-task: ${{ steps.task.outputs.task }}
           stack: ${{ inputs.stack }}
           mode: verify
           working-directory: ${{ inputs.working-directory }}

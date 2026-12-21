@@ -43,6 +43,11 @@ on:
         type: string
         required: false
         default: ""
+      build-task:
+        description: "Tasks de Gradle que generan el AAB y el APK release de Android, solo los que DevSecOps permite para el ambiente, la tribu y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista. Usa el mismo en dev, release y prod."
+        type: string
+        required: false
+        default: ""
       android-package:
         description: "applicationId Android esperado. Vacío = el del APK compilado."
         type: string
@@ -128,6 +133,8 @@ jobs:
       dynatrace-app-id: ${{ inputs.dynatrace-app-id || needs.validation.outputs.dynatrace-app-id }}
       crashlytics-app-id: ${{ inputs.crashlytics != 'false' && (inputs.firebase-app-id-android || needs.validation.outputs.firebase-app-id-android) || '' }}
       ref: ${{ needs.validation.outputs.final-tag }}
+      build-task: ${{ inputs.build-task }}
+      certified-tag: ${{ needs.validation.outputs.rc-tag }}
       app-config: ${{ inputs.app-config }}
       config-environment: produccion
       secrets-provider: ${{ inputs.secrets-provider }}

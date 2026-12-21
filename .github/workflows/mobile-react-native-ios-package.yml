@@ -140,6 +140,14 @@ jobs:
           [[ "$VN" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version-name debe ser X.Y.Z"; exit 1; }
           [[ "$BN" =~ ^[0-9]+$ ]] || { echo "::error::build-number debe ser entero"; exit 1; }
           [[ "$RUNNER_LABEL" =~ ^[A-Za-z0-9._-]{1,60}$ ]] || { echo "::error::macos-runner inválido"; exit 1; }
+      - name: Check build task
+        id: task
+        uses: cvch29/platform-actions/shared/build-task@main
+        with:
+          github-token: ${{ github.token }}
+          stack: ios
+          environment: ${{ inputs.config-environment }}
+          task: archive -scheme ${{ inputs.ios-scheme }}
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

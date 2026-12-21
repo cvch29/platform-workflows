@@ -44,7 +44,7 @@ on:
         required: false
         default: ""
       build-task:
-        description: "Tasks de Gradle del release, solo los que DevSecOps permite para el ambiente, la tribu y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista. Debe ser el mismo en dev, release y prod."
+        description: "Tasks de Gradle que generan el AAB y el APK release de Android, solo los que DevSecOps permite para el ambiente, la tribu y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista. Usa el mismo en dev, release y prod."
         type: string
         required: false
         default: ""

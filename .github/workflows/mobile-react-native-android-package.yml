@@ -16,6 +16,16 @@ on:
         type: string
         required: false
         default: ""
+      build-task:
+        description: "Tasks de Gradle del release, solo los que DevSecOps permite para el ambiente, la tribu y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista."
+        type: string
+        required: false
+        default: ""
+      certified-tag:
+        description: "Solo prod: rc certificado por QA (vX.Y.Z-rc.N). El job falla si se compiló con otro build-task. Vacío = no se compara."
+        type: string
+        required: false
+        default: ""
       ref:
         description: "Ref a compilar (prod: tag vX.Y.Z certificado por QA). Vacío = el commit del run."
         type: string
@@ -127,6 +137,30 @@ jobs:
           set -euo pipefail
           [[ "$VN" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version-name debe ser X.Y.Z"; exit 1; }
           [[ "$BN" =~ ^[0-9]+$ ]] || { echo "::error::build-number debe ser entero"; exit 1; }
+      - name: Check build task
+        id: task
+        uses: cvch29/platform-actions/shared/build-task@main
+        with:
+          github-token: ${{ github.token }}
+          stack: android
+          environment: ${{ inputs.config-environment }}
+          task: ${{ inputs.build-task }}
+      - name: GitHub API client
+        if: inputs.certified-tag != ''
+        uses: cvch29/platform-actions/shared/github-api@main
+      - name: Check certified build task
+        if: inputs.certified-tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ inputs.certified-tag }}
+          TASK: ${{ steps.task.outputs.task }}
+          DEFAULT: ${{ steps.task.outputs.default }}
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_API_SH" release download "$TAG" --repo "$REPO" --pattern build-info-android.json --dir "$RUNNER_TEMP/certified"
+          CERTIFIED=$(jq -r --arg d "$DEFAULT" '.buildTask // $d' "$RUNNER_TEMP/certified/build-info-android.json")
+          [[ "$TASK" == "$CERTIFIED" ]] || { echo "::error::QA certificó $TAG con '$CERTIFIED' y prod usaría '$TASK': usa el mismo build-task en release y prod"; exit 1; }
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -200,6 +234,7 @@ jobs:
         id: aab
         uses: cvch29/platform-actions/domains/mobile/android/build-release@main
         with:
+          build-task: ${{ steps.task.outputs.task }}
           gradle: ${{ steps.android.outputs.gradle }}
           working-directory: android
           version-name: ${{ inputs.version-name }}

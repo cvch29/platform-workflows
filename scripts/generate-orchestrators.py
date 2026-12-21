@@ -156,7 +156,7 @@ def ms_build_job(version_expr, needs='[validation]', environments='dev', cond=No
       id-token: write
     uses: {wf(f'backend-ms-{target}-build')}
     with:
-      stack: {E('inputs.stack')}
+      stack: {E('inputs.stack')}{BUILD_TASK}
       service-name: {C('service-name')}
       version: {version_expr}
       publish: true
@@ -184,7 +184,7 @@ def ms_quality_job(cond=None):
       pull-requests: read
     uses: {wf('quality-backend-ms')}
     with:
-      stack: {E('inputs.stack')}
+      stack: {E('inputs.stack')}{BUILD_TASK}
       service-name: {C('service-name')}
       version: {C('label')}
       environments: dev qa prod
@@ -402,10 +402,23 @@ APP_CONFIG_IN = inp('app-config', 'Configuración de plataforma de la app en pla
 CONFIG_ENV = {'dev': 'desarrollo', 'release': 'calidad', 'prod': 'produccion'}
 VAULT_ENV = {'dev': 'DEV', 'release': 'QA', 'prod': 'PROD'}
 VAULT = lambda job: [(s, f'{VAULT_ENV[job]}_{s}') for s in ('VAULT_ROLE_ID', 'VAULT_SECRET_ID')]
+def build_task_in(what, same=True):
+    return inp('build-task', f'{what}, solo los que DevSecOps permite para el ambiente, la tribu y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista.'
+               + (' Usa el mismo en dev, release y prod.' if same else ''), req=False, default='')
+
+
+BUILD_TASK = f"\n      build-task: {E('inputs.build-task')}"
+MS_BUILD_TASK_IN = build_task_in('Task de build (java: goals y perfiles de Maven · nodejs: scripts npm · golang: build …)')
+MS_PR_TASK_IN = build_task_in('Task de build y pruebas (java: goals y perfiles de Maven · nodejs: scripts npm · golang: test …)', False)
+FN_PR_TASK_IN = build_task_in('Comando de pruebas (pytest y sus argumentos)', False)
+LIB_PR_TASK_IN = build_task_in('Task de build y pruebas (maven: goals · gradle: tasks · npm: scripts)', False)
+ANDROID_BUILD_TASK_IN = build_task_in('Tasks de Gradle que generan el AAB y el APK release de Android')
+MOBILE_PR_TASK_IN = {'android': build_task_in('Tasks de Gradle de lint, pruebas, cobertura y build debug', False),
+                     'react-native': build_task_in('Scripts npm de verificación', False), 'ios': ''}
 BRANCHING_IN = inp('branching-strategy', 'Estrategia de ramas (tbd | gitflow). Vacío = custom property branching del repo.', req=False, default='')
 COMMON_SVC_IN = (BRANCHING_IN
                  + inp('service-name', 'Nombre del servicio (vacío = nombre del repositorio).', req=False, default=''))
-MS_IN = (inp('stack', 'Stack del microservicio (java | nodejs | golang).') + COMMON_SVC_IN + APP_CONFIG_IN
+MS_IN = (inp('stack', 'Stack del microservicio (java | nodejs | golang).') + MS_BUILD_TASK_IN + COMMON_SVC_IN + APP_CONFIG_IN
          + inp('namespace', 'Namespace del servicio en AKS.')
          + inp('service-port', 'Puerto del Service (1-65535).', 'number', False, '8080')
          + inp('test-suite', 'Carpeta de features Karate (vacío = service-name).', req=False, default='')
@@ -484,7 +497,7 @@ def pr_gate_job(needs):
 
 
 
-ms_pr = header(f"{NAMES['aks']}-pr", inp('stack', 'Stack del microservicio (java | nodejs | golang).') + PR_COMMON_IN + OPENAPI_IN) \
+ms_pr = header(f"{NAMES['aks']}-pr", inp('stack', 'Stack del microservicio (java | nodejs | golang).') + MS_PR_TASK_IN + PR_COMMON_IN + OPENAPI_IN) \
     + validation_job('pr', 'ms') + PR_LINT_JOB \
     + ms_quality_job(cond=APP_CHANGED) \
     + security_job('security-backend-ms', f"      stack: {E('inputs.stack')}\n") + API_CONTRACT_JOB \
@@ -502,12 +515,12 @@ FN_PR_BUILD = f"""
       contents: read
       pull-requests: read
     uses: {wf('quality-backend-fun')}
-    with:
+    with:{BUILD_TASK}
       runner: {C('runner')}
       sonar-host-url: {C('sonar-host-url')}
       sonar-project-key: {C('sonar-project-key')}
 {secrets_block(SONAR + ARTIFACT)}"""
-fn_pr = header(f"{NAMES['fn']}-pr", inp('stack', 'Stack de la Function (python).') + PR_COMMON_IN + OPENAPI_IN) \
+fn_pr = header(f"{NAMES['fn']}-pr", inp('stack', 'Stack de la Function (python).') + FN_PR_TASK_IN + PR_COMMON_IN + OPENAPI_IN) \
     + validation_job('pr', 'fn') + PR_LINT_JOB + FN_PR_BUILD \
     + security_job('security-backend-fun') + API_CONTRACT_JOB \
     + pr_gate_job(['validation', 'pr-lint', 'quality', 'security'])
@@ -694,7 +707,7 @@ def backmerge_job(needs):
 
 
 
-ms_prod_in = inp('stack', 'java | nodejs | golang.') + PROD_COMMON_IN + APP_CONFIG_IN + inp('namespace', 'Namespace del servicio en AKS.') \
+ms_prod_in = inp('stack', 'java | nodejs | golang.') + MS_BUILD_TASK_IN + PROD_COMMON_IN + APP_CONFIG_IN + inp('namespace', 'Namespace del servicio en AKS.') \
     + inp('service-port', 'Puerto del Service.', 'number', False, '8080') + inp('test-suite', 'Suite Karate (vacío = service-name).', req=False, default='') \
     + inp('openapi-path', 'Contrato OpenAPI (vacío = sin APIM).', req=False, default='') + inp('api-path', 'Sufijo público en APIM.', req=False, default='')
 ms_prod = header(f"{NAMES['aks']}-prod", ms_prod_in) + prod_validation('ms') + contracts_job('check') \
@@ -823,7 +836,7 @@ ocp_rel = header(f"{NAMES['ocp']}-release", ocp_rel_in) \
     + qa_signoff_job('image')
 open(f"{OUT}/{NAMES['ocp']}-release.yml", 'w').write(ocp_rel)
 
-ocp_prod_in = inp('stack', 'java | nodejs | golang.') + PROD_COMMON_IN + APP_CONFIG_IN + inp('namespace', 'Proyecto (namespace) del servicio en OCP.') \
+ocp_prod_in = inp('stack', 'java | nodejs | golang.') + MS_BUILD_TASK_IN + PROD_COMMON_IN + APP_CONFIG_IN + inp('namespace', 'Proyecto (namespace) del servicio en OCP.') \
     + inp('service-port', 'Puerto del Service.', 'number', False, '8080') + inp('test-suite', 'Suite Karate (vacío = service-name).', req=False, default='')
 ocp_prod = header(f"{NAMES['ocp']}-prod", ocp_prod_in) + prod_validation('ms') + contracts_job('check') \
     + ms_build_job(E('needs.validation.outputs.final-tag'), environments='prod', target='ocp', ref=E('needs.validation.outputs.final-tag'), job='prod') \
@@ -996,7 +1009,6 @@ FIREBASE_APP = {p: f'inputs.firebase-app-id-{p} || needs.validation.outputs.fire
 ANDROID_PACKAGE_IN = inp('android-package', 'applicationId Android esperado. Vacío = el del APK compilado.', req=False, default='')
 FIREBASE_IN = {p: inp(f'firebase-app-id-{p}', f'Firebase App ID {n}. Vacío = variable FIREBASE_APP_ID_{p.upper()} del repo.', req=False, default='')
                for p, n in (('android', 'Android'), ('ios', 'iOS'))}
-BUILD_TASK_IN = inp('build-task', 'Tasks de Gradle del release, solo los que DevSecOps permite para el ambiente, la tribu y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista. Debe ser el mismo en dev, release y prod.', req=False, default='')
 
 
 MOBILE_CONFIG_IN = APP_CONFIG_IN
@@ -1026,7 +1038,7 @@ def mobile_build_job(platform, framework, job, cond=None, symbols=True, needs='v
     dt = E(DYNATRACE_APP) if symbols else '""'
     prod = f"\n      ref: {ref}" if ref else ''
     chaos_in = f"\n      chaos-build: {E('inputs.chaos-sdk')}" if chaos else ''
-    task = f"\n      build-task: {E('inputs.build-task')}" if platform == 'android' and framework == 'native' else ''
+    task = BUILD_TASK if platform == 'android' else ''
     if task and job == 'prod':
         task += f"\n      certified-tag: {C('rc-tag')}"
     chaos_sec = [('CHAOS_SDK_KEY', 'CHAOS_SDK_KEY')] if chaos else []
@@ -1158,12 +1170,12 @@ def gen_mobile(stack):
     framework = 'react-native' if stack == 'react-native' else 'native'
     label = {'android': 'Android nativo', 'ios': 'iOS nativo', 'react-native': 'React Native (Android + iOS)'}[stack]
     has_android, has_ios = 'android' in plats, 'ios' in plats
-    build_task_in = BUILD_TASK_IN if stack == 'android' else ''
-    IN = mob_in(plats) + build_task_in
+    android_task_in = ANDROID_BUILD_TASK_IN if has_android else ''
+    IN = mob_in(plats) + android_task_in
 
     ios_test = f"\n      ios-scheme: {E('inputs.ios-scheme')}\n      ios-sources: {E('inputs.ios-sources')}\n      ios-tests: {E('inputs.ios-tests')}\n      macos-runner: {C('macos-runner')}" if stack == 'ios' else ''
     sec_with = f"      ios-scheme: {E('inputs.ios-scheme')}\n      macos-runner: {C('macos-runner')}\n" if stack == 'ios' else ''
-    pr_in = PR_COMMON_IN + (inp('ios-scheme', 'Scheme de Xcode con pruebas.', req=False, default='App')
+    pr_in = MOBILE_PR_TASK_IN[stack] + PR_COMMON_IN + (inp('ios-scheme', 'Scheme de Xcode con pruebas.', req=False, default='App')
                             + inp('ios-sources', 'Carpetas de código para Sonar, separadas por coma.', req=False, default='Sources')
                             + inp('ios-tests', 'Carpetas de pruebas para Sonar, separadas por coma.', req=False, default='Tests') if stack == 'ios' else '')
     pr = header(f'{N}-pr', pr_in) \
@@ -1176,7 +1188,7 @@ def gen_mobile(stack):
       contents: read
       pull-requests: read
     uses: {wf(f'quality-mobile-{stack}')}
-    with:{ios_test}
+    with:{ios_test or BUILD_TASK}
       sonar-host-url: {C('sonar-host-url')}
       sonar-project-key: {C('sonar-project-key')}
       platform-client-id: {CLIENT_ID}
@@ -1239,7 +1251,7 @@ def gen_mobile(stack):
 """ + qa_signoff_job('assets')
     open(f'{OUT}/{N}-release.yml', 'w').write(rel)
 
-    prod_in = PROD_COMMON_IN + MOBILE_CONFIG_IN + MOBILE_SYMBOLS_IN + build_task_in \
+    prod_in = PROD_COMMON_IN + MOBILE_CONFIG_IN + MOBILE_SYMBOLS_IN + android_task_in \
         + (ANDROID_PACKAGE_IN + FIREBASE_IN['android']
            + inp('play-rollout', 'Fracción inicial del rollout en Google Play (0.01-1.0).', req=False, default='0.1') if has_android else '') \
         + (inp('ios-bundle-id', 'Bundle identifier iOS.', req=False, default='') + inp('apple-team-id', 'Apple Team ID (prod compila el IPA).', req=False, default='')
@@ -1350,12 +1362,12 @@ LIB_QUALITY_JOB = f"""
       pull-requests: read
     uses: {wf('quality-library')}
     with:
-      stack: {E('inputs.stack')}
+      stack: {E('inputs.stack')}{BUILD_TASK}
 {LIB_TOOL_WITH}      sonar-host-url: {C('sonar-host-url')}
       sonar-project-key: {C('sonar-project-key')}
 {secrets_block(SONAR + ARTIFACT)}"""
 
-LIB_PR_IN = LIB_STACK_IN + LIB_TOOL_IN + PR_COMMON_IN.replace(
+LIB_PR_IN = LIB_STACK_IN + LIB_PR_TASK_IN + LIB_TOOL_IN + PR_COMMON_IN.replace(
     BRANCHING_IN, LIB_BS)
 assert 'gitflow' not in LIB_PR_IN
 lib_pr = header(f"{NAMES['lib']}-pr", LIB_PR_IN) \

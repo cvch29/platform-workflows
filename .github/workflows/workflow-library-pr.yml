@@ -7,6 +7,11 @@ on:
         description: "Ecosistema de la librería (maven | gradle | npm)."
         type: string
         required: true
+      build-task:
+        description: "Task de build y pruebas (maven: goals · gradle: tasks · npm: scripts), solo los que DevSecOps permite para el ambiente, la tribu y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista."
+        type: string
+        required: false
+        default: ""
       working-directory:
         description: "Directorio del proyecto (pom.xml, settings.gradle[.kts] o package.json)."
         type: string
@@ -92,6 +97,7 @@ jobs:
     uses: cvch29/platform-workflows/.github/workflows/quality-library.yml@main
     with:
       stack: ${{ inputs.stack }}
+      build-task: ${{ inputs.build-task }}
       working-directory: ${{ inputs.working-directory }}
       java-version: ${{ inputs.java-version }}
       node-version: ${{ inputs.node-version }}
