@@ -8,6 +8,11 @@ on:
         type: string
         required: false
         default: ""
+      certified-tag:
+        description: "Solo prod (obligatorio): rc certificado por QA (vX.Y.Z-rc.N). El job falla si se compiló con otro task."
+        type: string
+        required: false
+        default: ""
       stack:
         description: "Stack del microservicio (java | nodejs | golang)."
         type: string
@@ -147,6 +152,8 @@ jobs:
           stack: ${{ inputs.stack }}
           environment: ${{ inputs.config-environment }}
           task: ${{ inputs.build-task }}
+          certified-tag: ${{ inputs.certified-tag }}
+          certified-file: build-info-ms.json
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -213,6 +220,25 @@ jobs:
           mode: package
           cache: ${{ inputs.config-environment == 'desarrollo' && 'write' || inputs.config-environment == 'produccion' && 'none' || 'read' }}
           version: ${{ inputs.version }}
+
+      - name: Build info
+        if: inputs.config-environment == 'calidad'
+        env:
+          STACK: ${{ inputs.stack }}
+          VERSION: ${{ inputs.version }}
+          TASK: ${{ steps.task.outputs.task }}
+        run: |
+          set -euo pipefail
+          jq -n --arg s "$STACK" --arg v "$VERSION" --arg sha "$GITHUB_SHA" --arg task "$TASK" \
+            '{stack:$s, version:$v, commit:$sha, buildTask:$task}' > "$RUNNER_TEMP/build-info-ms.json"
+      - name: Upload build info
+        if: inputs.config-environment == 'calidad'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-info-ms
+          path: ${{ runner.temp }}/build-info-ms.json
+          retention-days: 7
+          if-no-files-found: error
 
       - name: Token · charts
         id: app-token

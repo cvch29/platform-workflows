@@ -148,6 +148,7 @@ jobs:
     uses: cvch29/platform-workflows/.github/workflows/platform-release-rc.yml@main
     with:
       tag: ${{ needs.validation.outputs.tag }}
+      assets-artifact: build-info-ms
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
     secrets:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}

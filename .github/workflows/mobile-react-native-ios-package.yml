@@ -29,6 +29,11 @@ on:
         type: string
         required: false
         default: "macos-15"
+      certified-tag:
+        description: "Solo prod (obligatorio): rc certificado por QA (vX.Y.Z-rc.N). El job falla si se compiló con otro task."
+        type: string
+        required: false
+        default: ""
       ref:
         description: "Ref a compilar (prod: tag vX.Y.Z certificado por QA). Vacío = el commit del run."
         type: string
@@ -148,6 +153,8 @@ jobs:
           stack: ios
           environment: ${{ inputs.config-environment }}
           task: archive -scheme ${{ inputs.ios-scheme }}
+          certified-tag: ${{ inputs.certified-tag }}
+          certified-file: build-info-ios.json
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -251,6 +258,7 @@ jobs:
           VN: ${{ inputs.version-name }}
           BN: ${{ inputs.build-number }}
           BID: ${{ inputs.bundle-id }}
+          TASK: ${{ steps.task.outputs.task }}
           IPA: ${{ steps.ipa.outputs.ipa-path }}
           ADHOC: ${{ steps.adhoc.outputs.ipa-path }}
         run: |
@@ -258,8 +266,8 @@ jobs:
           mkdir -p mobile-dist
           cp "$IPA" mobile-dist/app-appstore.ipa
           if [[ -n "$ADHOC" ]]; then cp "$ADHOC" mobile-dist/app-adhoc.ipa; fi
-          jq -n --arg v "$VN" --arg b "$BN" --arg id "$BID" --arg sha "$GITHUB_SHA" \
-            '{platform:"ios", versionName:$v, buildNumber:$b, bundleId:$id, commit:$sha}' > mobile-dist/build-info-ios.json
+          jq -n --arg v "$VN" --arg b "$BN" --arg id "$BID" --arg sha "$GITHUB_SHA" --arg task "$TASK" \
+            '{platform:"ios", versionName:$v, buildNumber:$b, bundleId:$id, commit:$sha, buildTask:$task}' > mobile-dist/build-info-ios.json
           (cd mobile-dist && shasum -a 256 -- * > SHA256SUMS-ios)
       - name: Chaos SDK guard
         run: |

@@ -102,6 +102,7 @@ jobs:
     with:
       stack: ${{ inputs.stack }}
       build-task: ${{ inputs.build-task }}
+      certified-tag: ${{ needs.validation.outputs.rc-tag }}
       service-name: ${{ needs.validation.outputs.service-name }}
       version: ${{ needs.validation.outputs.final-tag }}
       publish: true

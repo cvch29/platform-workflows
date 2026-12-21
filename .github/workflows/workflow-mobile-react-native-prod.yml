@@ -171,6 +171,7 @@ jobs:
       ios-scheme: ${{ inputs.ios-scheme }}
       macos-runner: ${{ needs.validation.outputs.macos-runner }}
       ref: ${{ needs.validation.outputs.final-tag }}
+      certified-tag: ${{ needs.validation.outputs.rc-tag }}
       app-config: ${{ inputs.app-config }}
       config-environment: produccion
       secrets-provider: ${{ inputs.secrets-provider }}

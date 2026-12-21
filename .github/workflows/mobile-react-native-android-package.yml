@@ -22,7 +22,7 @@ on:
         required: false
         default: ""
       certified-tag:
-        description: "Solo prod: rc certificado por QA (vX.Y.Z-rc.N). El job falla si se compiló con otro build-task. Vacío = no se compara."
+        description: "Solo prod (obligatorio): rc certificado por QA (vX.Y.Z-rc.N). El job falla si se compiló con otro task."
         type: string
         required: false
         default: ""
@@ -145,22 +145,8 @@ jobs:
           stack: android
           environment: ${{ inputs.config-environment }}
           task: ${{ inputs.build-task }}
-      - name: GitHub API client
-        if: inputs.certified-tag != ''
-        uses: cvch29/platform-actions/shared/github-api@main
-      - name: Check certified build task
-        if: inputs.certified-tag != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          TAG: ${{ inputs.certified-tag }}
-          TASK: ${{ steps.task.outputs.task }}
-          DEFAULT: ${{ steps.task.outputs.default }}
-        run: |
-          set -euo pipefail
-          bash "$GITHUB_API_SH" release download "$TAG" --repo "$REPO" --pattern build-info-android.json --dir "$RUNNER_TEMP/certified"
-          CERTIFIED=$(jq -r --arg d "$DEFAULT" '.buildTask // $d' "$RUNNER_TEMP/certified/build-info-android.json")
-          [[ "$TASK" == "$CERTIFIED" ]] || { echo "::error::QA certificó $TAG con '$CERTIFIED' y prod usaría '$TASK': usa el mismo build-task en release y prod"; exit 1; }
+          certified-tag: ${{ inputs.certified-tag }}
+          certified-file: build-info-android.json
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

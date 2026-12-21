@@ -156,7 +156,7 @@ def ms_build_job(version_expr, needs='[validation]', environments='dev', cond=No
       id-token: write
     uses: {wf(f'backend-ms-{target}-build')}
     with:
-      stack: {E('inputs.stack')}{BUILD_TASK}
+      stack: {E('inputs.stack')}{BUILD_TASK}{CERTIFIED if job == 'prod' else ''}
       service-name: {C('service-name')}
       version: {version_expr}
       publish: true
@@ -407,6 +407,7 @@ def build_task_in(what, same=True):
                + (' Usa el mismo en dev, release y prod.' if same else ''), req=False, default='')
 
 
+CERTIFIED = f"\n      certified-tag: {C('rc-tag')}"
 BUILD_TASK = f"\n      build-task: {E('inputs.build-task')}"
 MS_BUILD_TASK_IN = build_task_in('Task de build (java: goals y perfiles de Maven · nodejs: scripts npm · golang: build …)')
 MS_PR_TASK_IN = build_task_in('Task de build y pruebas (java: goals y perfiles de Maven · nodejs: scripts npm · golang: test …)', False)
@@ -544,7 +545,7 @@ ms_rel_in = MS_IN + REL_EXTRA + inp('qa-base-url', 'URL https del servicio en qa
 ms_rel = header(f"{NAMES['aks']}-release", ms_rel_in) \
     + validation_job('release', 'ms') \
     + ms_build_job(E('needs.validation.outputs.tag'), environments='qa prod', job='release') \
-    + tag_rc_job('[validation, build]') \
+    + tag_rc_job('[validation, build]', 'build-info-ms', 'assets') \
     + ms_deploy_job('deploy-qa', 'Deploy qa', 'qa', '[validation, tag-rc]', E('needs.validation.outputs.tag'), 'AZURE_CLIENT_ID_QA') \
     + api_publish_job('api-qa', 'qa', '[validation, deploy-qa]', f"http://{C('service-name')}.{E('inputs.namespace')}.svc.cluster.local:{E('inputs.service-port')}", E('needs.validation.outputs.tag'), 'AZURE_CLIENT_ID_QA') \
     + regression_job('regression-qa', 'Regression qa', 'qa', '[validation, deploy-qa]', 'AZURE_CLIENT_ID_QA') \
@@ -829,7 +830,7 @@ ocp_rel_in = OCP_IN + inp('qa-base-url', 'URL https del servicio en qa (DAST).')
 ocp_rel = header(f"{NAMES['ocp']}-release", ocp_rel_in) \
     + validation_job('release', 'ms') \
     + ms_build_job(E('needs.validation.outputs.tag'), environments='qa prod', target='ocp', job='release') \
-    + tag_rc_job('[validation, build]') \
+    + tag_rc_job('[validation, build]', 'build-info-ms', 'assets') \
     + ocp_deploy_job('deploy-qa', 'qa', '[validation, tag-rc]', E('needs.validation.outputs.tag')) \
     + dast_job('deploy-qa', E('inputs.qa-base-url')) \
     + gates_job('[validation, deploy-qa, dast-qa]', ['dast-qa']) \
@@ -1039,8 +1040,8 @@ def mobile_build_job(platform, framework, job, cond=None, symbols=True, needs='v
     prod = f"\n      ref: {ref}" if ref else ''
     chaos_in = f"\n      chaos-build: {E('inputs.chaos-sdk')}" if chaos else ''
     task = BUILD_TASK if platform == 'android' else ''
-    if task and job == 'prod':
-        task += f"\n      certified-tag: {C('rc-tag')}"
+    if job == 'prod':
+        task += CERTIFIED
     chaos_sec = [('CHAOS_SDK_KEY', 'CHAOS_SDK_KEY')] if chaos else []
     package = f'mobile-react-native-{platform}-package' if framework == 'react-native' else f'mobile-{platform}-package'
     return f"""

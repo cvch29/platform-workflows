@@ -8,7 +8,7 @@ on:
         type: string
         required: true
       assets-artifact:
-        description: "Artifact de este run a adjuntar al pre-release (zip de Function, AAB/IPA). Vacío = solo tag."
+        description: "Artifact de este run a adjuntar al pre-release (zip de Function, AAB/IPA, build-info de microservicios). Vacío = solo tag."
         type: string
         required: false
         default: ""
