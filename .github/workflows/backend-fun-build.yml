@@ -151,6 +151,7 @@ jobs:
       - name: Setup Python
         uses: cvch29/platform-actions/domains/backend-fun/python/setup@main
         with:
+          cache: ${{ inputs.config-environment == 'desarrollo' && 'write' || inputs.config-environment == 'produccion' && 'none' || 'read' }}
           python-version: ${{ inputs.python-version }}
       - name: Package
         id: pkg

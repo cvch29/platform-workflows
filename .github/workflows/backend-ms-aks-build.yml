@@ -197,6 +197,7 @@ jobs:
         with:
           stack: ${{ inputs.stack }}
           mode: package
+          cache: ${{ inputs.config-environment == 'desarrollo' && 'write' || inputs.config-environment == 'produccion' && 'none' || 'read' }}
           version: ${{ inputs.version }}
 
       - name: Token · charts

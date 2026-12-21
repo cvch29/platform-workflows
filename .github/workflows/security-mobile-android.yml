@@ -137,6 +137,7 @@ jobs:
         with:
           build-root-directory: .
           gradle-version: ${{ steps.android.outputs.gradle-version }}
+          cache-read-only: true
           dependency-graph: generate-and-submit
           dependency-graph-continue-on-failure: false
       - name: Dependency review

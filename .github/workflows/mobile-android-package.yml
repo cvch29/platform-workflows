@@ -208,11 +208,13 @@ jobs:
         uses: cvch29/platform-actions/domains/mobile/react-native/setup@main
         with:
           prebuild-platform: android
+          cache: ${{ inputs.config-environment == 'desarrollo' && 'write' || inputs.config-environment == 'produccion' && 'none' || 'read' }}
       - name: Setup Android
         id: android
         uses: cvch29/platform-actions/domains/mobile/android/setup@main
         with:
           working-directory: ${{ env.WORKDIR }}
+          cache: ${{ inputs.config-environment == 'desarrollo' && 'write' || inputs.config-environment == 'produccion' && 'none' || 'read' }}
       - name: Build AAB and APK
         id: aab
         uses: cvch29/platform-actions/domains/mobile/android/build-release@main

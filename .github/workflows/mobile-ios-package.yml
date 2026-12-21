@@ -225,6 +225,7 @@ jobs:
         uses: cvch29/platform-actions/domains/mobile/react-native/setup@main
         with:
           prebuild-platform: ios
+          cache: ${{ inputs.config-environment == 'desarrollo' && 'write' || inputs.config-environment == 'produccion' && 'none' || 'read' }}
       - name: Setup iOS
         uses: cvch29/platform-actions/domains/mobile/ios/setup@main
         with:

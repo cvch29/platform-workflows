@@ -115,6 +115,7 @@ jobs:
         with:
           stack: ${{ inputs.stack }}
           mode: publish
+          cache: ${{ inputs.job == 'dev' && 'write' || inputs.job == 'prod' && 'none' || 'read' }}
           version: ${{ steps.v.outputs.version }}
           npm-dist-tag: ${{ steps.v.outputs.dist-tag }}
           github-token: ${{ github.token }}
