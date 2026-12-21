@@ -3,11 +3,6 @@ name: mobile-ios-package
 on:
   workflow_call:
     inputs:
-      framework:
-        description: "native | react-native (react-native: expo prebuild y proyecto nativo en android/ o ios/)."
-        type: string
-        required: false
-        default: "native"
       version-name:
         description: "Versión visible (X.Y.Z)."
         type: string
@@ -141,7 +136,6 @@ jobs:
       id-token: write
     env:
       HAS_ADHOC: ${{ secrets.IOS_ADHOC_PROFILE_BASE64 != '' }}
-      WORKDIR: ${{ inputs.framework == 'react-native' && 'ios' || '.' }}
     outputs:
       artifact: mobile-ios
       has-dynatrace: ${{ inputs.dynatrace-app-id != '' && steps.ipa.outputs.dsyms-path != '' }}
@@ -151,13 +145,11 @@ jobs:
       - name: Validate inputs
         env:
           RUNNER_LABEL: ${{ inputs.macos-runner }}
-          FRAMEWORK: ${{ inputs.framework }}
           CHAOS: ${{ inputs.chaos-build }}
           VN: ${{ inputs.version-name }}
           BN: ${{ inputs.build-number }}
         run: |
           set -euo pipefail
-          [[ "$FRAMEWORK" =~ ^(native|react-native)$ ]] || { echo "::error::framework inválido"; exit 1; }
           [[ "$CHAOS" =~ ^(true|false)$ ]] || { echo "::error::chaos-build debe ser true o false"; exit 1; }
           [[ "$VN" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version-name debe ser X.Y.Z"; exit 1; }
           [[ "$BN" =~ ^[0-9]+$ ]] || { echo "::error::build-number debe ser entero"; exit 1; }
@@ -218,23 +210,14 @@ jobs:
           provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
           url: ${{ vars.ARTIFACT_URL }}
           repository: ${{ vars.ARTIFACT_REPOSITORY }}
-          technology: ${{ inputs.framework == 'react-native' && 'npm spm' || 'spm' }}
+          technology: spm
 
-      - name: RN prebuild
-        if: inputs.framework == 'react-native'
-        uses: cvch29/platform-actions/domains/mobile/react-native/setup@main
-        with:
-          prebuild-platform: ios
-          cache: ${{ inputs.config-environment == 'desarrollo' && 'write' || inputs.config-environment == 'produccion' && 'none' || 'read' }}
       - name: Setup iOS
         uses: cvch29/platform-actions/domains/mobile/ios/setup@main
-        with:
-          working-directory: ${{ env.WORKDIR }}
       - name: Build IPA (App Store)
         id: ipa
         uses: cvch29/platform-actions/domains/mobile/ios/build-release@main
         with:
-          working-directory: ${{ env.WORKDIR }}
           scheme: ${{ inputs.ios-scheme }}
           bundle-id: ${{ inputs.bundle-id }}
           team-id: ${{ inputs.apple-team-id }}
@@ -250,7 +233,6 @@ jobs:
         if: env.HAS_ADHOC == 'true'
         uses: cvch29/platform-actions/domains/mobile/ios/build-release@main
         with:
-          working-directory: ${{ env.WORKDIR }}
           scheme: ${{ inputs.ios-scheme }}
           bundle-id: ${{ inputs.bundle-id }}
           team-id: ${{ inputs.apple-team-id }}
@@ -308,7 +290,6 @@ jobs:
       - name: Collect symbols
         id: symbols
         if: steps.ipa.outputs.dsyms-path != '' && (inputs.dynatrace-app-id != '' || inputs.crashlytics-app-id != '')
-        working-directory: ${{ env.WORKDIR }}
         env:
           DSYMS: ${{ steps.ipa.outputs.dsyms-path }}
           CRASHLYTICS: ${{ inputs.crashlytics-app-id != '' }}
@@ -340,7 +321,7 @@ jobs:
           if-no-files-found: error
       - name: Token · Chaos SDK
         id: chaos-token
-        if: inputs.chaos-build == 'true' && inputs.framework == 'native' && env.HAS_ADHOC == 'true'
+        if: inputs.chaos-build == 'true' && env.HAS_ADHOC == 'true'
         continue-on-error: true
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -362,7 +343,6 @@ jobs:
         id: chaos-project
         if: steps.chaos-token.outcome == 'success'
         continue-on-error: true
-        working-directory: ${{ env.WORKDIR }}
         env:
           CHAOS_SDK: "true"
           CHAOS_SDK_PATH: ${{ github.workspace }}/.mobile-chaos-sdk/ios
@@ -379,7 +359,6 @@ jobs:
         continue-on-error: true
         uses: cvch29/platform-actions/domains/mobile/ios/build-release@main
         with:
-          working-directory: ${{ env.WORKDIR }}
           scheme: ${{ inputs.ios-scheme }}
           bundle-id: ${{ inputs.bundle-id }}
           team-id: ${{ inputs.apple-team-id }}

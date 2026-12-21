@@ -100,7 +100,6 @@ jobs:
       id-token: write
     uses: cvch29/platform-workflows/.github/workflows/mobile-ios-package.yml@main
     with:
-      framework: native
       version-name: ${{ needs.validation.outputs.version }}
       build-number: ${{ needs.validation.outputs.build-number }}
       bundle-id: ${{ inputs.ios-bundle-id }}

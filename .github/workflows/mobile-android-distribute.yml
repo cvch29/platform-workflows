@@ -21,7 +21,7 @@ on:
         required: false
         default: ""
       binaries-artifact:
-        description: "Artifact de mobile-android-package (dev / qa / prod)."
+        description: "Artifact de mobile-android-package o mobile-react-native-android-package (dev / qa / prod)."
         type: string
         required: false
         default: ""
@@ -51,7 +51,7 @@ on:
         required: false
         default: ""
       symbols-artifact:
-        description: "Artifact de símbolos de mobile-android-package (symbols-android). Vacío = no sube símbolos."
+        description: "Artifact de símbolos de mobile-android-package o mobile-react-native-android-package (symbols-android). Vacío = no sube símbolos."
         type: string
         required: false
         default: ""

@@ -21,7 +21,7 @@ on:
         required: false
         default: ""
       binaries-artifact:
-        description: "Artifact de mobile-ios-package (dev / qa)."
+        description: "Artifact de mobile-ios-package o mobile-react-native-ios-package (dev / qa)."
         type: string
         required: false
         default: ""
@@ -46,7 +46,7 @@ on:
         required: false
         default: ""
       symbols-artifact:
-        description: "Artifact de símbolos de mobile-ios-package (symbols-ios). Vacío = no sube símbolos."
+        description: "Artifact de símbolos de mobile-ios-package o mobile-react-native-ios-package (symbols-ios). Vacío = no sube símbolos."
         type: string
         required: false
         default: ""

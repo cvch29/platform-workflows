@@ -90,9 +90,8 @@ jobs:
       contents: read
       actions: read
       id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/mobile-android-package.yml@main
+    uses: cvch29/platform-workflows/.github/workflows/mobile-react-native-android-package.yml@main
     with:
-      framework: react-native
       version-name: ${{ needs.validation.outputs.version }}
       build-number: ${{ needs.validation.outputs.build-number }}
       bundle-id: ${{ inputs.android-package }}
@@ -124,9 +123,8 @@ jobs:
       contents: read
       actions: read
       id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/mobile-ios-package.yml@main
+    uses: cvch29/platform-workflows/.github/workflows/mobile-react-native-ios-package.yml@main
     with:
-      framework: react-native
       version-name: ${{ needs.validation.outputs.version }}
       build-number: ${{ needs.validation.outputs.build-number }}
       bundle-id: ${{ inputs.ios-bundle-id }}

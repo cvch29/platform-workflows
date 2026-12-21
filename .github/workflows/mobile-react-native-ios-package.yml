@@ -1,0 +1,317 @@
+name: mobile-react-native-ios-package
+
+on:
+  workflow_call:
+    inputs:
+      version-name:
+        description: "Versión visible (X.Y.Z)."
+        type: string
+        required: true
+      build-number:
+        description: "CFBundleVersion."
+        type: string
+        required: true
+      bundle-id:
+        description: "Bundle identifier."
+        type: string
+        required: true
+      apple-team-id:
+        description: "Apple Team ID."
+        type: string
+        required: true
+      ios-scheme:
+        description: "Scheme de release."
+        type: string
+        required: false
+        default: "App"
+      macos-runner:
+        description: "Label del runner macOS."
+        type: string
+        required: false
+        default: "macos-15"
+      ref:
+        description: "Ref a compilar (prod: tag vX.Y.Z certificado por QA). Vacío = el commit del run."
+        type: string
+        required: false
+        default: ""
+      app-config:
+        description: "Configuración de plataforma de la app (platform-workflows: env-vars/mobile-ios.yml + env-vars/apps/<app-config>.yml y lo mismo en secrets-<proveedor>/). Vacío = no carga variables ni secretos de plataforma."
+        type: string
+        required: false
+        default: ""
+      config-environment:
+        description: "Ambiente de la configuración: desarrollo | calidad | produccion."
+        type: string
+        required: false
+        default: ""
+      secrets-provider:
+        description: "Origen de los secretos de la app: hv (HashiCorp Vault) | kv (Azure Key Vault) | none."
+        type: string
+        required: false
+        default: "hv"
+      platform-client-id:
+        description: "Client ID de la GitHub App de plataforma (lee la configuración de platform-workflows)."
+        type: string
+        required: false
+        default: ""
+      dynatrace-app-id:
+        description: "Application ID de la app en Dynatrace. Vacío = no sube símbolos."
+        type: string
+        required: false
+        default: ""
+      crashlytics-app-id:
+        description: "Firebase App ID iOS para Crashlytics. Vacío = no sube dSYM a Crashlytics (la app debe incluir FirebaseCrashlytics)."
+        type: string
+        required: false
+        default: ""
+    secrets:
+      ARTIFACT_USERNAME:
+        description: "Usuario del registro de artefactos (vars.ARTIFACT_PROVIDER)."
+        required: false
+      ARTIFACT_PASSWORD:
+        description: "Password o token del registro de artefactos."
+        required: false
+      PLATFORM_APP_PRIVATE_KEY:
+        description: "Llave de la GitHub App de plataforma (con app-config)."
+        required: false
+      VAULT_ROLE_ID:
+        description: "AppRole Role ID de HashiCorp Vault (secrets-provider hv)."
+        required: false
+      VAULT_SECRET_ID:
+        description: "AppRole Secret ID de HashiCorp Vault (secrets-provider hv)."
+        required: false
+      AZURE_CLIENT_ID:
+        description: "Client ID de la identidad OIDC con Key Vault Secrets User (secrets-provider kv)."
+        required: false
+      AZURE_TENANT_ID:
+        description: "Tenant de Azure (secrets-provider kv)."
+        required: false
+      AZURE_SUBSCRIPTION_ID:
+        description: "Suscripción de Azure (secrets-provider kv)."
+        required: false
+      IOS_DIST_CERT_P12_BASE64:
+        description: "Certificado Apple Distribution .p12."
+        required: true
+      IOS_DIST_CERT_PASSWORD:
+        description: "Password del .p12."
+        required: true
+      IOS_APPSTORE_PROFILE_BASE64:
+        description: "Perfil App Store."
+        required: true
+      IOS_ADHOC_PROFILE_BASE64:
+        description: "Perfil Ad Hoc (opcional: Firebase / Kobiton)."
+        required: false
+    outputs:
+      artifact:
+        description: "Artifact con los IPA y build-info-ios.json."
+        value: ${{ jobs.package.outputs.artifact }}
+      has-dynatrace:
+        description: "true si hay símbolos para Dynatrace en el artifact symbols-ios."
+        value: ${{ jobs.package.outputs.has-dynatrace }}
+      has-crashlytics:
+        description: "true si hay símbolos para Firebase Crashlytics en el artifact symbols-ios."
+        value: ${{ jobs.package.outputs.has-crashlytics }}
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Build
+    runs-on: ${{ inputs.macos-runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      HAS_ADHOC: ${{ secrets.IOS_ADHOC_PROFILE_BASE64 != '' }}
+    outputs:
+      artifact: mobile-ios
+      has-dynatrace: ${{ inputs.dynatrace-app-id != '' && steps.ipa.outputs.dsyms-path != '' }}
+      has-crashlytics: ${{ inputs.crashlytics-app-id != '' && steps.ipa.outputs.dsyms-path != '' && steps.symbols.outputs.crashlytics == 'true' }}
+    steps:
+      - name: Validate inputs
+        env:
+          RUNNER_LABEL: ${{ inputs.macos-runner }}
+          VN: ${{ inputs.version-name }}
+          BN: ${{ inputs.build-number }}
+        run: |
+          set -euo pipefail
+          [[ "$VN" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version-name debe ser X.Y.Z"; exit 1; }
+          [[ "$BN" =~ ^[0-9]+$ ]] || { echo "::error::build-number debe ser entero"; exit 1; }
+          [[ "$RUNNER_LABEL" =~ ^[A-Za-z0-9._-]{1,60}$ ]] || { echo "::error::macos-runner inválido"; exit 1; }
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref }}
+      - name: Validate secrets-provider
+        shell: bash
+        env:
+          PROVIDER: ${{ inputs.secrets-provider }}
+        run: '[[ "$PROVIDER" =~ ^(hv|kv|none)$ ]] || { echo "::error::secrets-provider debe ser hv | kv | none"; exit 1; }'
+      - name: Platform config
+        uses: cvch29/platform-actions/shared/platform-config@main
+        with:
+          app-config: ${{ inputs.app-config }}
+          type: mobile-ios
+          environment: ${{ inputs.config-environment }}
+          platform-client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+      - name: Platform secrets · HashiCorp Vault
+        if: inputs.secrets-provider == 'hv'
+        uses: cvch29/platform-actions/shared/platform-secrets-hv@main
+        with:
+          app-config: ${{ inputs.app-config }}
+          type: mobile-ios
+          environment: ${{ inputs.config-environment }}
+          platform-client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+          vault-url: ${{ vars.VAULT_URL }}
+          vault-prefix: ${{ vars.VAULT_PREFIX }}
+          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
+          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+      - name: Platform secrets · Key Vault
+        if: inputs.secrets-provider == 'kv'
+        uses: cvch29/platform-actions/shared/platform-secrets-kv@main
+        with:
+          app-config: ${{ inputs.app-config }}
+          type: mobile-ios
+          environment: ${{ inputs.config-environment }}
+          platform-client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Artifact registry
+        id: artifacts
+        uses: cvch29/platform-actions/shared/artifact-registry@main
+        env:
+          ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
+          ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
+        with:
+          provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
+          url: ${{ vars.ARTIFACT_URL }}
+          repository: ${{ vars.ARTIFACT_REPOSITORY }}
+          technology: npm spm
+
+      - name: RN prebuild
+        uses: cvch29/platform-actions/domains/mobile/react-native/setup@main
+        with:
+          prebuild-platform: ios
+          cache: ${{ inputs.config-environment == 'desarrollo' && 'write' || inputs.config-environment == 'produccion' && 'none' || 'read' }}
+      - name: Setup iOS
+        uses: cvch29/platform-actions/domains/mobile/ios/setup@main
+        with:
+          working-directory: ios
+      - name: Build IPA (App Store)
+        id: ipa
+        uses: cvch29/platform-actions/domains/mobile/ios/build-release@main
+        with:
+          working-directory: ios
+          scheme: ${{ inputs.ios-scheme }}
+          bundle-id: ${{ inputs.bundle-id }}
+          team-id: ${{ inputs.apple-team-id }}
+          export-method: app-store-connect
+          version-name: ${{ inputs.version-name }}
+          build-number: ${{ inputs.build-number }}
+          certificate-p12-base64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+          certificate-password: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+          provisioning-profile-base64: ${{ secrets.IOS_APPSTORE_PROFILE_BASE64 }}
+          artifact-name: ios-appstore
+      - name: Build IPA (Ad Hoc)
+        id: adhoc
+        if: env.HAS_ADHOC == 'true'
+        uses: cvch29/platform-actions/domains/mobile/ios/build-release@main
+        with:
+          working-directory: ios
+          scheme: ${{ inputs.ios-scheme }}
+          bundle-id: ${{ inputs.bundle-id }}
+          team-id: ${{ inputs.apple-team-id }}
+          export-method: release-testing
+          version-name: ${{ inputs.version-name }}
+          build-number: ${{ inputs.build-number }}
+          certificate-p12-base64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+          certificate-password: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+          provisioning-profile-base64: ${{ secrets.IOS_ADHOC_PROFILE_BASE64 }}
+          artifact-name: ios-adhoc
+      - name: Package binaries
+        env:
+          VN: ${{ inputs.version-name }}
+          BN: ${{ inputs.build-number }}
+          BID: ${{ inputs.bundle-id }}
+          IPA: ${{ steps.ipa.outputs.ipa-path }}
+          ADHOC: ${{ steps.adhoc.outputs.ipa-path }}
+        run: |
+          set -euo pipefail
+          mkdir -p mobile-dist
+          cp "$IPA" mobile-dist/app-appstore.ipa
+          if [[ -n "$ADHOC" ]]; then cp "$ADHOC" mobile-dist/app-adhoc.ipa; fi
+          jq -n --arg v "$VN" --arg b "$BN" --arg id "$BID" --arg sha "$GITHUB_SHA" \
+            '{platform:"ios", versionName:$v, buildNumber:$b, bundleId:$id, commit:$sha}' > mobile-dist/build-info-ios.json
+          (cd mobile-dist && shasum -a 256 -- * > SHA256SUMS-ios)
+      - name: Chaos SDK guard
+        run: |
+          set -euo pipefail
+          for f in mobile-dist/*.ipa; do
+            files=$(unzip -Z1 "$f" | grep -ci 'MobileChaosSDK' || true)
+            BIN=$(unzip -Z1 "$f" | grep -E '^Payload/[^/]+\.app/[^/.]+$' | sed -n 1p)
+            n=$(unzip -p "$f" "$BIN" | LC_ALL=C grep -ac 'MobileChaosSDK' || true)
+            if (( ${files:-0} + ${n:-0} > 0 )); then
+              echo "::error::$(basename "$f") contiene mobile-chaos-sdk: el SDK solo puede estar en el build chaos"
+              exit 1
+            fi
+          done
+          echo "Chaos SDK guard: los IPA de tienda y Ad Hoc no contienen mobile-chaos-sdk" >> "$GITHUB_STEP_SUMMARY"
+      - name: App size
+        uses: cvch29/platform-actions/domains/mobile/app-size@main
+        with:
+          files: mobile-dist/app-appstore.ipa
+      - name: Store compliance
+        uses: cvch29/platform-actions/domains/mobile/store-compliance@main
+        with:
+          platform: ios
+          artifact-path: mobile-dist/app-appstore.ipa
+      - name: Upload binaries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mobile-ios
+          path: mobile-dist/
+          retention-days: 30
+          if-no-files-found: error
+      - name: Collect symbols
+        id: symbols
+        if: steps.ipa.outputs.dsyms-path != '' && (inputs.dynatrace-app-id != '' || inputs.crashlytics-app-id != '')
+        working-directory: ios
+        env:
+          DSYMS: ${{ steps.ipa.outputs.dsyms-path }}
+          CRASHLYTICS: ${{ inputs.crashlytics-app-id != '' }}
+        run: |
+          set -euo pipefail
+          OUT="$GITHUB_WORKSPACE/symbols-out"
+          mkdir -p "$OUT/dsyms"
+          cp -R "$GITHUB_WORKSPACE/$DSYMS"/. "$OUT/dsyms/"
+          if [[ "$CRASHLYTICS" == "true" ]]; then
+            UPLOADER=$(find Pods/FirebaseCrashlytics "$HOME/Library/Developer/Xcode/DerivedData" -type f -name upload-symbols \
+              \( -path '*FirebaseCrashlytics/upload-symbols' -o -path '*firebase-ios-sdk/Crashlytics/upload-symbols' \) 2>/dev/null | head -1 || true)
+            PLIST=$(find . -name GoogleService-Info.plist -not -path './Pods/*' -not -path './build/*' 2>/dev/null | head -1 || true)
+            if [[ -n "$UPLOADER" && -n "$PLIST" ]]; then
+              mkdir -p "$OUT/crashlytics/FirebaseCrashlytics"
+              cp "$UPLOADER" "$OUT/crashlytics/FirebaseCrashlytics/upload-symbols"
+              cp "$PLIST" "$OUT/crashlytics/GoogleService-Info.plist"
+              echo "crashlytics=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "::warning::crashlytics-app-id sin FirebaseCrashlytics (upload-symbols) o sin GoogleService-Info.plist: no se suben dSYM a Crashlytics"
+            fi
+          fi
+      - name: Upload symbols
+        if: steps.symbols.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: symbols-ios
+          path: symbols-out/
+          retention-days: 7
+          if-no-files-found: error

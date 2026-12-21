@@ -1019,6 +1019,7 @@ def mobile_build_job(platform, framework, job, cond=None, symbols=True, needs='v
     prod = f"\n      ref: {ref}" if ref else ''
     chaos_in = f"\n      chaos-build: {E('inputs.chaos-sdk')}" if chaos else ''
     chaos_sec = [('CHAOS_SDK_KEY', 'CHAOS_SDK_KEY')] if chaos else []
+    package = f'mobile-react-native-{platform}-package' if framework == 'react-native' else f'mobile-{platform}-package'
     return f"""
   build-{platform}:
     name: Build {platform}
@@ -1027,9 +1028,8 @@ def mobile_build_job(platform, framework, job, cond=None, symbols=True, needs='v
       contents: read
       actions: read
       id-token: write
-    uses: {wf(f'mobile-{platform}-package')}
+    uses: {wf(package)}
     with:
-      framework: {framework}
       version-name: {E('needs.validation.outputs.version')}
       build-number: {E('needs.validation.outputs.build-number')}
       bundle-id: {E(BUNDLE[platform])}

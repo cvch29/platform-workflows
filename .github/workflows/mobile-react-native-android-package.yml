@@ -1,0 +1,277 @@
+name: mobile-react-native-android-package
+
+on:
+  workflow_call:
+    inputs:
+      version-name:
+        description: "Versión visible (X.Y.Z)."
+        type: string
+        required: true
+      build-number:
+        description: "versionCode."
+        type: string
+        required: true
+      bundle-id:
+        description: "applicationId."
+        type: string
+        required: true
+      ref:
+        description: "Ref a compilar (prod: tag vX.Y.Z certificado por QA). Vacío = el commit del run."
+        type: string
+        required: false
+        default: ""
+      app-config:
+        description: "Configuración de plataforma de la app (platform-workflows: env-vars/mobile-android.yml + env-vars/apps/<app-config>.yml y lo mismo en secrets-<proveedor>/). Vacío = no carga variables ni secretos de plataforma."
+        type: string
+        required: false
+        default: ""
+      config-environment:
+        description: "Ambiente de la configuración: desarrollo | calidad | produccion."
+        type: string
+        required: false
+        default: ""
+      secrets-provider:
+        description: "Origen de los secretos de la app: hv (HashiCorp Vault) | kv (Azure Key Vault) | none."
+        type: string
+        required: false
+        default: "hv"
+      platform-client-id:
+        description: "Client ID de la GitHub App de plataforma (lee la configuración de platform-workflows)."
+        type: string
+        required: false
+        default: ""
+      dynatrace-app-id:
+        description: "Application ID de la app en Dynatrace. Vacío = no sube símbolos."
+        type: string
+        required: false
+        default: ""
+      crashlytics-app-id:
+        description: "Firebase App ID Android para Crashlytics. Vacío = no sube símbolos a Crashlytics."
+        type: string
+        required: false
+        default: ""
+    secrets:
+      ARTIFACT_USERNAME:
+        description: "Usuario del registro de artefactos (vars.ARTIFACT_PROVIDER)."
+        required: false
+      ARTIFACT_PASSWORD:
+        description: "Password o token del registro de artefactos."
+        required: false
+      PLATFORM_APP_PRIVATE_KEY:
+        description: "Llave de la GitHub App de plataforma (con app-config)."
+        required: false
+      VAULT_ROLE_ID:
+        description: "AppRole Role ID de HashiCorp Vault (secrets-provider hv)."
+        required: false
+      VAULT_SECRET_ID:
+        description: "AppRole Secret ID de HashiCorp Vault (secrets-provider hv)."
+        required: false
+      AZURE_CLIENT_ID:
+        description: "Client ID de la identidad OIDC con Key Vault Secrets User (secrets-provider kv)."
+        required: false
+      AZURE_TENANT_ID:
+        description: "Tenant de Azure (secrets-provider kv)."
+        required: false
+      AZURE_SUBSCRIPTION_ID:
+        description: "Suscripción de Azure (secrets-provider kv)."
+        required: false
+      ANDROID_KEYSTORE_BASE64:
+        description: "Upload keystore. Alternativa si los secretos de plataforma (app-config) no lo entregan."
+        required: false
+      ANDROID_KEYSTORE_PASSWORD:
+        description: "Password del keystore. Alternativa si los secretos de plataforma (app-config) no lo entregan."
+        required: false
+      ANDROID_KEY_ALIAS:
+        description: "Alias de la llave. Alternativa si los secretos de plataforma (app-config) no lo entregan."
+        required: false
+      ANDROID_KEY_PASSWORD:
+        description: "Password de la llave. Alternativa si los secretos de plataforma (app-config) no lo entregan."
+        required: false
+    outputs:
+      artifact:
+        description: "Artifact con AAB, APK y build-info-android.json."
+        value: ${{ jobs.package.outputs.artifact }}
+      has-dynatrace:
+        description: "true si hay símbolos para Dynatrace en el artifact symbols-android."
+        value: ${{ jobs.package.outputs.has-dynatrace }}
+      has-crashlytics:
+        description: "true si hay símbolos para Firebase Crashlytics en el artifact symbols-android."
+        value: ${{ jobs.package.outputs.has-crashlytics }}
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Build
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      artifact: mobile-android
+      has-dynatrace: ${{ inputs.dynatrace-app-id != '' && steps.aab.outputs.mapping-path != '' }}
+      has-crashlytics: ${{ inputs.crashlytics-app-id != '' && steps.aab.outputs.mapping-path != '' && steps.aab.outputs.crashlytics-resource-path != '' }}
+    steps:
+      - name: Validate inputs
+        env:
+          VN: ${{ inputs.version-name }}
+          BN: ${{ inputs.build-number }}
+        run: |
+          set -euo pipefail
+          [[ "$VN" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version-name debe ser X.Y.Z"; exit 1; }
+          [[ "$BN" =~ ^[0-9]+$ ]] || { echo "::error::build-number debe ser entero"; exit 1; }
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref }}
+      - name: Validate secrets-provider
+        shell: bash
+        env:
+          PROVIDER: ${{ inputs.secrets-provider }}
+        run: '[[ "$PROVIDER" =~ ^(hv|kv|none)$ ]] || { echo "::error::secrets-provider debe ser hv | kv | none"; exit 1; }'
+      - name: Platform config
+        uses: cvch29/platform-actions/shared/platform-config@main
+        with:
+          app-config: ${{ inputs.app-config }}
+          type: mobile-android
+          environment: ${{ inputs.config-environment }}
+          platform-client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+      - name: Platform secrets · HashiCorp Vault
+        if: inputs.secrets-provider == 'hv'
+        uses: cvch29/platform-actions/shared/platform-secrets-hv@main
+        with:
+          app-config: ${{ inputs.app-config }}
+          type: mobile-android
+          environment: ${{ inputs.config-environment }}
+          platform-client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+          vault-url: ${{ vars.VAULT_URL }}
+          vault-prefix: ${{ vars.VAULT_PREFIX }}
+          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
+          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+      - name: Platform secrets · Key Vault
+        if: inputs.secrets-provider == 'kv'
+        uses: cvch29/platform-actions/shared/platform-secrets-kv@main
+        with:
+          app-config: ${{ inputs.app-config }}
+          type: mobile-android
+          environment: ${{ inputs.config-environment }}
+          platform-client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Artifact registry
+        id: artifacts
+        uses: cvch29/platform-actions/shared/artifact-registry@main
+        env:
+          ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
+          ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
+        with:
+          provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
+          url: ${{ vars.ARTIFACT_URL }}
+          repository: ${{ vars.ARTIFACT_REPOSITORY }}
+          technology: npm gradle
+
+      - name: RN prebuild
+        uses: cvch29/platform-actions/domains/mobile/react-native/setup@main
+        with:
+          prebuild-platform: android
+          cache: ${{ inputs.config-environment == 'desarrollo' && 'write' || inputs.config-environment == 'produccion' && 'none' || 'read' }}
+      - name: Setup Android
+        id: android
+        uses: cvch29/platform-actions/domains/mobile/android/setup@main
+        with:
+          working-directory: android
+          cache: ${{ inputs.config-environment == 'desarrollo' && 'write' || inputs.config-environment == 'produccion' && 'none' || 'read' }}
+      - name: Build AAB and APK
+        id: aab
+        uses: cvch29/platform-actions/domains/mobile/android/build-release@main
+        with:
+          gradle: ${{ steps.android.outputs.gradle }}
+          working-directory: android
+          version-name: ${{ inputs.version-name }}
+          version-code: ${{ inputs.build-number }}
+          keystore-file: ${{ env.ANDROID_STORE_FILE }}
+          keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          keystore-password: ${{ env.ANDROID_STORE_PWD || secrets.ANDROID_KEYSTORE_PASSWORD }}
+          key-alias: ${{ env.ANDROID_KEY_ALIAS || secrets.ANDROID_KEY_ALIAS }}
+          key-password: ${{ env.ANDROID_KEY_PWD || secrets.ANDROID_KEY_PASSWORD }}
+          artifact-name: android-binaries
+      - name: Package binaries
+        env:
+          VN: ${{ inputs.version-name }}
+          BN: ${{ inputs.build-number }}
+          BID: ${{ inputs.bundle-id }}
+          AAB: ${{ steps.aab.outputs.aab-path }}
+          APK: ${{ steps.aab.outputs.apk-path }}
+        run: |
+          set -euo pipefail
+          mkdir -p mobile-dist
+          cp "$AAB" mobile-dist/app-release.aab; cp "$APK" mobile-dist/app-release.apk
+          jq -n --arg v "$VN" --arg b "$BN" --arg id "$BID" --arg sha "$GITHUB_SHA" \
+            '{platform:"android", versionName:$v, buildNumber:$b, bundleId:$id, commit:$sha}' > mobile-dist/build-info-android.json
+          (cd mobile-dist && shasum -a 256 -- * > SHA256SUMS-android)
+      - name: Chaos SDK guard
+        env:
+          AAB: mobile-dist/app-release.aab
+          APK: mobile-dist/app-release.apk
+        run: |
+          set -euo pipefail
+          for f in "$APK" "$AAB"; do
+            n=$(unzip -Z1 "$f" | grep -E '(^|/)classes[0-9]*\.dex$' | while read -r dex; do unzip -p "$f" "$dex"; done | LC_ALL=C grep -ac 'Lcom/miorg/chaos/' || true)
+            if (( ${n:-0} > 0 )); then
+              echo "::error::$(basename "$f") contiene mobile-chaos-sdk: el SDK solo puede estar en el build chaos"
+              exit 1
+            fi
+          done
+          echo "Chaos SDK guard: el build release no contiene mobile-chaos-sdk" >> "$GITHUB_STEP_SUMMARY"
+      - name: App size
+        uses: cvch29/platform-actions/domains/mobile/app-size@main
+        with:
+          files: mobile-dist/app-release.aab mobile-dist/app-release.apk
+      - name: Store compliance
+        uses: cvch29/platform-actions/domains/mobile/store-compliance@main
+        with:
+          platform: android
+          artifact-path: mobile-dist/app-release.aab
+          min-target-sdk: ${{ vars.ANDROID_MIN_TARGET_SDK || '35' }}
+      - name: Upload binaries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mobile-android
+          path: mobile-dist/
+          retention-days: 30
+          if-no-files-found: error
+      - name: Collect symbols
+        id: symbols
+        if: steps.aab.outputs.mapping-path != '' && (inputs.dynatrace-app-id != '' || inputs.crashlytics-app-id != '')
+        env:
+          MAPPING: ${{ steps.aab.outputs.mapping-path }}
+          RES: ${{ steps.aab.outputs.crashlytics-resource-path }}
+          NATIVE: ${{ steps.aab.outputs.native-libs-path }}
+          CRASHLYTICS: ${{ inputs.crashlytics-app-id != '' }}
+        run: |
+          set -euo pipefail
+          mkdir -p symbols-out
+          cp "$MAPPING" symbols-out/mapping.txt
+          if [[ "$CRASHLYTICS" == "true" ]]; then
+            if [[ -n "$RES" ]]; then cp "$RES" symbols-out/crashlytics-mapping-id.xml
+            else echo "::warning::crashlytics-app-id sin el plugin de Gradle de Crashlytics (no hay mapping file id compilado): no se suben símbolos a Crashlytics"; fi
+            if [[ -n "$NATIVE" ]]; then cp -R "$NATIVE" symbols-out/native; fi
+          fi
+      - name: Upload symbols
+        if: steps.symbols.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: symbols-android
+          path: symbols-out/
+          retention-days: 7
+          if-no-files-found: error
