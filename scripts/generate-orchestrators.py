@@ -996,7 +996,7 @@ FIREBASE_APP = {p: f'inputs.firebase-app-id-{p} || needs.validation.outputs.fire
 ANDROID_PACKAGE_IN = inp('android-package', 'applicationId Android esperado. Vacío = el del APK compilado.', req=False, default='')
 FIREBASE_IN = {p: inp(f'firebase-app-id-{p}', f'Firebase App ID {n}. Vacío = variable FIREBASE_APP_ID_{p.upper()} del repo.', req=False, default='')
                for p, n in (('android', 'Android'), ('ios', 'iOS'))}
-BUILD_TASK_IN = inp('build-task', 'Tasks de Gradle del release, solo los permitidos por DevSecOps en platform-actions (android/build-release/allowed-tasks.txt). Vacío = :app:bundleRelease :app:assembleRelease. Debe ser el mismo en dev, release y prod.', req=False, default='')
+BUILD_TASK_IN = inp('build-task', 'Tasks de Gradle del release, solo los que DevSecOps permite para el ambiente, la tribu y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista. Debe ser el mismo en dev, release y prod.', req=False, default='')
 
 
 MOBILE_CONFIG_IN = APP_CONFIG_IN

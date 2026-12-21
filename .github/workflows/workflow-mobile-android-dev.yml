@@ -44,7 +44,7 @@ on:
         required: false
         default: ""
       build-task:
-        description: "Tasks de Gradle del release, solo los permitidos por DevSecOps en platform-actions (android/build-release/allowed-tasks.txt). Vacío = :app:bundleRelease :app:assembleRelease. Debe ser el mismo en dev, release y prod."
+        description: "Tasks de Gradle del release, solo los que DevSecOps permite para el ambiente, la tribu y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista. Debe ser el mismo en dev, release y prod."
         type: string
         required: false
         default: ""
