@@ -150,7 +150,7 @@ Los builds de mobile (`mobile-*-package`), microservicios (`backend-ms-{aks,ocp}
 
 Por plataforma hay un archivo base (`mobile-android.yml`, `mobile-ios.yml`) y, por app, `apps/<app>.yml`, que lo sobrescribe. Los pipelines móviles los cargan **antes de compilar** cuando el caller pasa `app-config: <app>` (y `secrets-provider: hv | kv | none`, default `hv`); el ambiente sale de la etapa: dev → `desarrollo`, release → `calidad`, prod → `produccion`. Se leen de `main` de este repo (o de `PLATFORM_CONFIG_REF`). En Android, si los secretos entregan `ANDROID_STORE_FILE` / `ANDROID_STORE_PWD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PWD`, se firman con ellos en vez de los secretos `ANDROID_KEYSTORE_*` de GitHub.
 
-Requisitos: **hv** → variables `VAULT_URL`, `VAULT_PREFIX` y secretos `VAULT_ROLE_ID`, `VAULT_SECRET_ID`; **kv** → secretos `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` de una identidad con *Key Vault Secrets User*. La App de plataforma necesita *Contents: read* sobre `platform-workflows`.
+Requisitos: **hv** → variables `VAULT_URL`, `VAULT_PREFIX` y un AppRole por ambiente, cada uno con una política de Vault que solo lea las rutas de su ambiente: secretos `DEV_VAULT_ROLE_ID` / `DEV_VAULT_SECRET_ID` (dev), `QA_VAULT_ROLE_ID` / `QA_VAULT_SECRET_ID` (release) y `PROD_VAULT_ROLE_ID` / `PROD_VAULT_SECRET_ID` (prod); **kv** → secretos `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` de una identidad con *Key Vault Secrets User*. La App de plataforma necesita *Contents: read* sobre `platform-workflows`.
 
 ### Versión certificada (tag final) y GitHub Release
 

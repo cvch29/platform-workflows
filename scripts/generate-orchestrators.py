@@ -169,7 +169,7 @@ def ms_build_job(version_expr, needs='[validation]', environments='dev', cond=No
       app-config: {E('inputs.app-config')}
       config-environment: {CONFIG_ENV[stage]}
       secrets-provider: {E('inputs.secrets-provider')}
-{secrets_block(ARTIFACT + PLAT + az + VAULT + PORT)}"""
+{secrets_block(ARTIFACT + PLAT + az + VAULT(stage) + PORT)}"""
 
 
 def ms_quality_job(cond=None):
@@ -400,7 +400,8 @@ def qa_signoff_job(kind, needs='[validation, gates]', cond="needs.gates.outputs.
 APP_CONFIG_IN = inp('app-config', 'Configuración de plataforma de la app en platform-workflows (env-vars/apps/<app-config>.yml, secrets-<proveedor>/apps/<app-config>.yml). Vacío = no carga variables ni secretos de plataforma.', req=False, default='') \
     + inp('secrets-provider', 'Origen de los secretos de la app: hv (HashiCorp Vault) | kv (Azure Key Vault) | none.', req=False, default='hv')
 CONFIG_ENV = {'dev': 'desarrollo', 'release': 'calidad', 'prod': 'produccion'}
-VAULT = [('VAULT_ROLE_ID', 'VAULT_ROLE_ID'), ('VAULT_SECRET_ID', 'VAULT_SECRET_ID')]
+VAULT_ENV = {'dev': 'DEV', 'release': 'QA', 'prod': 'PROD'}
+VAULT = lambda stage: [(s, f'{VAULT_ENV[stage]}_{s}') for s in ('VAULT_ROLE_ID', 'VAULT_SECRET_ID')]
 COMMON_SVC_IN = (inp('branching-strategy', 'Estrategia de ramas del repositorio (tbd | gitflow).')
                  + inp('service-name', 'Nombre del servicio (vacío = nombre del repositorio).', req=False, default=''))
 MS_IN = (inp('stack', 'Stack del microservicio (java | nodejs | golang).') + COMMON_SVC_IN + APP_CONFIG_IN
@@ -892,7 +893,7 @@ def fn_build_job(version_expr, cond=None, stage='dev'):
       config-environment: {CONFIG_ENV[stage]}
       secrets-provider: {E('inputs.secrets-provider')}
       platform-client-id: {CLIENT_ID}
-{secrets_block(ARTIFACT + PLAT + VAULT + AZ_NONPROD('AZURE_CLIENT_ID_CI'))}"""
+{secrets_block(ARTIFACT + PLAT + VAULT(stage) + AZ_NONPROD('AZURE_CLIENT_ID_CI'))}"""
 
 
 fn_dev = header(f"{NAMES['fn']}-dev", FN_IN) \
@@ -990,7 +991,7 @@ BUNDLE = {'android': 'inputs.android-package', 'ios': 'inputs.ios-bundle-id'}
 
 
 MOBILE_CONFIG_IN = APP_CONFIG_IN
-CONFIG_SECRETS = ['PLATFORM_APP_PRIVATE_KEY', 'VAULT_ROLE_ID', 'VAULT_SECRET_ID', 'AZURE_CLIENT_ID', 'AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID']
+CONFIG_SECRETS = ['AZURE_CLIENT_ID', 'AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID']
 
 
 MOBILE_SYMBOLS_IN = inp('dynatrace-app-id', 'Application ID de la app en Dynatrace (vacío = no sube símbolos).', req=False, default='') \
@@ -1038,7 +1039,7 @@ def mobile_build_job(platform, framework, stage, cond=None, symbols=True, needs=
       config-environment: {CONFIG_ENV[stage]}
       secrets-provider: {E('inputs.secrets-provider')}
       platform-client-id: {CLIENT_ID}
-{secrets_block([(s, s) for s in SIGN_SECRETS[platform] + CONFIG_SECRETS] + ARTIFACT + chaos_sec)}"""
+{secrets_block([(s, s) for s in SIGN_SECRETS[platform]] + PLAT + VAULT(stage) + [(s, s) for s in CONFIG_SECRETS] + ARTIFACT + chaos_sec)}"""
 
 
 def mobile_distribute_job(platform, stage, needs, build_expr="needs.validation.outputs.build-number", version_expr='needs.validation.outputs.version', binaries=True, firebase=True, extra='', symbols=False):
