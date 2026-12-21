@@ -21,7 +21,7 @@ on:
         description: "Máximo de líneas cambiadas permitidas en el PR (50-5000)."
         type: number
         required: false
-        default: 800
+        default: 1000
       require-signed-commits:
         description: "Exigir commits firmados y verificados."
         type: boolean
