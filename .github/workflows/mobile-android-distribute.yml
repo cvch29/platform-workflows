@@ -124,6 +124,7 @@ jobs:
     timeout-minutes: 20
     environment:
       name: ${{ inputs.job != 'prod' && inputs.job || '' }}
+      deployment: ${{ inputs.job == 'dev' }}
     permissions:
       contents: read
       id-token: write

@@ -525,7 +525,7 @@ jobs:
         run: |
           set -euo pipefail
           github_api() { bash "$GITHUB_API_SH" "$@"; }
-          ENVS="$ENVIRONMENT"; [[ "$JOB" != "release" ]] || ENVS="qa release"
+          ENVS="$ENVIRONMENT"; [[ "$JOB" != "release" ]] || ENVS="qa release-approval"; [[ "$JOB" != "prod" ]] || ENVS="prod prod-approval"
           for e in $ENVS; do
             if OUT=$(github_api "repos/$REPO/environments/$e" --silent 2>&1); then
               echo "Environment $e: OK"

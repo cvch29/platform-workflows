@@ -32,6 +32,9 @@ on:
       AZURE_CLIENT_ID:
         description: "Client ID OIDC."
         required: false
+      AZURE_CLIENT_SECRET:
+        description: "Client secret del service principal de AZURE_CLIENT_ID (solo con la variable AZURE_AUTH_TYPE = service-principal; si existe en el environment, prevalece)."
+        required: false
       AZURE_TENANT_ID:
         description: "Tenant ID."
         required: false
@@ -85,8 +88,9 @@ jobs:
         working-directory: ${{ inputs.directory }}
         env:
           SUITE: ${{ inputs.suite }}
-          ARM_USE_OIDC: "true"
+          ARM_USE_OIDC: ${{ (vars.AZURE_AUTH_TYPE || 'oidc') == 'oidc' }}
           ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          ARM_CLIENT_SECRET: ${{ vars.AZURE_AUTH_TYPE == 'service-principal' && secrets.AZURE_CLIENT_SECRET || '' }}
           ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
           TEST_LOCATION: ${{ inputs.location }}
@@ -103,7 +107,9 @@ jobs:
         if: always()
         uses: cvch29/platform-actions/shared/azure-login@main
         with:
+          auth-type: ${{ vars.AZURE_AUTH_TYPE || 'oidc' }}
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       - name: Clean up

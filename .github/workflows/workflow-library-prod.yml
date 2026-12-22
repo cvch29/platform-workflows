@@ -58,9 +58,24 @@ jobs:
       require-merged-to: ${{ inputs.require-merged-to }}
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
+  approval:
+    name: Approval
+    needs: validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment:
+      name: prod-approval
+      deployment: false
+    permissions: {}
+    steps:
+      - name: Approved
+        env:
+          WHAT: prod ${{ needs.validation.outputs.service-name }} ${{ needs.validation.outputs.final-tag }}
+        run: echo "### Aprobado · $WHAT" >> "$GITHUB_STEP_SUMMARY"
+
   change-open:
     name: Change (Ivanti)
-    needs: validation
+    needs: [validation, approval]
     permissions:
       contents: read
     uses: cvch29/platform-workflows/.github/workflows/platform-change.yml@main

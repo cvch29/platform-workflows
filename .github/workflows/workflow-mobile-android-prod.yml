@@ -84,23 +84,9 @@ jobs:
       require-merged-to: ${{ inputs.require-merged-to }}
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
-  change-open:
-    name: Change (Ivanti)
-    needs: validation
-    permissions:
-      contents: read
-    uses: cvch29/platform-workflows/.github/workflows/platform-change.yml@main
-    with:
-      operation: open
-      service-name: ${{ needs.validation.outputs.service-name }}
-      version: ${{ needs.validation.outputs.final-tag }}
-    secrets:
-      IVANTI_API_KEY: ${{ secrets.IVANTI_API_KEY }}
-      TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
-
   build-android:
     name: Build android
-    needs: [validation, change-open]
+    needs: validation
     permissions:
       contents: read
       actions: read
@@ -128,10 +114,40 @@ jobs:
       VAULT_ROLE_ID: ${{ secrets.PROD_VAULT_ROLE_ID }}
       VAULT_SECRET_ID: ${{ secrets.PROD_VAULT_SECRET_ID }}
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
       ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
+
+  approval:
+    name: Approval
+    needs: [validation, build-android]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment:
+      name: prod-approval
+      deployment: false
+    permissions: {}
+    steps:
+      - name: Approved
+        env:
+          WHAT: prod ${{ needs.validation.outputs.service-name }} ${{ needs.validation.outputs.final-tag }}
+        run: echo "### Aprobado · $WHAT" >> "$GITHUB_STEP_SUMMARY"
+
+  change-open:
+    name: Change (Ivanti)
+    needs: [validation, approval]
+    permissions:
+      contents: read
+    uses: cvch29/platform-workflows/.github/workflows/platform-change.yml@main
+    with:
+      operation: open
+      service-name: ${{ needs.validation.outputs.service-name }}
+      version: ${{ needs.validation.outputs.final-tag }}
+    secrets:
+      IVANTI_API_KEY: ${{ secrets.IVANTI_API_KEY }}
+      TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
 
   prod-android:
     name: Distribute prod android

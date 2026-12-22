@@ -88,6 +88,9 @@ on:
       AZURE_CLIENT_ID:
         description: "Client ID de la identidad OIDC con Key Vault Secrets User (secrets-provider kv)."
         required: false
+      AZURE_CLIENT_SECRET:
+        description: "Client secret del service principal de AZURE_CLIENT_ID (solo con la variable AZURE_AUTH_TYPE = service-principal; si existe en el environment, prevalece)."
+        required: false
       AZURE_TENANT_ID:
         description: "Tenant de Azure (secrets-provider kv)."
         required: false
@@ -125,6 +128,9 @@ jobs:
     name: Build
     runs-on: ${{ inputs.macos-runner }}
     timeout-minutes: 60
+    environment:
+      name: ${{ inputs.config-environment == 'produccion' && 'prod' || (inputs.config-environment == 'calidad' && 'qa' || (inputs.config-environment == 'desarrollo' && 'dev' || '')) }}
+      deployment: false
     permissions:
       contents: read
       id-token: write
@@ -198,7 +204,9 @@ jobs:
           platform-client-id: ${{ inputs.platform-client-id }}
           private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
           config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+          azure-auth-type: ${{ vars.AZURE_AUTH_TYPE || 'oidc' }}
           azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
           azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           azure-subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       - name: Artifact registry

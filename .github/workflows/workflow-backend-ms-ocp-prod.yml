@@ -121,6 +121,7 @@ jobs:
       ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_CI_PROD }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET_CI_PROD }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_PROD }}
       VAULT_ROLE_ID: ${{ secrets.PROD_VAULT_ROLE_ID }}
@@ -128,9 +129,24 @@ jobs:
       PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
       PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
 
+  approval:
+    name: Approval
+    needs: [validation, contracts-check, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment:
+      name: prod-approval
+      deployment: false
+    permissions: {}
+    steps:
+      - name: Approved
+        env:
+          WHAT: prod ${{ needs.validation.outputs.service-name }} ${{ needs.validation.outputs.final-tag }}
+        run: echo "### Aprobado · $WHAT" >> "$GITHUB_STEP_SUMMARY"
+
   change-open:
     name: Change (Ivanti)
-    needs: [validation, contracts-check, build]
+    needs: [validation, approval]
     permissions:
       contents: read
     uses: cvch29/platform-workflows/.github/workflows/platform-change.yml@main

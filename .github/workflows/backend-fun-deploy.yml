@@ -63,6 +63,9 @@ on:
       AZURE_CLIENT_ID:
         description: "Identidad OIDC con Website Contributor sobre las Function Apps (prod: secret del environment)."
         required: false
+      AZURE_CLIENT_SECRET:
+        description: "Client secret del service principal de AZURE_CLIENT_ID (solo con la variable AZURE_AUTH_TYPE = service-principal; si existe en el environment, prevalece)."
+        required: false
       AZURE_TENANT_ID:
         description: "Tenant ID."
         required: true
@@ -166,7 +169,9 @@ jobs:
       - name: Azure login
         uses: cvch29/platform-actions/shared/azure-login@main
         with:
+          auth-type: ${{ vars.AZURE_AUTH_TYPE || 'oidc' }}
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 

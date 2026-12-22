@@ -54,9 +54,24 @@ jobs:
       reason: ${{ inputs.reason }}
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
+  approval:
+    name: Approval
+    needs: validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment:
+      name: ${{ inputs.environment == 'prod' && 'prod-approval' || '' }}
+      deployment: false
+    permissions: {}
+    steps:
+      - name: Approved
+        env:
+          WHAT: rollback ${{ inputs.environment }} ${{ needs.validation.outputs.service-name }} ${{ inputs.target-version }}
+        run: echo "### Aprobado · $WHAT" >> "$GITHUB_STEP_SUMMARY"
+
   rollback:
     name: Rollback ${{ inputs.environment }}
-    needs: validation
+    needs: [validation, approval]
     permissions:
       contents: read
     uses: cvch29/platform-workflows/.github/workflows/backend-ms-ocp-deploy.yml@main

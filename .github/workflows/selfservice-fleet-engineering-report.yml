@@ -37,6 +37,7 @@ jobs:
           owner: ${{ needs.config.outputs.organization }}
           permission-actions: read
           permission-contents: read
+          permission-deployments: read
           permission-repository-custom-properties: read
       - name: GitHub API client
         uses: cvch29/platform-actions/shared/github-api@main
@@ -70,6 +71,6 @@ jobs:
         with:
           webhook-url: ${{ secrets.TEAMS_WEBHOOK_URL }}
           status: info
-          title: "Reporte de ingeniería (30 días): ${{ steps.dora.outputs.deploys }} despliegue(s) a producción"
+          title: "Reporte de ingeniería (30 días): ${{ steps.dora.outputs.deploys }} despliegue(s) exitoso(s) a producción"
           message: "Pruebas intermitentes detectadas: ${{ steps.flaky.outputs.count }}"
           facts: ${{ steps.dora.outputs.facts }}

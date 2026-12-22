@@ -88,9 +88,24 @@ jobs:
           jq -r '"build=\(.buildNumber)", "bundle-id=\(.bundleId // "")"' "bi/build-info-$PLATFORM.json" >> "$GITHUB_OUTPUT"
           echo "### Halt $PLATFORM v$VERSION" >> "$GITHUB_STEP_SUMMARY"
 
+  approval:
+    name: Approval
+    needs: [validation, resolve]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment:
+      name: prod-approval
+      deployment: false
+    permissions: {}
+    steps:
+      - name: Approved
+        env:
+          WHAT: halt ${{ inputs.platform }} v${{ inputs.version }}
+        run: echo "### Aprobado · $WHAT" >> "$GITHUB_STEP_SUMMARY"
+
   halt-android:
     name: Halt rollout android
-    needs: [validation, resolve]
+    needs: [validation, resolve, approval]
     if: inputs.platform == 'android'
     permissions:
       contents: read
@@ -111,7 +126,7 @@ jobs:
 
   halt-ios:
     name: Halt rollout ios
-    needs: [validation, resolve]
+    needs: [validation, resolve, approval]
     if: inputs.platform == 'ios'
     permissions:
       contents: read

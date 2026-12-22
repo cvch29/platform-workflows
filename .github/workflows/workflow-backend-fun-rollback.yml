@@ -89,9 +89,24 @@ jobs:
           echo "source=$SOURCE" >> "$GITHUB_OUTPUT"
           echo "### Rollback $ENVIRONMENT: $SOURCE ${TARGET:-swap}" >> "$GITHUB_STEP_SUMMARY"
 
+  approval:
+    name: Approval
+    needs: [validation, resolve]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment:
+      name: ${{ inputs.environment == 'prod' && 'prod-approval' || '' }}
+      deployment: false
+    permissions: {}
+    steps:
+      - name: Approved
+        env:
+          WHAT: rollback ${{ inputs.environment }} ${{ needs.validation.outputs.service-name }} ${{ inputs.target-version }}
+        run: echo "### Aprobado · $WHAT" >> "$GITHUB_STEP_SUMMARY"
+
   rollback:
     name: Rollback ${{ inputs.environment }}
-    needs: [validation, resolve]
+    needs: [validation, resolve, approval]
     permissions:
       contents: read
       id-token: write
@@ -109,6 +124,7 @@ jobs:
       port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
       AZURE_CLIENT_ID: ${{ inputs.environment == 'qa' && secrets.AZURE_CLIENT_ID_QA || (inputs.environment == 'dev' && secrets.AZURE_CLIENT_ID_DEV || '') }}
+      AZURE_CLIENT_SECRET: ${{ inputs.environment == 'qa' && secrets.AZURE_CLIENT_SECRET_QA || (inputs.environment == 'dev' && secrets.AZURE_CLIENT_SECRET_DEV || '') }}
       AZURE_SUBSCRIPTION_ID: ${{ inputs.environment != 'prod' && secrets.AZURE_SUBSCRIPTION_ID_NONPROD || '' }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}

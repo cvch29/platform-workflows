@@ -33,6 +33,9 @@ on:
       AZURE_CLIENT_ID:
         description: "Client ID con permisos de import en ACR (artifact-kind image)."
         required: false
+      AZURE_CLIENT_SECRET:
+        description: "Client secret del service principal de AZURE_CLIENT_ID (solo con la variable AZURE_AUTH_TYPE = service-principal; si existe en el environment, prevalece)."
+        required: false
       AZURE_TENANT_ID:
         description: "Tenant ID."
         required: false
@@ -61,7 +64,9 @@ jobs:
     name: QA sign-off · ${{ inputs.tag }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    environment: release
+    environment:
+      name: release-approval
+      deployment: false
     permissions:
       contents: read
       id-token: write

@@ -71,9 +71,10 @@ def secrets_block(items):
     return '    secrets:\n' + ''.join(f'      {k}: {E("secrets." + v)}\n' for k, v in items)
 
 
-AZ_NONPROD = lambda client: [('AZURE_CLIENT_ID', client), ('AZURE_TENANT_ID', 'AZURE_TENANT_ID'),
+AZ_SECRET = lambda client: ('AZURE_CLIENT_SECRET', client.replace('AZURE_CLIENT_ID', 'AZURE_CLIENT_SECRET'))
+AZ_NONPROD = lambda client: [('AZURE_CLIENT_ID', client), AZ_SECRET(client), ('AZURE_TENANT_ID', 'AZURE_TENANT_ID'),
                              ('AZURE_SUBSCRIPTION_ID', 'AZURE_SUBSCRIPTION_ID_NONPROD')]
-AZ_PROD = lambda client: [('AZURE_CLIENT_ID', client), ('AZURE_TENANT_ID', 'AZURE_TENANT_ID'),
+AZ_PROD = lambda client: [('AZURE_CLIENT_ID', client), AZ_SECRET(client), ('AZURE_TENANT_ID', 'AZURE_TENANT_ID'),
                           ('AZURE_SUBSCRIPTION_ID', 'AZURE_SUBSCRIPTION_ID_PROD')]
 PLAT = [('PLATFORM_APP_PRIVATE_KEY', 'PLATFORM_APP_PRIVATE_KEY')]
 PORT = [('PORT_CLIENT_ID', 'PORT_CLIENT_ID'), ('PORT_CLIENT_SECRET', 'PORT_CLIENT_SECRET')]
@@ -374,7 +375,7 @@ def tag_rc_job(needs, assets_artifact='', kind='image'):
 
 
 def qa_signoff_job(kind, needs='[validation, gates]', cond="needs.gates.outputs.passed == 'true'"):
-    """Último job de TODO release: gates en verde -> aprobación de QA (environment release) -> tag final vX.Y.Z
+    """Último job de TODO release: gates en verde -> aprobación de QA (environment release-approval) -> tag final vX.Y.Z
     sobre el commit del rc (Function / móvil: con los assets del rc) y Release en pre-release (App de plataforma).
     El tag final es la versión certificada: workflow-*-prod solo despliega esos tags."""
     c = f'\n    if: {cond}' if cond else ''
@@ -631,6 +632,26 @@ def change_open_job(needs='validation'):
 {secrets_block([('IVANTI_API_KEY', 'IVANTI_API_KEY'), ('TEAMS_WEBHOOK_URL', 'TEAMS_WEBHOOK_URL')])}"""
 
 
+def approval_job(needs, what, env='prod-approval'):
+    """Única aprobación de prod: el environment prod-approval tiene los reviewers; build, package y deploy usan prod sin reviewers."""
+    return f"""
+  approval:
+    name: Approval
+    needs: {needs}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment:
+      name: {env}
+      deployment: false
+    permissions: {{}}
+    steps:
+      - name: Approved
+        env:
+          WHAT: {what}
+        run: echo "### Aprobado · $WHAT" >> "$GITHUB_STEP_SUMMARY"
+"""
+
+
 def change_close_job(deploys):
     """Cierra el cambio con el resultado de los jobs de deploy de prod y avisa por Teams si falló o no se ejecutó."""
     r = lambda v: ' || '.join(f"needs.{d}.result == '{v}'" for d in deploys)
@@ -713,7 +734,8 @@ ms_prod_in = inp('stack', 'java | nodejs | golang.') + MS_BUILD_TASK_IN + PROD_C
     + inp('openapi-path', 'Contrato OpenAPI (vacío = sin APIM).', req=False, default='') + inp('api-path', 'Sufijo público en APIM.', req=False, default='')
 ms_prod = header(f"{NAMES['aks']}-prod", ms_prod_in) + prod_validation('ms') + contracts_job('check') \
     + ms_build_job(E('needs.validation.outputs.final-tag'), environments='prod', ref=E('needs.validation.outputs.final-tag'), job='prod') \
-    + change_open_job('[validation, contracts-check, build]') \
+    + approval_job('[validation, contracts-check, build]', f"prod {C('service-name')} {C('final-tag')}") \
+    + change_open_job('[validation, approval]') \
     + ms_deploy_job('deploy-prod', 'Deploy prod', 'prod', '[validation, change-open]', E('needs.validation.outputs.final-tag'), None) \
     + api_publish_job('api-prod', 'prod', '[validation, deploy-prod]', f"http://{C('service-name')}.{E('inputs.namespace')}.svc.cluster.local:{E('inputs.service-port')}", E('needs.validation.outputs.final-tag'), None) \
     + publish_job('image', PUBLISH_NEEDS_BACKEND, PUBLISH_IF_BACKEND) + contracts_job('record') + change_close_job(['deploy-prod']) \
@@ -762,10 +784,10 @@ ms_rb = header(f"{NAMES['aks']}-rollback", ms_rb_in) + rollback_validation('ms')
           service-name: {C('service-name')}
           target-version: {E('inputs.target-version')}
           github-token: {E('steps.token.outputs.token')}
-
+""" + approval_job('[validation, resolve]', f"rollback {E('inputs.environment')} {C('service-name')} {E('needs.resolve.outputs.target-tag')}", E("inputs.environment == 'prod' && 'prod-approval' || ''")) + f"""
   rollback:
     name: Rollback {E('inputs.environment')}
-    needs: [validation, resolve]
+    needs: [validation, resolve, approval]
     permissions:
       contents: read
       id-token: write
@@ -786,6 +808,7 @@ ms_rb = header(f"{NAMES['aks']}-rollback", ms_rb_in) + rollback_validation('ms')
       port-enabled: {E("needs.validation.outputs.port-enabled == 'true'")}
     secrets:
       AZURE_CLIENT_ID: {E("inputs.environment == 'qa' && secrets.AZURE_CLIENT_ID_QA || (inputs.environment == 'dev' && secrets.AZURE_CLIENT_ID_DEV || '')")}
+      AZURE_CLIENT_SECRET: {E("inputs.environment == 'qa' && secrets.AZURE_CLIENT_SECRET_QA || (inputs.environment == 'dev' && secrets.AZURE_CLIENT_SECRET_DEV || '')")}
       AZURE_SUBSCRIPTION_ID: {E("inputs.environment != 'prod' && secrets.AZURE_SUBSCRIPTION_ID_NONPROD || ''")}
       AZURE_TENANT_ID: {E('secrets.AZURE_TENANT_ID')}
       PLATFORM_APP_PRIVATE_KEY: {E('secrets.PLATFORM_APP_PRIVATE_KEY')}
@@ -841,7 +864,8 @@ ocp_prod_in = inp('stack', 'java | nodejs | golang.') + MS_BUILD_TASK_IN + PROD_
     + inp('service-port', 'Puerto del Service.', 'number', False, '8080') + inp('test-suite', 'Suite Karate (vacío = service-name).', req=False, default='')
 ocp_prod = header(f"{NAMES['ocp']}-prod", ocp_prod_in) + prod_validation('ms') + contracts_job('check') \
     + ms_build_job(E('needs.validation.outputs.final-tag'), environments='prod', target='ocp', ref=E('needs.validation.outputs.final-tag'), job='prod') \
-    + change_open_job('[validation, contracts-check, build]') \
+    + approval_job('[validation, contracts-check, build]', f"prod {C('service-name')} {C('final-tag')}") \
+    + change_open_job('[validation, approval]') \
     + ocp_deploy_job('deploy-prod', 'prod', '[validation, change-open]', E('needs.validation.outputs.final-tag')) \
     + publish_job('image', '[validation, deploy-prod]', "needs.deploy-prod.result == 'success'") + contracts_job('record') + change_close_job(['deploy-prod']) \
     + backmerge_job('[validation, deploy-prod]')
@@ -852,7 +876,8 @@ ocp_rb_in = (inp('environment', 'Ambiente a revertir (dev | qa | prod).') + inp(
              + inp('namespace', 'Proyecto (namespace) en OCP.') + inp('service-port', 'Puerto del Service.', 'number', False, '8080')
              + inp('test-suite', 'Suite Karate (vacío = service-name).', req=False, default=''))
 ocp_rb = header(f"{NAMES['ocp']}-rollback", ocp_rb_in) + rollback_validation('ms') \
-    + ocp_deploy_job('rollback', E('inputs.environment'), 'validation', E('inputs.target-version'), change='rollback')
+    + approval_job('validation', f"rollback {E('inputs.environment')} {C('service-name')} {E('inputs.target-version')}", E("inputs.environment == 'prod' && 'prod-approval' || ''")) \
+    + ocp_deploy_job('rollback', E('inputs.environment'), '[validation, approval]', E('inputs.target-version'), change='rollback')
 open(f"{OUT}/{NAMES['ocp']}-rollback.yml", 'w').write(ocp_rb)
 
 
@@ -936,7 +961,8 @@ open(f"{OUT}/{NAMES['fn']}-release.yml", 'w').write(fn_rel)
 
 fn_prod_in = PROD_COMMON_IN + inp('test-suite', 'Suite Karate (vacío = service-name).', req=False, default='') \
     + inp('openapi-path', 'Contrato OpenAPI (vacío = sin APIM).', req=False, default='') + inp('api-path', 'Sufijo público en APIM.', req=False, default='')
-fn_prod = header(f"{NAMES['fn']}-prod", fn_prod_in) + prod_validation('fn', stack=False) + change_open_job() \
+fn_prod = header(f"{NAMES['fn']}-prod", fn_prod_in) + prod_validation('fn', stack=False) \
+    + approval_job('validation', f"prod {C('service-name')} {C('final-tag')}") + change_open_job('[validation, approval]') \
     + fn_deploy_job('deploy-prod', 'prod', '[validation, change-open]', E('needs.validation.outputs.final-tag'), 'release', None) \
     + api_publish_job('api-prod', 'prod', '[validation, deploy-prod]', E('needs.deploy-prod.outputs.url'), E('needs.validation.outputs.final-tag'), None) \
     + publish_job('assets', PUBLISH_NEEDS_BACKEND, PUBLISH_IF_BACKEND) + change_close_job(['deploy-prod']) \
@@ -989,10 +1015,12 @@ fn_rb = header(f"{NAMES['fn']}-rollback", fn_rb_in) + rollback_validation('fn') 
           fi
           echo "source=$SOURCE" >> "$GITHUB_OUTPUT"
           echo "### Rollback $ENVIRONMENT: $SOURCE ${{TARGET:-swap}}" >> "$GITHUB_STEP_SUMMARY"
-""" + fn_deploy_job('rollback', E('inputs.environment'), '[validation, resolve]', E("inputs.target-version || 'swap'"), E('needs.resolve.outputs.source'), None, 'rollback').replace(
+""" + approval_job('[validation, resolve]', f"rollback {E('inputs.environment')} {C('service-name')} {E('inputs.target-version')}", E("inputs.environment == 'prod' && 'prod-approval' || ''")) \
+    + fn_deploy_job('rollback', E('inputs.environment'), '[validation, resolve, approval]', E("inputs.target-version || 'swap'"), E('needs.resolve.outputs.source'), None, 'rollback').replace(
     f"""    secrets:
       AZURE_TENANT_ID""", f"""    secrets:
       AZURE_CLIENT_ID: {E("inputs.environment == 'qa' && secrets.AZURE_CLIENT_ID_QA || (inputs.environment == 'dev' && secrets.AZURE_CLIENT_ID_DEV || '')")}
+      AZURE_CLIENT_SECRET: {E("inputs.environment == 'qa' && secrets.AZURE_CLIENT_SECRET_QA || (inputs.environment == 'dev' && secrets.AZURE_CLIENT_SECRET_DEV || '')")}
       AZURE_SUBSCRIPTION_ID: {E("inputs.environment != 'prod' && secrets.AZURE_SUBSCRIPTION_ID_NONPROD || ''")}
       AZURE_TENANT_ID""")
 open(f"{OUT}/{NAMES['fn']}-rollback.yml", 'w').write(fn_rb)
@@ -1013,7 +1041,7 @@ FIREBASE_IN = {p: inp(f'firebase-app-id-{p}', f'Firebase App ID {n}. Vacío = va
 
 
 MOBILE_CONFIG_IN = APP_CONFIG_IN
-CONFIG_SECRETS = ['AZURE_CLIENT_ID', 'AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID']
+CONFIG_SECRETS = ['AZURE_CLIENT_ID', 'AZURE_CLIENT_SECRET', 'AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID']
 
 
 MOBILE_SYMBOLS_IN = inp('dynatrace-app-id', 'Application ID de la app en Dynatrace. Vacío = variable DYNATRACE_APP_ID del repo; sin ninguna no sube símbolos.', req=False, default='') \
@@ -1150,7 +1178,7 @@ def halt_job(platform, multi):
     return f"""
   halt-{platform}:
     name: Halt rollout {platform}
-    needs: [validation, resolve]{cond}
+    needs: [validation, resolve, approval]{cond}
     permissions:
       contents: read
       id-token: write
@@ -1260,9 +1288,11 @@ def gen_mobile(stack):
            + FIREBASE_IN['ios'] if has_ios else '')
     prod_jobs = ', '.join(f'prod-{p}' for p in plats)
     publish_if = PUBLISH_IF_MOBILE if len(plats) > 1 else f"needs.prod-{plats[0]}.result == 'success'"
-    prod = header(f'{N}-prod', prod_in) + prod_validation('mobile', stack=stack) + change_open_job() \
-        + ''.join(mobile_build_job(p, framework, 'prod', needs='[validation, change-open]',
+    builds = ', '.join(f'build-{p}' for p in plats)
+    prod = header(f'{N}-prod', prod_in) + prod_validation('mobile', stack=stack) \
+        + ''.join(mobile_build_job(p, framework, 'prod', needs='validation',
                                    ref=E('needs.validation.outputs.final-tag')) for p in plats) \
+        + approval_job(f'[validation, {builds}]', f"prod {C('service-name')} {C('final-tag')}") + change_open_job('[validation, approval]') \
         + ''.join(mobile_distribute_job(p, 'prod', f'[validation, change-open, build-{p}]', 'needs.validation.outputs.build-number',
                                         'needs.validation.outputs.version', True, False,
                                         extra=(f"\n      play-rollout: {E('inputs.play-rollout')}" if p == 'android' else ''), symbols=True)
@@ -1318,7 +1348,7 @@ def gen_mobile(stack):
           github_api release download "v$VERSION" --repo "$REPO" --pattern "build-info-$PLATFORM.json" --dir bi
           jq -r '"build=\\(.buildNumber)", "bundle-id=\\(.bundleId // "")"' "bi/build-info-$PLATFORM.json" >> "$GITHUB_OUTPUT"
           echo "### Halt $PLATFORM v$VERSION" >> "$GITHUB_STEP_SUMMARY"
-""" + ''.join(halt_job(p, multi) for p in plats)
+""" + approval_job('[validation, resolve]', f"halt {plat_expr} v{E('inputs.version')}") + ''.join(halt_job(p, multi) for p in plats)
     open(f'{OUT}/{N}-rollback.yml', 'w').write(rb)
 
 
@@ -1403,7 +1433,8 @@ lib_prod_in = LIB_STACK_IN + inp('release-tag', 'Versión certificada por QA a p
     + inp('service-name', 'Nombre de la librería (vacío = nombre del repositorio).', req=False, default='') \
     + inp('require-merged-to', 'Rama que debe contener el commit de la versión. Vacío = no validar.', req=False, default='') + LIB_TOOL_IN
 lib_prod = header(f"{NAMES['lib']}-prod", lib_prod_in) \
-    + prod_validation('library') + change_open_job() \
+    + prod_validation('library') \
+    + approval_job('validation', f"prod {C('service-name')} {C('final-tag')}") + change_open_job('[validation, approval]') \
     + lib_publish_job('publish-prod', 'Publish prod', 'prod', '[validation, change-open]', C('final-tag')) \
     + publish_job('package', '[validation, publish-prod]', "needs.publish-prod.result == 'success'") + change_close_job(['publish-prod'])
 open(f"{OUT}/{NAMES['lib']}-prod.yml", 'w').write(lib_prod)

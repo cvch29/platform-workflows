@@ -46,6 +46,9 @@ on:
       AZURE_CLIENT_ID:
         description: "Client ID OIDC con permisos sobre TestRun en el namespace k6."
         required: true
+      AZURE_CLIENT_SECRET:
+        description: "Client secret del service principal de AZURE_CLIENT_ID (solo con la variable AZURE_AUTH_TYPE = service-principal; si existe en el environment, prevalece)."
+        required: false
       AZURE_TENANT_ID:
         description: "Tenant ID."
         required: true

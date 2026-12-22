@@ -103,6 +103,9 @@ on:
       AZURE_CLIENT_ID:
         description: "Client ID con AcrPush (OIDC). Obligatorio si publish es true."
         required: false
+      AZURE_CLIENT_SECRET:
+        description: "Client secret del service principal de AZURE_CLIENT_ID (solo con la variable AZURE_AUTH_TYPE = service-principal; si existe en el environment, prevalece)."
+        required: false
       AZURE_TENANT_ID:
         description: "Tenant ID."
         required: false
@@ -124,6 +127,9 @@ jobs:
     name: Build · ${{ inputs.stack }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 45
+    environment:
+      name: ${{ inputs.config-environment == 'produccion' && 'prod' || (inputs.config-environment == 'calidad' && 'qa' || (inputs.config-environment == 'desarrollo' && 'dev' || '')) }}
+      deployment: false
     permissions:
       contents: read
       security-events: write
@@ -197,7 +203,9 @@ jobs:
           platform-client-id: ${{ inputs.platform-client-id }}
           private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
           config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+          azure-auth-type: ${{ vars.AZURE_AUTH_TYPE || 'oidc' }}
           azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
           azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           azure-subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       - name: Artifact registry

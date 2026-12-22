@@ -13,10 +13,10 @@ on:
         required: false
         default: "auto"
       environments:
-        description: "Environments a crear, separados por coma (dev, qa, release, prod)."
+        description: "Environments a crear, separados por coma (dev, qa, release-approval, prod; prod también crea prod-approval)."
         type: string
         required: false
-        default: "dev,qa,release,prod"
+        default: "dev,qa,release-approval,prod"
       requested-by:
         description: "Solo para Port: solicitante real."
         type: string
@@ -50,7 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$REPO" =~ ^[A-Za-z0-9_.-]{1,100}$ ]] || { echo "::error::repository inválido"; exit 1; }
-          [[ "$ENVS" =~ ^[a-z,\ ]{2,40}$ ]] || { echo "::error::environments inválido (ej. dev,qa,release,prod)"; exit 1; }
+          [[ "$ENVS" =~ ^[a-z,\ -]{2,60}$ ]] || { echo "::error::environments inválido (ej. dev,qa,release-approval,prod)"; exit 1; }
 
       - name: Token
         id: token
