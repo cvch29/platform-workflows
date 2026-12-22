@@ -76,4 +76,6 @@ jobs:
           repository: ${{ inputs.repository }}
           release-bypass-app-ids: ${{ needs.config.outputs.platform-app-id }}
           release-bypass-apps: ${{ needs.config.outputs.platform-app-slug }}
+          bypass-teams-pr: ${{ needs.config.outputs.admin-team }}
+          bypass-teams-always: ${{ needs.config.outputs.breakglass-team }}
           required-reviewers: ${{ needs.config.outputs.required-reviewers }}

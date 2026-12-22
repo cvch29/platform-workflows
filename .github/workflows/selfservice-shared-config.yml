@@ -22,6 +22,9 @@ on:
       admin-team:
         description: "Slug del equipo administrador de plataforma (variable SELFSERVICE_ADMIN_TEAM, default devsecops-glb)."
         value: ${{ jobs.resolve.outputs.admin-team }}
+      breakglass-team:
+        description: "Slug del equipo break-glass con bypass total (push directo) en main/develop y release/*/hotfix/* (variable SELFSERVICE_BREAKGLASS_TEAM). Vacío = nadie; el equipo admin tiene bypass solo vía PR."
+        value: ${{ jobs.resolve.outputs.breakglass-team }}
       security-team:
         description: "Slug del equipo global de seguridad (variable PLATFORM_SECURITY_TEAM, default security-glb)."
         value: ${{ jobs.resolve.outputs.security-team }}
@@ -86,6 +89,7 @@ jobs:
       organization: ${{ steps.cfg.outputs.organization }}
       client-id: ${{ steps.cfg.outputs.client-id }}
       admin-team: ${{ steps.cfg.outputs.admin-team }}
+      breakglass-team: ${{ steps.cfg.outputs.breakglass-team }}
       security-team: ${{ steps.cfg.outputs.security-team }}
       operator-team: ${{ steps.cfg.outputs.operator-team }}
       platform-app-slug: ${{ steps.cfg.outputs.platform-app-slug }}
@@ -111,6 +115,7 @@ jobs:
           OWNER: ${{ github.repository_owner }}
           CLIENT_ID: ${{ vars.SELFSERVICE_APP_CLIENT_ID || '' }}
           ADMIN_TEAM: ${{ vars.SELFSERVICE_ADMIN_TEAM || 'devsecops-glb' }}
+          BREAKGLASS_TEAM: ${{ vars.SELFSERVICE_BREAKGLASS_TEAM || '' }}
           SECURITY_TEAM: ${{ vars.PLATFORM_SECURITY_TEAM || 'security-glb' }}
           OPERATOR_TEAM: ${{ vars.PLATFORM_OPERATOR_TEAM || 'operator-glb' }}
           TRUSTED: ${{ vars.SELFSERVICE_TRUSTED_DISPATCHERS || '' }}
@@ -143,6 +148,8 @@ jobs:
           [[ "$CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::SELFSERVICE_APP_CLIENT_ID debe ser el Client ID de la App (empieza con Iv)"; exit 1; }
           [[ "$HAS_APP_KEY" == "true" ]] || { echo "::error::Falta el secreto SELFSERVICE_APP_PRIVATE_KEY"; exit 1; }
           [[ "$ADMIN_TEAM" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "::error::SELFSERVICE_ADMIN_TEAM inválido"; exit 1; }
+          [[ -z "$BREAKGLASS_TEAM" || "$BREAKGLASS_TEAM" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "::error::SELFSERVICE_BREAKGLASS_TEAM inválido"; exit 1; }
+          [[ "$BREAKGLASS_TEAM" != "$ADMIN_TEAM" ]] || { echo "::error::SELFSERVICE_BREAKGLASS_TEAM no puede ser el equipo admin: el break-glass debe estar vacío salvo emergencias"; exit 1; }
           [[ "$SECURITY_TEAM" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "::error::PLATFORM_SECURITY_TEAM inválido"; exit 1; }
           [[ "$OPERATOR_TEAM" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "::error::PLATFORM_OPERATOR_TEAM inválido"; exit 1; }
           [[ -z "$TRUSTED" || "$TRUSTED" =~ ^[A-Za-z0-9-]+(\[bot\])?(,[A-Za-z0-9-]+(\[bot\])?)*$ ]] || { echo "::error::SELFSERVICE_TRUSTED_DISPATCHERS inválido"; exit 1; }
@@ -164,7 +171,7 @@ jobs:
             *)    AKS_RG=""; AKS=""; FUNC_RG=""; FUNC_PLAN="" ;;
           esac
           {
-            echo "organization=$OWNER"; echo "client-id=$CLIENT_ID"; echo "admin-team=$ADMIN_TEAM"
+            echo "organization=$OWNER"; echo "client-id=$CLIENT_ID"; echo "admin-team=$ADMIN_TEAM"; echo "breakglass-team=$BREAKGLASS_TEAM"
             echo "security-team=$SECURITY_TEAM"; echo "operator-team=$OPERATOR_TEAM"
             echo "platform-app-slug=$PLATFORM_APP_SLUG"; echo "platform-app-id=$PLATFORM_APP_ID"; echo "required-reviewers=$REQUIRED_REVIEWERS"
             echo "trusted-dispatchers=$TRUSTED"; echo "template-prefix=$TEMPLATE_PREFIX"
