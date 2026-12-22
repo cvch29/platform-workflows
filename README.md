@@ -185,7 +185,8 @@ El tag `vX.Y.Z` se crea en el pipeline de **release**, después de los gates y d
 
 Integraciones (cada una se activa al definir su variable; sin ella el flujo no cambia):
 
-- **Jira** (`JIRA_BASE_URL`): las claves de ticket (`PROJ-123`) de los commits entre lo que está en prod (último Release publicado) y la nueva versión reciben en el sign-off de QA la fixVersion `<servicio>-vX.Y.Z` (se crea si falta), un comentario y la transición `JIRA_TRANSITION_QA`; al publicar prod, comentario, transición `JIRA_TRANSITION_PROD` y la versión marcada como liberada. Un error de Jira avisa pero no corta el release.
+- **Jira** (`JIRA_BASE_URL`): en el **PR**, `PR lint` valida en Jira los tickets del título y la rama (deben existir y no estar cerrados; si no, el PR falla; si Jira no responde, solo avisa). Las transiciones por PR y por despliegue se dejan a Jira Automation con los eventos de GitHub for Jira. En release, las claves de ticket (`PROJ-123`) de los commits entre lo que está en prod (último Release publicado) y la nueva versión reciben en el sign-off de QA la fixVersion `<servicio>-vX.Y.Z` (se crea si falta), un comentario y la transición `JIRA_TRANSITION_QA`; al publicar prod, comentario, transición `JIRA_TRANSITION_PROD` y la versión marcada como liberada. Un error de Jira avisa pero no corta el release.
+- **Panel de despliegues de Jira** (Jira Cloud): con la app **GitHub for Jira** instalada en la organización, cada ticket muestra sus PRs, builds y despliegues. Los despliegues salen de los Deployments de GitHub, que solo registran los jobs que despliegan (`dev`, `qa`, `prod`); los de build y aprobación usan `deployment: false` y no aparecen.
 - **Ivanti** (`IVANTI_BASE_URL`): `change-open` antes del deploy de prod y `change-close` después (`platform-change.yml`).
 - **Teams** (`TEAMS_WEBHOOK_URL`): sign-off de QA, prod publicado, prod fallido o no ejecutado, drift de Terraform y credenciales por vencer.
 

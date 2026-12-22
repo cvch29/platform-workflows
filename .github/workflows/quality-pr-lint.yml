@@ -32,6 +32,10 @@ on:
         type: boolean
         required: false
         default: true
+    secrets:
+      JIRA_API_TOKEN:
+        description: "API token (Jira Cloud, con JIRA_USER_EMAIL) o PAT (Data Center) de Jira. Vacío = sin Jira."
+        required: false
 
 permissions:
   contents: read
@@ -60,6 +64,17 @@ jobs:
           ticket-pattern: ${{ inputs.ticket-pattern }}
           max-changed-lines: ${{ inputs.max-changed-lines }}
           require-changelog: ${{ inputs.require-changelog }}
+
+      - name: Jira
+        if: vars.JIRA_BASE_URL != '' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+        uses: cvch29/platform-actions/shared/jira-sync@main
+        with:
+          base-url: ${{ vars.JIRA_BASE_URL }}
+          user-email: ${{ vars.JIRA_USER_EMAIL }}
+          api-token: ${{ secrets.JIRA_API_TOKEN }}
+          projects: ${{ vars.JIRA_PROJECT_KEYS }}
+          text: ${{ format('{0} {1}', github.event.pull_request.title, github.head_ref) }}
+          validate: "true"
 
       - name: Check commits
         continue-on-error: true

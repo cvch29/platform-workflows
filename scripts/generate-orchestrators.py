@@ -398,6 +398,7 @@ def qa_signoff_job(kind, needs='[validation, gates]', cond="needs.gates.outputs.
 {secrets_block(sec)}"""
 
 
+
 APP_CONFIG_IN = inp('app-config', 'Configuración de plataforma de la app en platform-workflows (env-vars/apps/<app-config>.yml, secrets-<proveedor>/apps/<app-config>.yml). Vacío = no carga variables ni secretos de plataforma.', req=False, default='') \
     + inp('secrets-provider', 'Origen de los secretos de la app: hv (HashiCorp Vault) | kv (Azure Key Vault) | none.', req=False, default='hv')
 CONFIG_ENV = {'dev': 'desarrollo', 'release': 'calidad', 'prod': 'produccion'}
@@ -448,6 +449,8 @@ PR_LINT_JOB = f"""
       ticket-pattern: {E('inputs.ticket-pattern')}
       max-changed-lines: {E('inputs.max-changed-lines')}
       require-signed-commits: {E('inputs.require-signed-commits')}
+    secrets:
+      JIRA_API_TOKEN: {E('secrets.JIRA_API_TOKEN')}
 """
 API_CONTRACT_JOB = f"""
   api-contract:
