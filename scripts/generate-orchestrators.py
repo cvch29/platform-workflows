@@ -472,6 +472,15 @@ def pr_security_job(ios_scheme=False):
     return job.rstrip('\n') + extra + '\n'
 
 
+PR_ANALYSIS_IF = E(f"!cancelled() && needs.validation.result == 'success' && (needs.pr-lint.result == 'success' || needs.pr-lint.result == 'skipped') && {APP_CHANGED}")
+
+
+def pr_after_lint(text):
+    old = f"    needs: validation\n    if: {APP_CHANGED}\n"
+    assert text.count(old) == 2
+    return text.replace(old, f"    needs: [validation, pr-lint]\n    if: {PR_ANALYSIS_IF}\n")
+
+
 PR_GATE_JOBS = {'validation': 'Validate', 'pr-lint': 'PR lint', 'quality': 'Quality', 'security': 'Security'}
 
 
@@ -507,6 +516,7 @@ ms_pr = header(f"{NAMES['aks']}-pr", inp('stack', 'Stack del microservicio (java
     + ms_quality_job(cond=APP_CHANGED) \
     + security_job('security-backend-ms', f"      stack: {E('inputs.stack')}\n") + API_CONTRACT_JOB \
     + pr_gate_job(['validation', 'pr-lint', 'quality', 'security'])
+ms_pr = pr_after_lint(ms_pr)
 open(f"{OUT}/{NAMES['aks']}-pr.yml", 'w').write(ms_pr)
 open(f"{OUT}/{NAMES['ocp']}-pr.yml", 'w').write(ms_pr.replace(f"name: {NAMES['aks']}-pr", f"name: {NAMES['ocp']}-pr", 1)
                                                 .replace("golang) · AKS.", "golang) · OpenShift (OCP).", 1))
@@ -529,7 +539,7 @@ fn_pr = header(f"{NAMES['fn']}-pr", inp('stack', 'Stack de la Function (python).
     + validation_job('pr', 'fn') + PR_LINT_JOB + FN_PR_BUILD \
     + security_job('security-backend-fun') + API_CONTRACT_JOB \
     + pr_gate_job(['validation', 'pr-lint', 'quality', 'security'])
-open(f"{OUT}/{NAMES['fn']}-pr.yml", 'w').write(fn_pr)
+open(f"{OUT}/{NAMES['fn']}-pr.yml", 'w').write(pr_after_lint(fn_pr))
 
 
 ms_dev = header(f"{NAMES['aks']}-dev", MS_IN) + validation_job('dev', 'ms') \
@@ -1226,7 +1236,7 @@ def gen_mobile(stack):
       platform-client-id: {CLIENT_ID}
 {secrets_block(SONAR + PLAT + ARTIFACT)}""" + security_job(f'security-mobile-{stack}', sec_with, 'write' if stack == 'android' else 'read', artifacts=True) \
         + pr_gate_job(['validation', 'pr-lint', 'quality', 'security'])
-    open(f'{OUT}/{N}-pr.yml', 'w').write(pr)
+    open(f'{OUT}/{N}-pr.yml', 'w').write(pr_after_lint(pr))
 
     dev = header(f'{N}-dev', IN) \
         + validation_job('dev', 'mobile', stack=stack) \
@@ -1408,7 +1418,7 @@ lib_pr = header(f"{NAMES['lib']}-pr", LIB_PR_IN) \
     + validation_job('pr', 'library') + PR_LINT_JOB + LIB_QUALITY_JOB \
     + security_job('security-library', f"      stack: {E('inputs.stack')}\n", artifacts=True) \
     + pr_gate_job(['validation', 'pr-lint', 'quality', 'security'])
-open(f"{OUT}/{NAMES['lib']}-pr.yml", 'w').write(lib_pr)
+open(f"{OUT}/{NAMES['lib']}-pr.yml", 'w').write(pr_after_lint(lib_pr))
 
 lib_dev = header(f"{NAMES['lib']}-dev", LIB_IN + inp('publish-dev', 'Publicar vX.Y.Z-dev.N en GitHub Packages en cada push a main.', 'boolean', False, 'true')) \
     + validation_job('dev', 'library') \
