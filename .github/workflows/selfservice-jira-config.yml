@@ -19,7 +19,7 @@ on:
         required: false
         default: ""
       project-lead:
-        description: "Solo create-project: accountId de Jira del responsable."
+        description: "Solo create-project: correo o accountId de Jira del responsable (vacío = la cuenta del token)."
         type: string
         required: false
         default: ""
