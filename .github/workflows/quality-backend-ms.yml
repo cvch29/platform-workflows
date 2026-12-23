@@ -84,7 +84,7 @@ jobs:
       sonar-quality-gate: ${{ steps.sonar.outputs.sonar-quality-gate }}
       sonar-dashboard-url: ${{ steps.sonar.outputs.sonar-dashboard-url }}
       sonar-summary: ${{ steps.sonar.outputs.sonar-summary }}
-    runs-on: ${{ inputs.runner }}
+    runs-on: sonar-01
     timeout-minutes: 45
     permissions:
       contents: read
