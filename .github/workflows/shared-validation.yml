@@ -364,7 +364,7 @@ jobs:
           RUNNER_LINUX: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
           MACOS_RUNNER: ${{ vars.MACOS_RUNNER || 'macos-15' }}
           SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL || 'https://sonarqube.mi-dominio.internal' }}
-          ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER || 'miacr.azurecr.io' }}
+          ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER || 'acrcvch29.azurecr.io' }}
           ACR_LOGIN_SERVER_PROD: ${{ vars.ACR_LOGIN_SERVER_PROD || '' }}
           PLATFORM_APP_CLIENT_ID: ${{ vars.PLATFORM_APP_CLIENT_ID || '' }}
           AKS_RG_DEV: ${{ vars.AKS_RESOURCE_GROUP_DEV || 'rg-aks-dev' }}
