@@ -54,18 +54,6 @@ on:
         required: false
         default: ""
     secrets:
-      AZURE_CLIENT_ID:
-        description: "Client ID de id-infra-plan-<ambiente> o id-infra-apply-<ambiente>."
-        required: false
-      AZURE_CLIENT_SECRET:
-        description: "Client secret del service principal de AZURE_CLIENT_ID (solo con la variable AZURE_AUTH_TYPE = service-principal; si existe en el environment, prevalece)."
-        required: false
-      AZURE_TENANT_ID:
-        description: "Tenant ID."
-        required: false
-      AZURE_SUBSCRIPTION_ID:
-        description: "Suscripción del ambiente."
-        required: false
       PLATFORM_APP_PRIVATE_KEY:
         description: "Llave privada de la GitHub App de plataforma (lectura del repositorio de módulos)."
         required: true
