@@ -556,7 +556,7 @@ REL_EXTRA = (inp('k6-script', 'Script k6 en platform-testing-automation.')
 ms_rel_in = MS_IN + REL_EXTRA + inp('qa-base-url', 'URL https del servicio en qa (DAST).') \
     + inp('chaos-probe-path', 'Endpoint de negocio a mantener durante el caos.', req=False, default='/actuator/health/readiness') \
     + inp('chaos-experiments', 'Lista JSON de plantillas Litmus.', req=False, default='["experiments/web-api/pod-delete.yaml","experiments/web-api/pod-cpu-hog.yaml","experiments/web-api/pod-network-latency.yaml"]')
-ms_rel = header(f"{NAMES['aks']}-release", ms_rel_in) \
+ms_rel = header(f"{NAMES['aks']}-qa", ms_rel_in) \
     + validation_job('release', 'ms') \
     + ms_build_job(E('needs.validation.outputs.tag'), environments='qa prod', job='release') \
     + tag_rc_job('[validation, build]', 'build-info-ms', 'assets') \
@@ -585,7 +585,7 @@ ms_rel = header(f"{NAMES['aks']}-release", ms_rel_in) \
     + dast_job('deploy-qa', E('inputs.qa-base-url')) \
     + gates_job('[validation, deploy-qa, regression-qa, performance-qa, chaos-qa, dast-qa]', ['regression-qa', 'performance-qa', 'chaos-qa', 'dast-qa']) \
     + qa_signoff_job('image')
-open(f"{OUT}/{NAMES['aks']}-release.yml", 'w').write(ms_rel)
+open(f"{OUT}/{NAMES['aks']}-qa.yml", 'w').write(ms_rel)
 
 PROD_RELEASE_IN = (inp('release-tag', 'Versión certificada por QA a desplegar (vX.Y.Z, creada por el sign-off de release). Vacío = el tag desde el que se ejecutó el workflow.', req=False, default='')
                    + inp('service-name', 'Nombre del servicio (vacío = nombre del repositorio).', req=False, default='')
@@ -863,7 +863,7 @@ ocp_dev = header(f"{NAMES['ocp']}-dev", OCP_IN) \
 open(f"{OUT}/{NAMES['ocp']}-dev.yml", 'w').write(ocp_dev)
 
 ocp_rel_in = OCP_IN + inp('qa-base-url', 'URL https del servicio en qa (DAST).')
-ocp_rel = header(f"{NAMES['ocp']}-release", ocp_rel_in) \
+ocp_rel = header(f"{NAMES['ocp']}-qa", ocp_rel_in) \
     + validation_job('release', 'ms') \
     + ms_build_job(E('needs.validation.outputs.tag'), environments='qa prod', target='ocp', job='release') \
     + tag_rc_job('[validation, build]', 'build-info-ms', 'assets') \
@@ -871,7 +871,7 @@ ocp_rel = header(f"{NAMES['ocp']}-release", ocp_rel_in) \
     + dast_job('deploy-qa', E('inputs.qa-base-url')) \
     + gates_job('[validation, deploy-qa, dast-qa]', ['dast-qa']) \
     + qa_signoff_job('image')
-open(f"{OUT}/{NAMES['ocp']}-release.yml", 'w').write(ocp_rel)
+open(f"{OUT}/{NAMES['ocp']}-qa.yml", 'w').write(ocp_rel)
 
 ocp_prod_in = inp('stack', 'java | nodejs | golang.') + MS_BUILD_TASK_IN + PROD_COMMON_IN + APP_CONFIG_IN + inp('namespace', 'Proyecto (namespace) del servicio en OCP.') \
     + inp('service-port', 'Puerto del Service.', 'number', False, '8080') + inp('test-suite', 'Suite Karate (vacío = service-name).', req=False, default='')
@@ -959,7 +959,7 @@ fn_dev = header(f"{NAMES['fn']}-dev", FN_IN) \
 open(f"{OUT}/{NAMES['fn']}-dev.yml", 'w').write(fn_dev)
 
 fn_rel_in = FN_IN + REL_EXTRA
-fn_rel = header(f"{NAMES['fn']}-release", fn_rel_in) \
+fn_rel = header(f"{NAMES['fn']}-qa", fn_rel_in) \
     + validation_job('release', 'fn') \
     + fn_build_job(E('needs.validation.outputs.tag'), job='release') \
     + tag_rc_job('[validation, build]', 'function-package', 'assets') \
@@ -970,7 +970,7 @@ fn_rel = header(f"{NAMES['fn']}-release", fn_rel_in) \
     + dast_job('deploy-qa', E('needs.deploy-qa.outputs.url')) \
     + gates_job('[validation, deploy-qa, regression-qa, performance-qa, dast-qa]', ['regression-qa', 'performance-qa', 'dast-qa']) \
     + qa_signoff_job('assets')
-open(f"{OUT}/{NAMES['fn']}-release.yml", 'w').write(fn_rel)
+open(f"{OUT}/{NAMES['fn']}-qa.yml", 'w').write(fn_rel)
 
 fn_prod_in = PROD_COMMON_IN + inp('test-suite', 'Suite Karate (vacío = service-name).', req=False, default='') \
     + inp('openapi-path', 'Contrato OpenAPI (vacío = sin APIM).', req=False, default='') + inp('api-path', 'Sufijo público en APIM.', req=False, default='')
@@ -1252,7 +1252,7 @@ def gen_mobile(stack):
         + (inp('play-rollout', 'Fracción inicial del rollout en Google Play (0.01-1.0).', req=False, default='0.1') if has_android else '')
     builds = ', '.join(f'build-{p}' for p in plats)
     gate_needs = ', '.join(['validation', 'tag-rc'] + [f'qa-{p}' for p in plats] + [f'e2e-{p}' for p in plats] + [f'chaos-{p}' for p in plats])
-    rel = header(f'{N}-release', rel_in) \
+    rel = header(f'{N}-qa', rel_in) \
         + validation_job('release', 'mobile', stack=stack) \
         + ''.join(mobile_build_job(p, framework, 'release', chaos=(framework == 'native')) for p in plats) \
         + f"""
@@ -1291,7 +1291,7 @@ def gen_mobile(stack):
           echo "passed=$P" >> "$GITHUB_OUTPUT"
           [[ "$P" == "true" ]] || {{ echo "::error::Gates de qa no aprobados"; exit 1; }}
 """ + qa_signoff_job('assets')
-    open(f'{OUT}/{N}-release.yml', 'w').write(rel)
+    open(f'{OUT}/{N}-qa.yml', 'w').write(rel)
 
     prod_in = PROD_COMMON_IN + MOBILE_CONFIG_IN + MOBILE_SYMBOLS_IN + android_task_in \
         + (ANDROID_PACKAGE_IN + FIREBASE_IN['android']
@@ -1426,7 +1426,7 @@ lib_dev = header(f"{NAMES['lib']}-dev", LIB_IN + inp('publish-dev', 'Publicar vX
     + CHERRY_PICK_JOB
 open(f"{OUT}/{NAMES['lib']}-dev.yml", 'w').write(lib_dev)
 
-lib_rel = header(f"{NAMES['lib']}-release", LIB_IN) \
+lib_rel = header(f"{NAMES['lib']}-qa", LIB_IN) \
     + validation_job('release', 'library') \
     + lib_publish_job('publish-rc', 'Publish rc', 'qa', 'validation', C('tag')) + f"""
   tag-rc:
@@ -1440,7 +1440,7 @@ lib_rel = header(f"{NAMES['lib']}-release", LIB_IN) \
       tag: {C('tag')}
       platform-client-id: {CLIENT_ID}
 {secrets_block(PLAT)}""" + qa_signoff_job('package', '[validation, tag-rc]', None)
-open(f"{OUT}/{NAMES['lib']}-release.yml", 'w').write(lib_rel)
+open(f"{OUT}/{NAMES['lib']}-qa.yml", 'w').write(lib_rel)
 
 lib_prod_in = LIB_STACK_IN + inp('release-tag', 'Versión certificada por QA a publicar (vX.Y.Z, creada por el sign-off de release). Vacío = el tag desde el que se ejecutó el workflow.', req=False, default='') \
     + inp('service-name', 'Nombre de la librería (vacío = nombre del repositorio).', req=False, default='') \

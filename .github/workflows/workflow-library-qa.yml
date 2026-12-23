@@ -1,4 +1,4 @@
-name: workflow-library-release
+name: workflow-library-qa
 
 on:
   workflow_call:

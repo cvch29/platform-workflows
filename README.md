@@ -3,7 +3,7 @@
 Toda la orquestación CI/CD vive aquí. Los repos de servicio solo tienen callers que invocan un **orquestador** con `secrets: inherit`; el orquestador arranca siempre con el job **`validation`** (`shared-validation.yml`) y luego llama a los **workflows de dominio**, que usan `platform-actions`.
 
 ```
-servicio/.github/workflows/{pr,dev,release,prod,rollback}.yml   (secrets: inherit)
+servicio/.github/workflows/workflow-{pr,dev,qa,prod,rollback}.yml   (secrets: inherit)
    └─> workflow-<familia>-<etapa>.yml                         orquestador
          ├─> validation   shared-validation.yml               ejecutor · ambiente · runner · versión · vars + secretos (secrets: inherit)
          ├─> pr-lint      quality-pr-lint.yml                 solo PR: título, rama origen, plantilla, commits
@@ -19,7 +19,7 @@ GitHub no admite subcarpetas en `.github/workflows`; el dominio va como prefijo 
 
 ## Orquestadores
 
-Nombre: `workflow-<familia>-<etapa>.yml`, etapa = `pr | dev | release | prod | rollback` (34 orquestadores; library tiene pr, dev, release y prod, sin rollback):
+Nombre: `workflow-<familia>-<etapa>.yml`, etapa = `pr | dev | qa | prod | rollback` (34 orquestadores; library tiene pr, dev, qa y prod, sin rollback):
 
 | Familia | Stacks | Destino | Seguridad (PR) |
 |---|---|---|---|
@@ -29,14 +29,14 @@ Nombre: `workflow-<familia>-<etapa>.yml`, etapa = `pr | dev | release | prod | r
 | `workflow-mobile-android-*` | Android nativo (stack fijo) | Play + Firebase | `security-mobile-android` (CodeQL compilando con Gradle) |
 | `workflow-mobile-ios-*` | iOS nativo (stack fijo) | App Store + Firebase | `security-mobile-ios` (runner macOS) |
 | `workflow-mobile-react-native-*` | React Native (Android + iOS) | Play + App Store + Firebase | `security-mobile-react-native` (JS/TS + Android nativo con Gradle) |
-| `workflow-library-{pr,dev,release,prod}` | maven · gradle · npm (input `stack`) · **solo TBD** | GitHub Packages del repositorio: rc `X.Y.Z-rc.N` · final `X.Y.Z` (`-prod`, aprobación `prod-approval`) · `dev` (`X.Y.Z-dev.N` desde `main`) es **opcional**: hoy las librerías no lo usan | `security-library` |
+| `workflow-library-{pr,dev,qa,prod}` | maven · gradle · npm (input `stack`) · **solo TBD** | GitHub Packages del repositorio: rc `X.Y.Z-rc.N` · final `X.Y.Z` (`-prod`, aprobación `prod-approval`) · `dev` (`X.Y.Z-dev.N` desde `main`) es **opcional**: hoy las librerías no lo usan | `security-library` |
 
 Los mobile ya no reciben `stack` ni `platform` (rollback): van fijos en cada orquestador; react-native mantiene `platform` en rollback. `play-rollout` solo existe donde hay Android.
 
 **Mismo modelo en TBD y GitFlow, en todas las familias (incluidas librerías):**
 
 ```
-workflow-release.yml  release/X.Y.Z | hotfix/X.Y.Z → rc vX.Y.Z-rc.N → qa → pruebas → gates
+workflow-qa.yml  release/X.Y.Z | hotfix/X.Y.Z → rc vX.Y.Z-rc.N → qa → pruebas → gates
              → QA sign-off (environment release-approval, aprueba QA) → tag vX.Y.Z + Release pre-release   = versión certificada
 workflow-prod.yml     manual, release-tag vX.Y.Z (o "Use workflow from" = el tag) → readiness → build → aprobación (prod-approval) → prod → Release Latest
 ```
@@ -166,7 +166,7 @@ La configuración de las apps vive versionada en este repo, con historial y revi
 | `secrets-hv/` | Qué secretos leer de HashiCorp Vault (`vault.path`) y cómo exponerlos (`env`, `output` text / file, `quoted`, `decoding: base64`) | `shared/load-secrets` |
 | `secrets-kv/` | Lo mismo para Azure Key Vault: `keyvault.names.<ambiente>` (o `keyvault.name`) y claves con guiones (Key Vault no admite `_`). Key Vault no tiene rutas: `keyvault.prefix` hace de ruta y el secreto leído es `<prefix>--<key>`. Android, iOS y Firebase comparten `kv-ncd-mobile-<env>` con los prefijos `android`, `ios` y `firebase`; una app puede usar `android--<app>` en `apps/<app>.yml`. Backend: `backend-ms.yml` (prefijo `backend`) y `backend-fun.yml` (`functions`) en `kv-ncd-backend-<env>`, y `apps/<servicio>.yml` con el nombre del servicio como prefijo; `shared--…` para lo común a varios servicios. Son ejemplos de secretos del pipeline (build y pruebas): los de runtime de los microservicios van en `secrets` del chart, con `platform.keyVault.prefix`. Las claves no pueden tener `--` ni empezar o terminar en guion. `prefix` en un secreto reemplaza al del archivo (`""` = sin prefijo, para un secreto común) | `shared/load-secrets-kv` |
 
-Los builds de mobile (`mobile-*-package`, nativos y React Native), microservicios (`backend-ms-{aks,ocp}-build`) y Functions (`backend-fun-build`) cargan esta configuración cuando el caller pasa `app-config: <app>`: las variables con `shared/platform-config` y los secretos según `secrets-provider` (`hv` → `shared/platform-secrets-hv`, `kv` → `shared/platform-secrets-kv`, `none` → solo variables), cada uno con solo sus inputs. La configuración es el archivo base del tipo (`mobile-android`, `mobile-ios`, `backend-ms`, `backend-fun`) + `apps/<app>.yml`, con el ambiente del job (dev → `desarrollo`, release → `calidad`, prod → `produccion`). Después, `shared/artifact-registry` configura el registro de artefactos solo con `provider`, `url`, `repository` (`vars.ARTIFACT_PROVIDER`, `ARTIFACT_URL`, `ARTIFACT_REPOSITORY`) y la `technology` del workflow (`maven`, `gradle`, `npm`, `pip`, `go`, `spm`; SwiftPM solo con JFrog); las credenciales van por entorno (`ARTIFACT_USERNAME` / `ARTIFACT_PASSWORD`), desde los secretos del repo o desde estos archivos.
+Los builds de mobile (`mobile-*-package`, nativos y React Native), microservicios (`backend-ms-{aks,ocp}-build`) y Functions (`backend-fun-build`) cargan esta configuración cuando el caller pasa `app-config: <app>`: las variables con `shared/platform-config` y los secretos según `secrets-provider` (`hv` → `shared/platform-secrets-hv`, `kv` → `shared/platform-secrets-kv`, `none` → solo variables), cada uno con solo sus inputs. La configuración es el archivo base del tipo (`mobile-android`, `mobile-ios`, `backend-ms`, `backend-fun`) + `apps/<app>.yml`, con el ambiente del job (dev → `desarrollo`, release → `calidad`, prod → `produccion`). Después, `shared/artifact-registry` configura el registro de artefactos solo con `provider`, `url`, `allow-http`, `repository` (`vars.ARTIFACT_PROVIDER`, `ARTIFACT_URL`, `ARTIFACT_ALLOW_HTTP`, `ARTIFACT_REPOSITORY`) y la `technology` del workflow (`maven`, `gradle`, `npm`, `pip`, `go`, `spm`; SwiftPM solo con JFrog); las credenciales van por entorno (`ARTIFACT_USERNAME` / `ARTIFACT_PASSWORD`), desde los secretos del repo o desde estos archivos.
 
 Por plataforma hay un archivo base (`mobile-android.yml`, `mobile-ios.yml`) y, por app, `apps/<app>.yml`, que lo sobrescribe. Los pipelines móviles los cargan **antes de compilar** cuando el caller pasa `app-config: <app>` (y `secrets-provider: hv | kv | none`, default `hv`); el ambiente sale de la etapa: dev → `desarrollo`, release → `calidad`, prod → `produccion`. Se leen de `main` de este repo (o de `PLATFORM_CONFIG_REF`). En Android, si los secretos entregan `ANDROID_STORE_FILE` / `ANDROID_STORE_PWD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PWD`, se firman con ellos en vez de los secretos `ANDROID_KEYSTORE_*` de GitHub.
 
@@ -216,7 +216,7 @@ En TBD los fixes van primero a `main`. Para llevar un fix a la rama de estabiliz
    - El commit lo crea la App por la API, así que queda firmado.
    - La entrada del CHANGELOG se copia bajo `## [X.Y.Z]` / `### Fixed` de la rama.
    - Si el ruleset rechaza el push (la App no está en su bypass), abre el PR `hotfix/<X.Y.Z>-pr-<N> → release/X.Y.Z` con auto-merge (squash), como con `on-clean: pr`.
-3. Ese push a `release/*` dispara `workflow-release.yml`, que genera el `rc.N+1`, y el flujo sigue: qa → gates → prod.
+3. Ese push a `release/*` dispara `workflow-qa.yml`, que genera el `rc.N+1`, y el flujo sigue: qa → gates → prod.
 
 No requiere ningún workflow extra en el repo del servicio: todo vive en los pipelines centrales.
 
@@ -228,7 +228,7 @@ No requiere ningún workflow extra en el repo del servicio: todo vive en los pip
 
 **A demanda: platform-selfservice → `github-repo-cherry-pick`** (repositorio + número del PR). Sirve si el label se puso después del merge, para reintentar o para elegir otra rama (`target-branch`). Corre con la App de selfservice, que no está en el bypass, así que siempre abre PR (`on-clean: pr`). Es idempotente: si el PR de cherry-pick ya existe o el cambio ya está en la rama, no hace nada.
 
-**Controles:** el commit directo pasa por *Check branch base* de `workflow-release.yml` (commit firmado de la App). En un PR `hotfix/* → release/*`, `pr-governance` exige al menos un commit con la marca `(cherry picked from commit <sha>)` y que cada sha marcado ya esté en `main`. Los commits sin marca encima (resolución de conflictos) se permiten y se listan para la revisión. En cualquier PR, bloquea marcas de conflicto sin resolver.
+**Controles:** el commit directo pasa por *Check branch base* de `workflow-qa.yml` (commit firmado de la App). En un PR `hotfix/* → release/*`, `pr-governance` exige al menos un commit con la marca `(cherry picked from commit <sha>)` y que cada sha marcado ya esté en `main`. Los commits sin marca encima (resolución de conflictos) se permiten y se listan para la revisión. En cualquier PR, bloquea marcas de conflicto sin resolver.
 
 **Excepción: bug que solo existe en la release.** Si en `main` ese código ya cambió y el fix no aplica, se abre un PR `fix/* → release/X.Y.Z` directo. `pr-governance` solo lo acepta con el label `release-only`, puesto por alguien con rol *maintain* o *admin* que no sea el autor del PR. Tras poner el label, se re-ejecuta el check (lee los labels en vivo).
 
@@ -243,7 +243,7 @@ No requiere ningún workflow extra en el repo del servicio: todo vive en los pip
 | GitFlow · `release` | `develop` | `release/X.Y.Z` | Por commits (igual que TBD) | Como TBD, con el PR `chore(release)` a `develop` |
 | GitFlow · `hotfix` | Tag publicado (en `main`) | `hotfix/X.Y.Z` | Patch siguiente | Sección vacía; los fixes entran por PR `fix/* → hotfix/X.Y.Z` |
 
-- La rama nueva dispara `workflow-release.yml`: `vX.Y.Z-rc.1` → qa → gates → prod.
+- La rama nueva dispara `workflow-qa.yml`: `vX.Y.Z-rc.1` → qa → gates → prod.
 - Hotfix de una versión en producción: release-cut `hotfix`, el fix a `main`, y `github-repo-cherry-pick` con `target-branch: release/X.Y.Z` (o el label `cherry-pick/X.Y.Z`). Cada cherry-pick genera el siguiente rc.
 - Rechaza versiones no mayores que la última publicada, ramas o tags `vX.Y.Z` ya existentes y un `[Unreleased]` vacío. Avisa si hay otras ramas release activas.
 - Si `version` se deja vacía y no hay versiones publicadas, usa la primera versión del CHANGELOG (primer release).

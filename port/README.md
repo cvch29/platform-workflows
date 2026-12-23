@@ -15,7 +15,7 @@ flowchart LR
 | Momento del pipeline | Workflow | Entidad |
 |---|---|---|
 | Imagen publicada (rc / dev) | `backend-ms-{aks|ocp}-build.yml` (job build, publish) | `release` · status `built`, digest, firmada, SBOM |
-| Gates de qa terminados | job `gates` de `workflow-backend-ms-aks-release` | `release` · regression, performance, chaos, dast |
+| Gates de qa terminados | job `gates` de `workflow-backend-ms-aks-qa` | `release` · regression, performance, chaos, dast |
 | Release final | `platform-release-publish.yml` | `release` · status `released`, promovida desde rc |
 | Cada despliegue o rollback | `backend-ms-aks-deploy.yml` · `backend-fun-deploy.yml` · `mobile-<plataforma>-distribute.yml` | `deployment` `<servicio>-<ambiente>` · versión, resultado y `changeType` |
 
@@ -26,6 +26,6 @@ El scorecard `release-readiness` clasifica cada release: Bronze (firma + SBOM), 
 1. Crear los blueprints en este orden: `service`, `release`, `deployment` (UI → Builder → Edit JSON, o `POST /v1/blueprints`).
 2. Crear el scorecard: `POST /v1/blueprints/release/scorecards` con `scorecards/release-readiness.json`.
 3. Instalar la integración GitHub de Port y aplicar `port-app-config.yml`.
-4. En cada repo de servicio: secrets `PORT_CLIENT_ID` y `PORT_CLIENT_SECRET` (Port → Credentials) y `port-enabled: true` en `workflow-dev.yml`, `workflow-release.yml`, `workflow-prod.yml` y `workflow-rollback.yml`.
+4. En cada repo de servicio: secrets `PORT_CLIENT_ID` y `PORT_CLIENT_SECRET` (Port → Credentials) y `port-enabled: true` en `workflow-dev.yml`, `workflow-qa.yml`, `workflow-prod.yml` y `workflow-rollback.yml`.
 
 El reporte a Port nunca bloquea el pipeline (`fail-on-error: false` en `platform-actions/platform-engineering/port-report`).

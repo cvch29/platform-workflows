@@ -1,4 +1,4 @@
-name: workflow-backend-ms-aks-release
+name: workflow-backend-ms-aks-qa
 
 on:
   workflow_call:

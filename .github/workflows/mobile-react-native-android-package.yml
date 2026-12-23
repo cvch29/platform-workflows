@@ -210,6 +210,7 @@ jobs:
         with:
           provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
           url: ${{ vars.ARTIFACT_URL }}
+          allow-http: ${{ vars.ARTIFACT_ALLOW_HTTP == 'true' }}
           repository: ${{ vars.ARTIFACT_REPOSITORY }}
           technology: npm gradle
 

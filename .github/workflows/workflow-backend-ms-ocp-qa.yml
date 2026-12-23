@@ -1,13 +1,17 @@
-name: workflow-backend-fun-release
+name: workflow-backend-ms-ocp-qa
 
 on:
   workflow_call:
     inputs:
       stack:
-        description: "Stack de la función (python)."
+        description: "Stack del microservicio (java | nodejs | golang)."
+        type: string
+        required: true
+      build-task:
+        description: "Task de build (java: goals y perfiles de Maven · nodejs: scripts npm · golang: build …), solo los que DevSecOps permite para el ambiente, la tribu y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista. Usa el mismo en dev, release y prod."
         type: string
         required: false
-        default: "python"
+        default: ""
       branching-strategy:
         description: "Estrategia de ramas (tbd | gitflow). Vacío = custom property branching del repo."
         type: string
@@ -28,11 +32,15 @@ on:
         type: string
         required: false
         default: "hv"
-      python-version:
-        description: "Runtime de Python (3.11 | 3.12 | 3.13)."
+      namespace:
+        description: "Proyecto (namespace) del servicio en OCP."
         type: string
+        required: true
+      service-port:
+        description: "Puerto del Service (1-65535)."
+        type: number
         required: false
-        default: "3.12"
+        default: 8080
       test-suite:
         description: "Carpeta de features Karate (vacío = service-name)."
         type: string
@@ -44,24 +52,14 @@ on:
         required: false
         default: ""
       api-path:
-        description: "Sufijo público en APIM."
+        description: "Sufijo público en APIM (ej. orders)."
         type: string
         required: false
         default: ""
-      k6-script:
-        description: "Script k6 en platform-testing-automation."
+      qa-base-url:
+        description: "URL https del servicio en qa (DAST)."
         type: string
         required: true
-      k6-profile:
-        description: "Perfil de carga (smoke | load | stress | spike)."
-        type: string
-        required: false
-        default: "load"
-      run-performance-on-hotfix:
-        description: "Ejecutar pruebas de carga/caos también en hotfix/*."
-        type: boolean
-        required: false
-        default: false
 
 permissions:
   contents: read
@@ -76,7 +74,7 @@ jobs:
     uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
     with:
       job: release
-      family: fn
+      family: ms
       stack: ${{ inputs.stack }}
       branching-strategy: ${{ inputs.branching-strategy }}
       service-name: ${{ inputs.service-name }}
@@ -84,30 +82,39 @@ jobs:
 
   build:
     name: Build
-    needs: validation
+    needs: [validation]
     permissions:
       contents: read
-      pull-requests: read
+      security-events: write
       id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/backend-fun-build.yml@main
+    uses: cvch29/platform-workflows/.github/workflows/backend-ms-ocp-build.yml@main
     with:
+      stack: ${{ inputs.stack }}
+      build-task: ${{ inputs.build-task }}
+      service-name: ${{ needs.validation.outputs.service-name }}
       version: ${{ needs.validation.outputs.tag }}
+      publish: true
+      environments: qa prod
       runner: ${{ needs.validation.outputs.runner }}
-      python-version: ${{ inputs.python-version }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+      platform-charts-ref: ${{ needs.validation.outputs.platform-charts-ref }}
+      registry: ${{ needs.validation.outputs.registry }}
+      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
       app-config: ${{ inputs.app-config }}
       config-environment: calidad
       secrets-provider: ${{ inputs.secrets-provider }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
     secrets:
       ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
       ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-      VAULT_ROLE_ID: ${{ secrets.QA_VAULT_ROLE_ID }}
-      VAULT_SECRET_ID: ${{ secrets.QA_VAULT_SECRET_ID }}
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_CI }}
       AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET_CI }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
+      VAULT_ROLE_ID: ${{ secrets.QA_VAULT_ROLE_ID }}
+      VAULT_SECRET_ID: ${{ secrets.QA_VAULT_SECRET_ID }}
+      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
+      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
 
   tag-rc:
     name: Tag RC
@@ -118,7 +125,7 @@ jobs:
     uses: cvch29/platform-workflows/.github/workflows/platform-release-rc.yml@main
     with:
       tag: ${{ needs.validation.outputs.tag }}
-      assets-artifact: function-package
+      assets-artifact: build-info-ms
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
     secrets:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
@@ -128,74 +135,18 @@ jobs:
     needs: [validation, tag-rc]
     permissions:
       contents: read
-      id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/backend-fun-deploy.yml@main
+    uses: cvch29/platform-workflows/.github/workflows/backend-ms-ocp-deploy.yml@main
     with:
       environment: qa
-      service-name: ${{ needs.validation.outputs.service-name }}
-      version: ${{ needs.validation.outputs.tag }}
-      package-source: artifact
       change-type: deploy
-      resource-group: ${{ needs.validation.outputs.func-resource-group-qa }}
-      test-suite: ${{ inputs.test-suite }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
-      testing-ref: ${{ needs.validation.outputs.testing-ref }}
-      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
-    secrets:
-      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_QA }}
-      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET_QA }}
-      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
-      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
-      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
-
-  regression-qa:
-    name: Regression qa
-    needs: [validation, deploy-qa]
-    permissions:
-      contents: read
-      id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/testing-backend-fun-regression.yml@main
-    with:
-      environment: qa
       service-name: ${{ needs.validation.outputs.service-name }}
+      namespace: ${{ inputs.namespace }}
+      service-port: ${{ inputs.service-port }}
+      image-tag: ${{ needs.validation.outputs.tag }}
+      registry: ${{ needs.validation.outputs.registry }}
       test-suite: ${{ inputs.test-suite }}
-      base-url: ${{ needs.deploy-qa.outputs.url }}
-      function-app: func-${{ needs.validation.outputs.service-name }}-qa
-      function-resource-group: ${{ needs.validation.outputs.func-resource-group-qa }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
-      testing-ref: ${{ needs.validation.outputs.testing-ref }}
     secrets:
-      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_QA }}
-      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET_QA }}
-      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
-      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-
-  performance-qa:
-    name: Performance qa
-    needs: [validation, deploy-qa, regression-qa]
-    if: needs.validation.outputs.hotfix != 'true' || inputs.run-performance-on-hotfix
-    permissions:
-      contents: read
-      id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/testing-backend-fun-performance.yml@main
-    with:
-      service-name: ${{ needs.validation.outputs.service-name }}
-      target-url: ${{ needs.deploy-qa.outputs.url }}
-      script: ${{ inputs.k6-script }}
-      profile: ${{ inputs.k6-profile }}
-      aks-resource-group: ${{ needs.validation.outputs.aks-resource-group-qa }}
-      aks-cluster-name: ${{ needs.validation.outputs.aks-cluster-name-qa }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
-      testing-ref: ${{ needs.validation.outputs.testing-ref }}
-    secrets:
-      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_QA }}
-      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET_QA }}
-      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
-      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      OCP_TOKEN: ${{ secrets.OCP_TOKEN }}
 
   dast-qa:
     name: DAST qa
@@ -204,7 +155,7 @@ jobs:
       contents: read
     uses: cvch29/platform-workflows/.github/workflows/security-dast.yml@main
     with:
-      target-url: ${{ needs.deploy-qa.outputs.url }}
+      target-url: ${{ inputs.qa-base-url }}
       scan-type: api
     secrets:
       FORTIFY_SSC_TOKEN: ${{ secrets.FORTIFY_SSC_TOKEN }}
@@ -213,7 +164,7 @@ jobs:
   gates:
     name: QA gates
     if: always() && needs.deploy-qa.result == 'success'
-    needs: [validation, deploy-qa, regression-qa, performance-qa, dast-qa]
+    needs: [validation, deploy-qa, dast-qa]
     runs-on: ${{ needs.validation.outputs.runner }}
     timeout-minutes: 5
     permissions:
@@ -224,13 +175,11 @@ jobs:
       - name: Evaluate gates
         id: eval
         env:
-          REGRESSION_QA: ${{ needs.regression-qa.result }}
-          PERFORMANCE_QA: ${{ needs.performance-qa.result }}
           DAST_QA: ${{ needs.dast-qa.result }}
         run: |
           set -euo pipefail
           PASSED=true
-          GATES=("regression-qa=$REGRESSION_QA" "performance-qa=$PERFORMANCE_QA" "dast-qa=$DAST_QA")
+          GATES=("dast-qa=$DAST_QA")
           for kv in "${GATES[@]}"; do
             k="${kv%%=*}"; v="${kv#*=}"
             echo "| $k | $v |" >> "$GITHUB_STEP_SUMMARY"
@@ -251,9 +200,14 @@ jobs:
       tag: ${{ format('v{0}', needs.validation.outputs.version) }}
       source-rc-tag: ${{ needs.validation.outputs.tag }}
       service-name: ${{ needs.validation.outputs.service-name }}
-      artifact-kind: assets
+      artifact-kind: image
+      registry: ${{ needs.validation.outputs.registry }}
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
     secrets:
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_CI }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET_CI }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
       TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}

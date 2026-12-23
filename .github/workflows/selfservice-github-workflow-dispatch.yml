@@ -8,7 +8,7 @@ on:
         type: string
         required: true
       workflow:
-        description: "Archivo del workflow (ej. workflow-release.yml, workflow-dev.yml)."
+        description: "Archivo del workflow (ej. workflow-qa.yml, workflow-dev.yml)."
         type: string
         required: true
       ref:

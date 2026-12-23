@@ -1,4 +1,4 @@
-name: workflow-mobile-ios-release
+name: workflow-mobile-android-qa
 
 on:
   workflow_call:
@@ -33,23 +33,18 @@ on:
         type: string
         required: false
         default: ""
-      ios-bundle-id:
-        description: "Bundle identifier iOS."
+      android-package:
+        description: "applicationId Android esperado. Vacío = el del APK compilado."
         type: string
         required: false
         default: ""
-      apple-team-id:
-        description: "Apple Team ID."
+      firebase-app-id-android:
+        description: "Firebase App ID Android. Vacío = variable FIREBASE_APP_ID_ANDROID del repo."
         type: string
         required: false
         default: ""
-      ios-scheme:
-        description: "Scheme de Xcode."
-        type: string
-        required: false
-        default: "App"
-      firebase-app-id-ios:
-        description: "Firebase App ID iOS. Vacío = variable FIREBASE_APP_ID_IOS del repo."
+      build-task:
+        description: "Tasks de Gradle que generan el AAB y el APK release de Android, solo los que DevSecOps permite para el ambiente, la tribu y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista. Usa el mismo en dev, release y prod."
         type: string
         required: false
         default: ""
@@ -72,6 +67,11 @@ on:
         type: string
         required: false
         default: "false"
+      play-rollout:
+        description: "Fracción inicial del rollout en Google Play (0.01-1.0)."
+        type: string
+        required: false
+        default: "0.1"
 
 permissions:
   contents: read
@@ -87,38 +87,36 @@ jobs:
     with:
       job: release
       family: mobile
-      stack: ios
+      stack: android
       branching-strategy: ${{ inputs.branching-strategy }}
       service-name: ${{ inputs.service-name }}
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
-  build-ios:
-    name: Build ios
+  build-android:
+    name: Build android
     needs: validation
     permissions:
       contents: read
       actions: read
       id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/mobile-ios-package.yml@main
+    uses: cvch29/platform-workflows/.github/workflows/mobile-android-package.yml@main
     with:
       version-name: ${{ needs.validation.outputs.version }}
       build-number: ${{ needs.validation.outputs.build-number }}
-      bundle-id: ${{ inputs.ios-bundle-id }}
+      bundle-id: ${{ inputs.android-package }}
       dynatrace-app-id: ${{ inputs.dynatrace-app-id || needs.validation.outputs.dynatrace-app-id }}
-      crashlytics-app-id: ${{ inputs.crashlytics != 'false' && (inputs.firebase-app-id-ios || needs.validation.outputs.firebase-app-id-ios) || '' }}
-      apple-team-id: ${{ inputs.apple-team-id }}
-      ios-scheme: ${{ inputs.ios-scheme }}
-      macos-runner: ${{ needs.validation.outputs.macos-runner }}
+      crashlytics-app-id: ${{ inputs.crashlytics != 'false' && (inputs.firebase-app-id-android || needs.validation.outputs.firebase-app-id-android) || '' }}
+      build-task: ${{ inputs.build-task }}
       chaos-build: ${{ inputs.chaos-sdk }}
       app-config: ${{ inputs.app-config }}
       config-environment: calidad
       secrets-provider: ${{ inputs.secrets-provider }}
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
     secrets:
-      IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
-      IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
-      IOS_APPSTORE_PROFILE_BASE64: ${{ secrets.IOS_APPSTORE_PROFILE_BASE64 }}
-      IOS_ADHOC_PROFILE_BASE64: ${{ secrets.IOS_ADHOC_PROFILE_BASE64 }}
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       VAULT_ROLE_ID: ${{ secrets.QA_VAULT_ROLE_ID }}
       VAULT_SECRET_ID: ${{ secrets.QA_VAULT_SECRET_ID }}
@@ -132,7 +130,7 @@ jobs:
 
   tag-rc:
     name: Tag RC
-    needs: [validation, build-ios]
+    needs: [validation, build-android]
     permissions:
       contents: read
       actions: read
@@ -144,52 +142,46 @@ jobs:
     secrets:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
 
-  qa-ios:
-    name: Distribute qa ios
-    needs: [validation, build-ios, tag-rc]
+  qa-android:
+    name: Distribute qa android
+    needs: [validation, build-android, tag-rc]
     permissions:
       contents: read
       id-token: write
       actions: read
-    uses: cvch29/platform-workflows/.github/workflows/mobile-ios-distribute.yml@main
+    uses: cvch29/platform-workflows/.github/workflows/mobile-android-distribute.yml@main
     with:
       job: qa
       service-name: ${{ needs.validation.outputs.service-name }}
-      bundle-id: ${{ inputs.ios-bundle-id }}
+      bundle-id: ${{ needs.build-android.outputs.bundle-id }}
       version-name: ${{ needs.validation.outputs.version }}
       build-number: ${{ needs.validation.outputs.build-number }}
-      binaries-artifact: mobile-ios
-      firebase-app-id: ${{ inputs.firebase-app-id-ios || needs.validation.outputs.firebase-app-id-ios }}
+      binaries-artifact: mobile-android
+      firebase-app-id: ${{ inputs.firebase-app-id-android || needs.validation.outputs.firebase-app-id-android }}
       gcp-wif-provider: ${{ needs.validation.outputs.gcp-wif-provider }}
       gcp-service-account: ${{ needs.validation.outputs.gcp-service-account }}
-      symbols-artifact: symbols-ios
-      dynatrace-app-id: ${{ needs.build-ios.outputs.has-dynatrace == 'true' && (inputs.dynatrace-app-id || needs.validation.outputs.dynatrace-app-id) || '' }}
+      symbols-artifact: symbols-android
+      dynatrace-app-id: ${{ needs.build-android.outputs.has-dynatrace == 'true' && (inputs.dynatrace-app-id || needs.validation.outputs.dynatrace-app-id) || '' }}
       dynatrace-url: ${{ needs.validation.outputs.dynatrace-url }}
-      crashlytics-app-id: ${{ needs.build-ios.outputs.has-crashlytics == 'true' && (inputs.firebase-app-id-ios || needs.validation.outputs.firebase-app-id-ios) || '' }}
-      macos-runner: ${{ needs.validation.outputs.macos-runner }}
-      app-name: ${{ needs.validation.outputs.service-name }}
-      dss-client-url: ${{ needs.validation.outputs.dynatrace-dssclient-url }}
-      dss-client-sha256: ${{ needs.validation.outputs.dynatrace-dssclient-sha256 }}
-      chaos-artifact: ${{ needs.build-ios.outputs.has-chaos == 'true' && 'chaos-ios' || '' }}
+      crashlytics-app-id: ${{ needs.build-android.outputs.has-crashlytics == 'true' && (inputs.firebase-app-id-android || needs.validation.outputs.firebase-app-id-android) || '' }}
+      chaos-artifact: ${{ needs.build-android.outputs.has-chaos == 'true' && 'chaos-android' || '' }}
       port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
-      APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
-      APPSTORE_API_ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
-      APPSTORE_API_KEY_P8_BASE64: ${{ secrets.APPSTORE_API_KEY_P8_BASE64 }}
+      PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
       KOBITON_USERNAME: ${{ secrets.KOBITON_USERNAME }}
       KOBITON_API_KEY: ${{ secrets.KOBITON_API_KEY }}
       DYNATRACE_API_TOKEN: ${{ secrets.DYNATRACE_API_TOKEN }}
       PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
       PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
 
-  e2e-ios:
-    name: E2E ios
-    needs: [validation, qa-ios]
+  e2e-android:
+    name: E2E android
+    needs: [validation, qa-android]
     permissions:
       contents: read
-    uses: cvch29/platform-workflows/.github/workflows/testing-mobile-ios.yml@main
+    uses: cvch29/platform-workflows/.github/workflows/testing-mobile-android.yml@main
     with:
-      kobiton-app: ${{ needs.qa-ios.outputs.kobiton-app }}
+      kobiton-app: ${{ needs.qa-android.outputs.kobiton-app }}
       suite: ${{ inputs.kobiton-suite }}
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
       testing-ref: ${{ needs.validation.outputs.testing-ref }}
@@ -200,18 +192,18 @@ jobs:
       E2E_QA_EMAIL: ${{ secrets.E2E_QA_EMAIL }}
       E2E_QA_PASSWORD: ${{ secrets.E2E_QA_PASSWORD }}
 
-  chaos-ios:
-    name: Chaos ios
-    needs: [validation, qa-ios, e2e-ios]
-    if: always() && needs.qa-ios.result == 'success' && inputs.chaos-experiments != '[]' && inputs.chaos-experiments != ''
+  chaos-android:
+    name: Chaos android
+    needs: [validation, qa-android, e2e-android]
+    if: always() && needs.qa-android.result == 'success' && inputs.chaos-experiments != '[]' && inputs.chaos-experiments != ''
     permissions:
       contents: read
     uses: cvch29/platform-workflows/.github/workflows/chaos-mobile.yml@main
     with:
-      platform: ios
-      kobiton-app: ${{ needs.qa-ios.outputs.kobiton-app }}
+      platform: android
+      kobiton-app: ${{ needs.qa-android.outputs.kobiton-app }}
       experiments: ${{ inputs.chaos-experiments }}
-      kobiton-app-chaos: ${{ needs.qa-ios.outputs.kobiton-app-chaos }}
+      kobiton-app-chaos: ${{ needs.qa-android.outputs.kobiton-app-chaos }}
       blocking: ${{ inputs.chaos-blocking }}
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
       chaos-ref: ${{ needs.validation.outputs.chaos-ref }}
@@ -225,7 +217,7 @@ jobs:
   gates:
     name: QA gates
     if: always() && needs.tag-rc.result == 'success'
-    needs: [validation, tag-rc, qa-ios, e2e-ios, chaos-ios]
+    needs: [validation, tag-rc, qa-android, e2e-android, chaos-android]
     runs-on: ${{ needs.validation.outputs.runner }}
     timeout-minutes: 5
     permissions:
