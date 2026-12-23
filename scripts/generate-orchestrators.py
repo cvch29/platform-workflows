@@ -431,7 +431,7 @@ MS_IN = (inp('stack', 'Stack del microservicio (java | nodejs | golang).') + MS_
 PR_COMMON_IN = (BRANCHING_IN
                 + inp('service-name', 'Nombre del servicio (vacío = nombre del repositorio).', req=False, default='')
                 + inp('ticket-pattern', 'Regex del ticket exigido en título o rama (vacío = no exigir).', req=False, default='[A-Z][A-Z0-9]+-[0-9]+')
-                + inp('max-changed-lines', 'Máximo de líneas cambiadas por PR.', 'number', False, '1000')
+                + inp('max-changed-lines', 'Máximo de líneas cambiadas por PR.', 'number', False, '2000')
                 + inp('require-signed-commits', 'Exigir commits firmados.', 'boolean', False, 'true'))
 OPENAPI_IN = inp('openapi-path', 'Contrato OpenAPI (vacío = sin gobierno de API).', req=False, default='')
 PR_LINT_JOB = f"""
