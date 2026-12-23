@@ -76,6 +76,7 @@ jobs:
       contents: read
       actions: read
       id-token: write
+      attestations: write
     uses: cvch29/platform-workflows/.github/workflows/mobile-android-package.yml@main
     with:
       version-name: ${{ needs.validation.outputs.version }}

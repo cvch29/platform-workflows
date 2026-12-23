@@ -103,6 +103,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
     uses: cvch29/platform-workflows/.github/workflows/library-publish.yml@main
     with:
       job: prod

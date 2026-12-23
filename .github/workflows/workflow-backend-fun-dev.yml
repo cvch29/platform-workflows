@@ -76,6 +76,7 @@ jobs:
       contents: read
       pull-requests: read
       id-token: write
+      attestations: write
     uses: cvch29/platform-workflows/.github/workflows/backend-fun-build.yml@main
     with:
       version: ${{ needs.validation.outputs.tag }}
@@ -102,6 +103,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      attestations: read
     uses: cvch29/platform-workflows/.github/workflows/backend-fun-deploy.yml@main
     with:
       environment: dev

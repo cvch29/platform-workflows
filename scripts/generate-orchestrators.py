@@ -904,6 +904,7 @@ def fn_deploy_job(jid, env, needs, version_expr, source, client, change='deploy'
     permissions:
       contents: read
       id-token: write
+      attestations: read
     uses: {wf('backend-fun-deploy')}
     with:
       environment: {env}
@@ -937,6 +938,7 @@ def fn_build_job(version_expr, cond=None, job='dev'):
       contents: read
       pull-requests: read
       id-token: write
+      attestations: write
     uses: {wf('backend-fun-build')}
     with:
       version: {version_expr}
@@ -1038,6 +1040,96 @@ fn_rb = header(f"{NAMES['fn']}-rollback", fn_rb_in) + rollback_validation('fn') 
       AZURE_TENANT_ID""")
 open(f"{OUT}/{NAMES['fn']}-rollback.yml", 'w').write(fn_rb)
 
+NAMES['api'] = 'workflow-backend-api'
+API_DIR_IN = inp('api-directory', 'Carpeta de la API: api.yml, contrato OpenAPI, policy.xml y operations/<operationId>.xml.', req=False, default='apim')
+API_KEEP_IN = inp('keep-revisions', 'Revisiones anteriores de APIM que se conservan para rollback (1-50).', 'number', False, '10')
+API_SMOKE_IN = inp('smoke', 'Smoke sin credenciales contra el gateway tras publicar (el runner debe alcanzar el gateway).', 'boolean', False, 'true')
+API_KEEP_IN = API_KEEP_IN + API_SMOKE_IN
+API_IN = COMMON_SVC_IN + API_DIR_IN + API_KEEP_IN
+API_STACK = 'openapi'
+
+
+def api_deploy_job(jid, env, needs, version_expr, client, ref='', change='deploy', cond=None):
+    c = f'\n    if: {cond}' if cond else ''
+    r = f"\n      ref: {ref}" if ref else ''
+    ch = f"\n      change-type: {change}" if change != 'deploy' else ''
+    sec = AZ_NONPROD(client) if client else [('AZURE_TENANT_ID', 'AZURE_TENANT_ID')]
+    return f"""
+  {jid}:
+    name: {'Rollback' if change == 'rollback' else 'Publish'} {env}
+    needs: {needs}{c}
+    permissions:
+      contents: read
+      id-token: write
+    uses: {wf('backend-api-deploy')}
+    with:
+      environment: {env}
+      service-name: {C('service-name')}
+      version: {version_expr}{r}{ch}
+      api-directory: {E('inputs.api-directory')}
+      apim-resource-group: {C('apim-resource-group')}
+      apim-name-prefix: {C('apim-name-prefix')}
+      keep-revisions: {E('inputs.keep-revisions')}
+      smoke: {E('inputs.smoke')}
+      runner: {C('runner')}
+{secrets_block(sec)}"""
+
+
+api_pr = header(f"{NAMES['api']}-pr", API_DIR_IN
+                + inp('allow-breaking', 'Permitir breaking changes en el contrato (solo con versión MAJOR planificada).', 'boolean', False, 'false')
+                + PR_COMMON_IN) \
+    + validation_job('pr', 'api', stack=API_STACK) + PR_LINT_JOB + f"""
+  quality:
+    name: Quality
+    needs: [validation, pr-lint]
+    if: {PR_ANALYSIS_IF}
+    permissions:
+      contents: read
+    uses: {wf('quality-backend-api')}
+    with:
+      api-directory: {E('inputs.api-directory')}
+      allow-breaking: {E('inputs.allow-breaking')}
+      runner: {C('runner')}
+""" + pr_gate_job(['validation', 'pr-lint', 'quality']).replace(
+    f"          sonar-host-url: {C('sonar-host-url')}\n          sonar-project-key: {C('sonar-project-key')}\n", '')
+open(f"{OUT}/{NAMES['api']}-pr.yml", 'w').write(api_pr)
+
+api_dev = header(f"{NAMES['api']}-dev", API_IN) \
+    + validation_job('dev', 'api', stack=API_STACK) \
+    + api_deploy_job('deploy-dev', 'dev', 'validation', C('tag'), 'AZURE_CLIENT_ID_DEV', cond=APP_CHANGED) \
+    + CHERRY_PICK_JOB
+open(f"{OUT}/{NAMES['api']}-dev.yml", 'w').write(api_dev)
+
+api_rel = header(f"{NAMES['api']}-qa", API_IN) \
+    + validation_job('release', 'api', stack=API_STACK) \
+    + tag_rc_job('validation') \
+    + api_deploy_job('deploy-qa', 'qa', '[validation, tag-rc]', C('tag'), 'AZURE_CLIENT_ID_QA') \
+    + qa_signoff_job('package', '[validation, deploy-qa]', None)
+open(f"{OUT}/{NAMES['api']}-qa.yml", 'w').write(api_rel)
+
+api_prod = header(f"{NAMES['api']}-prod", PROD_COMMON_IN + API_DIR_IN + API_KEEP_IN) + prod_validation('api', stack=False) \
+    + approval_job('validation', f"prod {C('service-name')} {C('final-tag')}") + change_open_job('[validation, approval]') \
+    + api_deploy_job('deploy-prod', 'prod', '[validation, change-open]', C('final-tag'), None, ref=C('final-tag')) \
+    + publish_job('package', '[validation, deploy-prod]', "needs.deploy-prod.result == 'success'") + change_close_job(['deploy-prod']) \
+    + backmerge_job('[validation, deploy-prod]')
+open(f"{OUT}/{NAMES['api']}-prod.yml", 'w').write(api_prod)
+
+api_rb_in = (inp('environment', 'Ambiente a revertir (dev | qa | prod).')
+             + inp('target-version', 'Versión a volver a publicar (prod: vX.Y.Z liberada; qa: vX.Y.Z o rc; dev: también dev). Si su revisión sigue en APIM solo se marca como actual.')
+             + inp('reason', 'Motivo del rollback (incidente / ticket).') + inp('service-name', 'Nombre del servicio (vacío = repositorio).', req=False, default='')
+             + API_DIR_IN + API_KEEP_IN)
+api_rb = header(f"{NAMES['api']}-rollback", api_rb_in) + rollback_validation('api') \
+    + approval_job('validation', f"rollback {E('inputs.environment')} {C('service-name')} {E('inputs.target-version')}", E("inputs.environment == 'prod' && 'prod-approval' || ''")) \
+    + api_deploy_job('rollback', E('inputs.environment'), '[validation, approval]', E('inputs.target-version'), None,
+                     ref=E('inputs.target-version'), change='rollback').replace(
+    f"""    secrets:
+      AZURE_TENANT_ID""", f"""    secrets:
+      AZURE_CLIENT_ID: {E("inputs.environment == 'qa' && secrets.AZURE_CLIENT_ID_QA || (inputs.environment == 'dev' && secrets.AZURE_CLIENT_ID_DEV || '')")}
+      AZURE_CLIENT_SECRET: {E("inputs.environment == 'qa' && secrets.AZURE_CLIENT_SECRET_QA || (inputs.environment == 'dev' && secrets.AZURE_CLIENT_SECRET_DEV || '')")}
+      AZURE_SUBSCRIPTION_ID: {E("inputs.environment != 'prod' && secrets.AZURE_SUBSCRIPTION_ID_NONPROD || ''")}
+      AZURE_TENANT_ID""")
+open(f"{OUT}/{NAMES['api']}-rollback.yml", 'w').write(api_rb)
+
 SIGN_SECRETS = {'android': ['ANDROID_KEYSTORE_BASE64', 'ANDROID_KEYSTORE_PASSWORD', 'ANDROID_KEY_ALIAS', 'ANDROID_KEY_PASSWORD'],
                 'ios': ['IOS_DIST_CERT_P12_BASE64', 'IOS_DIST_CERT_PASSWORD', 'IOS_APPSTORE_PROFILE_BASE64', 'IOS_ADHOC_PROFILE_BASE64']}
 STORE_SECRETS = {'android': ['PLAY_SERVICE_ACCOUNT_JSON'],
@@ -1093,6 +1185,7 @@ def mobile_build_job(platform, framework, job, cond=None, symbols=True, needs='v
       contents: read
       actions: read
       id-token: write
+      attestations: write
     uses: {wf(package)}
     with:
       version-name: {E('needs.validation.outputs.version')}
@@ -1394,6 +1487,8 @@ def lib_publish_job(jid, name, job, needs, tag_expr, cond=None):
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
     uses: {wf('library-publish')}
     with:
       job: {job}

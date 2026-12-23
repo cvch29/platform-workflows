@@ -1,0 +1,51 @@
+name: quality-backend-api
+
+on:
+  workflow_call:
+    inputs:
+      api-directory:
+        description: "Carpeta de la API (api.yml, contrato OpenAPI, policy.xml y operations/)."
+        type: string
+        required: false
+        default: "apim"
+      allow-breaking:
+        description: "Permitir breaking changes en el contrato (solo con versión MAJOR planificada)."
+        type: boolean
+        required: false
+        default: false
+      runner:
+        description: "Runner Linux."
+        type: string
+        required: false
+        default: "ubuntu-24.04"
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: API
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate API
+        id: api
+        uses: cvch29/platform-actions/domains/backend-api/apim-api@main
+        with:
+          operation: validate
+          api-directory: ${{ inputs.api-directory }}
+      - name: Spectral lint
+        uses: cvch29/platform-actions/domains/backend-api/openapi-lint@main
+        with:
+          spec-path: ${{ steps.api.outputs.spec-path }}
+      - name: Breaking changes
+        if: github.event_name == 'pull_request'
+        uses: cvch29/platform-actions/domains/backend-api/breaking-changes@main
+        with:
+          spec-path: ${{ steps.api.outputs.spec-path }}
+          allow-breaking: ${{ inputs.allow-breaking }}

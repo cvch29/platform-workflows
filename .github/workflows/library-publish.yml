@@ -93,6 +93,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
     outputs:
       package: ${{ steps.build.outputs.package || steps.mobile.outputs.package }}
       version: ${{ steps.v.outputs.version }}
@@ -196,3 +198,28 @@ jobs:
           specs-repository: ${{ steps.v.outputs.specs-repository }}
           spm-repository: ${{ steps.v.outputs.spm-repository }}
           github-token: ${{ steps.dist-token.outputs.token }}
+      - name: Provenance subjects
+        id: subjects
+        if: vars.ARTIFACT_ATTESTATION == 'true' && (steps.build.outputs.published == 'true' || steps.mobile.outputs.published == 'true')
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          STACK: ${{ inputs.stack }}
+        run: |
+          set -euo pipefail
+          case "$STACK" in
+            maven)   FILES=$(find . -path '*/target/*.jar' -not -path '*/target/*/*' -not -name 'original-*') ;;
+            gradle)  FILES=$(find . -path '*/build/libs/*.jar' -not -path '*/build/libs/*/*') ;;
+            android) FILES=$(find . -path '*/build/outputs/aar/*-release.aar') ;;
+            ios)     FILES=$(find . -path '*/build/xcframework/*.xcframework.zip') ;;
+            *)       FILES='' ;;
+          esac
+          if [[ -z "$FILES" ]]; then
+            echo "::notice::Sin archivos locales que atestar para $STACK (npm publica sin tarball local)"
+            exit 0
+          fi
+          { echo 'paths<<EOF'; printf '%s\n' "$FILES" | sed "s|^\./|$PWD/|"; echo 'EOF'; } >> "$GITHUB_OUTPUT"
+      - name: Provenance
+        if: steps.subjects.outputs.paths != ''
+        uses: cvch29/platform-actions/security/artifact-attest@main
+        with:
+          subject-path: ${{ steps.subjects.outputs.paths }}

@@ -110,6 +110,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      attestations: read
     uses: cvch29/platform-workflows/.github/workflows/backend-fun-deploy.yml@main
     with:
       environment: ${{ inputs.environment }}

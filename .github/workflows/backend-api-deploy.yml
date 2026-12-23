@@ -1,0 +1,144 @@
+name: backend-api-deploy
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: "Ambiente (dev | qa | prod)."
+        type: string
+        required: true
+      service-name:
+        description: "Nombre del servicio (grupo de concurrencia)."
+        type: string
+        required: true
+      version:
+        description: "Versión a publicar (tag del repo; queda como descripción de la revisión)."
+        type: string
+        required: true
+      ref:
+        description: "Ref a publicar (tag certificado en prod o versión destino en rollback). Vacío = el commit del run."
+        type: string
+        required: false
+        default: ""
+      change-type:
+        description: "deploy | rollback."
+        type: string
+        required: false
+        default: "deploy"
+      api-directory:
+        description: "Carpeta de la API (api.yml, contrato OpenAPI, policy.xml y operations/)."
+        type: string
+        required: false
+        default: "apim"
+      apim-resource-group:
+        description: "Resource group de APIM."
+        type: string
+        required: true
+      apim-name-prefix:
+        description: "Prefijo de las instancias APIM (apim-<prefijo>-<ambiente>)."
+        type: string
+        required: true
+      keep-revisions:
+        description: "Revisiones anteriores que se conservan para rollback (1-50)."
+        type: number
+        required: false
+        default: 10
+      smoke:
+        description: "Smoke sin credenciales contra el gateway tras publicar (requiere que el runner alcance el gateway)."
+        type: boolean
+        required: false
+        default: true
+      runner:
+        description: "Runner Linux (debe llegar a la API de Azure Resource Manager)."
+        type: string
+        required: false
+        default: "ubuntu-24.04"
+    secrets:
+      AZURE_CLIENT_ID:
+        description: "Identidad OIDC con API Management Service Contributor sobre la instancia (prod: secret del environment)."
+        required: false
+      AZURE_CLIENT_SECRET:
+        description: "Client secret del service principal de AZURE_CLIENT_ID (solo con la variable AZURE_AUTH_TYPE = service-principal; si existe en el environment, prevalece)."
+        required: false
+      AZURE_TENANT_ID:
+        description: "Tenant ID."
+        required: true
+      AZURE_SUBSCRIPTION_ID:
+        description: "Subscription de APIM (prod: secret del environment)."
+        required: false
+    outputs:
+      gateway-url:
+        description: "URL pública de la API en el gateway."
+        value: ${{ jobs.deploy.outputs.gateway-url }}
+      revision:
+        description: "Revisión actual tras publicar."
+        value: ${{ jobs.deploy.outputs.revision }}
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: ${{ inputs.change-type == 'rollback' && 'Rollback' || 'Publish' }} · ${{ inputs.environment }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 20
+    environment:
+      name: ${{ inputs.environment }}
+    concurrency:
+      group: apim-${{ inputs.service-name }}-${{ inputs.environment }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      gateway-url: ${{ steps.publish.outputs.gateway-url }}
+      revision: ${{ steps.publish.outputs.revision }}
+    steps:
+      - name: Validate inputs
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          CHANGE: ${{ inputs.change-type }}
+          VERSION: ${{ inputs.version }}
+          REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          [[ "$ENVIRONMENT" =~ ^(dev|qa|prod)$ ]] || { echo "::error::environment inválido"; exit 1; }
+          [[ "$CHANGE" =~ ^(deploy|rollback)$ ]] || { echo "::error::change-type inválido"; exit 1; }
+          case "$ENVIRONMENT" in
+            prod) RE='^v[0-9]+\.[0-9]+\.[0-9]+$' ;;
+            qa)   RE='^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$' ;;
+            dev)  RE='^v[0-9]+\.[0-9]+\.[0-9]+(-(rc|dev)\.[0-9]+)?$' ;;
+          esac
+          [[ "$VERSION" =~ $RE ]] || { echo "::error::Versión $VERSION no permitida en $ENVIRONMENT"; exit 1; }
+          [[ -z "$REF" || "$REF" == "$VERSION" ]] || { echo "::error::ref debe ser el tag de la versión ($VERSION)"; exit 1; }
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref && format('refs/tags/{0}', inputs.ref) || '' }}
+          persist-credentials: false
+      - name: Azure login
+        uses: cvch29/platform-actions/shared/azure-login@main
+        with:
+          auth-type: ${{ vars.AZURE_AUTH_TYPE || 'oidc' }}
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Publish API
+        id: publish
+        uses: cvch29/platform-actions/domains/backend-api/apim-api@main
+        with:
+          operation: publish
+          api-directory: ${{ inputs.api-directory }}
+          environment: ${{ inputs.environment }}
+          version: ${{ inputs.version }}
+          resource-group: ${{ inputs.apim-resource-group }}
+          apim-name: apim-${{ inputs.apim-name-prefix }}-${{ inputs.environment }}
+          keep-revisions: ${{ inputs.keep-revisions }}
+      - name: Smoke
+        if: inputs.smoke
+        uses: cvch29/platform-actions/domains/backend-api/apim-api@main
+        with:
+          operation: smoke
+          api-directory: ${{ inputs.api-directory }}
+          gateway-url: ${{ steps.publish.outputs.gateway-url }}

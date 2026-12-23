@@ -8,7 +8,7 @@ on:
         type: string
         required: true
       family:
-        description: "Familia (define secretos obligatorios y stacks válidos): ms | fn | mobile | library | pr."
+        description: "Familia (define secretos obligatorios y stacks válidos): ms | fn | api | mobile | library | pr."
         type: string
         required: true
       stack:
@@ -284,8 +284,9 @@ jobs:
             fn)     STACKS='python' ;;
             mobile) STACKS='android|ios|react-native' ;;
             library) STACKS='maven|gradle|npm|android|ios' ;;
+            api)    STACKS='openapi' ;;
             pr)     STACKS='java|nodejs|golang|python|android|ios|react-native' ;;
-            *) echo "::error::family debe ser ms|fn|mobile|library|pr"; exit 1 ;;
+            *) echo "::error::family debe ser ms|fn|api|mobile|library|pr"; exit 1 ;;
           esac
           if [[ "$JOB" =~ ^(pr|dev|release)$ ]]; then
             [[ "$STACK" =~ ^($STACKS)$ ]] || { echo "::error::stack '$STACK' no soportado por la familia $FAMILY ($STACKS)"; exit 1; }
@@ -405,11 +406,11 @@ jobs:
           need() { [[ "$2" == "true" ]] || MISSING+=("$1"); }
           MISSING=()
           need PLATFORM_APP_PRIVATE_KEY "$HAS_APP_KEY"
-          [[ "$JOB" != "pr" ]] || need SONAR_TOKEN "$HAS_SONAR"
+          [[ "$JOB" != "pr" || "$FAMILY" == "api" ]] || need SONAR_TOKEN "$HAS_SONAR"
           if [[ ! "$FAMILY" =~ ^(pr|library)$ && "$JOB" != "pr" ]]; then
             need AZURE_TENANT_ID "$HAS_TENANT"
             if [[ "$FAMILY" != "mobile" ]]; then
-              need AZURE_SUBSCRIPTION_ID_NONPROD "$HAS_SUB"; need AZURE_CLIENT_ID_CI "$HAS_CI"
+              need AZURE_SUBSCRIPTION_ID_NONPROD "$HAS_SUB"; [[ "$FAMILY" == "api" ]] || need AZURE_CLIENT_ID_CI "$HAS_CI"
               need AZURE_CLIENT_ID_DEV "$HAS_DEV"; need AZURE_CLIENT_ID_QA "$HAS_QA"
             fi
           fi
@@ -567,7 +568,7 @@ jobs:
         uses: cvch29/platform-actions/shared/changed-files@main
         with:
           github-token: ${{ steps.read-token.outputs.token || github.token }}
-          app-pattern: '^(src/|app/|lib/|cmd/|internal/|tests?/|Sources/|Tests/|__tests__/|pom\.xml$|build\.gradle|settings\.gradle|gradle\.properties$|gradle/|package(-lock)?\.json$|go\.(mod|sum)$|requirements.*\.txt$|function_app\.py$|host\.json$|project\.yml$|app\.json$|Dockerfile$|\.dockerignore$|helm/|api/|openapi|CHANGELOG\.md$)'
+          app-pattern: '^(src/|app/|lib/|cmd/|internal/|tests?/|Sources/|Tests/|__tests__/|pom\.xml$|build\.gradle|settings\.gradle|gradle\.properties$|gradle/|package(-lock)?\.json$|go\.(mod|sum)$|requirements.*\.txt$|function_app\.py$|host\.json$|project\.yml$|app\.json$|Dockerfile$|\.dockerignore$|helm/|api/|apim/|openapi|CHANGELOG\.md$)'
 
       - name: Version · ${{ inputs.job == 'dev' && 'dev' || 'rc' }}
         id: version

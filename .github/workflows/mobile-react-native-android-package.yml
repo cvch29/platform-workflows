@@ -129,6 +129,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      attestations: write
     outputs:
       artifact: mobile-android
       bundle-id: ${{ steps.aab.outputs.application-id }}
@@ -257,6 +258,13 @@ jobs:
           jq -n --arg v "$VN" --arg b "$BN" --arg id "$BID" --arg sha "$GITHUB_SHA" --arg task "$TASK" \
             '{platform:"android", versionName:$v, buildNumber:$b, bundleId:$id, commit:$sha, buildTask:$task}' > mobile-dist/build-info-android.json
           (cd mobile-dist && shasum -a 256 -- * > SHA256SUMS-android)
+      - name: Provenance
+        if: vars.ARTIFACT_ATTESTATION == 'true'
+        uses: cvch29/platform-actions/security/artifact-attest@main
+        with:
+          subject-path: |
+            mobile-dist/*.aab
+            mobile-dist/*.apk
       - name: Chaos SDK guard
         env:
           AAB: mobile-dist/app-release.aab

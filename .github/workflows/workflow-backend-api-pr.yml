@@ -1,0 +1,110 @@
+name: workflow-backend-api-pr
+
+on:
+  workflow_call:
+    inputs:
+      api-directory:
+        description: "Carpeta de la API: api.yml, contrato OpenAPI, policy.xml y operations/<operationId>.xml."
+        type: string
+        required: false
+        default: "apim"
+      allow-breaking:
+        description: "Permitir breaking changes en el contrato (solo con versión MAJOR planificada)."
+        type: boolean
+        required: false
+        default: false
+      branching-strategy:
+        description: "Estrategia de ramas (tbd | gitflow). Vacío = custom property branching del repo."
+        type: string
+        required: false
+        default: ""
+      service-name:
+        description: "Nombre del servicio (vacío = nombre del repositorio)."
+        type: string
+        required: false
+        default: ""
+      ticket-pattern:
+        description: "Regex del ticket exigido en título o rama (vacío = no exigir)."
+        type: string
+        required: false
+        default: "[A-Z][A-Z0-9]+-[0-9]+"
+      max-changed-lines:
+        description: "Máximo de líneas cambiadas por PR."
+        type: number
+        required: false
+        default: 2000
+      require-signed-commits:
+        description: "Exigir commits firmados."
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  validation:
+    name: Validate
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
+    with:
+      job: pr
+      family: api
+      stack: openapi
+      branching-strategy: ${{ inputs.branching-strategy }}
+      service-name: ${{ inputs.service-name }}
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
+
+  pr-lint:
+    name: PR lint
+    needs: validation
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: cvch29/platform-workflows/.github/workflows/quality-pr-lint.yml@main
+    with:
+      branching-strategy: ${{ needs.validation.outputs.branching-strategy }}
+      runner: ${{ needs.validation.outputs.runner }}
+      ticket-pattern: ${{ inputs.ticket-pattern }}
+      max-changed-lines: ${{ inputs.max-changed-lines }}
+      require-signed-commits: ${{ inputs.require-signed-commits }}
+    secrets:
+      JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+
+  quality:
+    name: Quality
+    needs: [validation, pr-lint]
+    if: ${{ !cancelled() && needs.validation.result == 'success' && (needs.pr-lint.result == 'success' || needs.pr-lint.result == 'skipped') && needs.validation.outputs.app == 'true' }}
+    permissions:
+      contents: read
+    uses: cvch29/platform-workflows/.github/workflows/quality-backend-api.yml@main
+    with:
+      api-directory: ${{ inputs.api-directory }}
+      allow-breaking: ${{ inputs.allow-breaking }}
+      runner: ${{ needs.validation.outputs.runner }}
+
+  gate:
+    name: PR gate
+    if: always()
+    needs: [validation, pr-lint, quality]
+    runs-on: ${{ needs.validation.outputs.runner || 'ubuntu-24.04' }}
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    steps:
+      - name: Check results
+        uses: cvch29/platform-actions/shared/pr-gate@main
+        with:
+          needs: ${{ toJSON(needs) }}
+          app-changed: ${{ needs.validation.outputs.app }}
+          github-token: ${{ github.token }}
+          jobs: |
+            validation=Validate
+            pr-lint=PR lint
+            quality=Quality

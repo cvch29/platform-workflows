@@ -1,0 +1,96 @@
+name: workflow-backend-api-rollback
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: "Ambiente a revertir (dev | qa | prod)."
+        type: string
+        required: true
+      target-version:
+        description: "Versión a volver a publicar (prod: vX.Y.Z liberada; qa: vX.Y.Z o rc; dev: también dev). Si su revisión sigue en APIM solo se marca como actual."
+        type: string
+        required: true
+      reason:
+        description: "Motivo del rollback (incidente / ticket)."
+        type: string
+        required: true
+      service-name:
+        description: "Nombre del servicio (vacío = repositorio)."
+        type: string
+        required: false
+        default: ""
+      api-directory:
+        description: "Carpeta de la API: api.yml, contrato OpenAPI, policy.xml y operations/<operationId>.xml."
+        type: string
+        required: false
+        default: "apim"
+      keep-revisions:
+        description: "Revisiones anteriores de APIM que se conservan para rollback (1-50)."
+        type: number
+        required: false
+        default: 10
+      smoke:
+        description: "Smoke sin credenciales contra el gateway tras publicar (el runner debe alcanzar el gateway)."
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  validation:
+    name: Validate
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
+    with:
+      job: rollback
+      family: api
+      service-name: ${{ inputs.service-name }}
+      environment: ${{ inputs.environment }}
+      reason: ${{ inputs.reason }}
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
+
+  approval:
+    name: Approval
+    needs: validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment:
+      name: ${{ inputs.environment == 'prod' && 'prod-approval' || '' }}
+      deployment: false
+    permissions: {}
+    steps:
+      - name: Approved
+        env:
+          WHAT: rollback ${{ inputs.environment }} ${{ needs.validation.outputs.service-name }} ${{ inputs.target-version }}
+        run: echo "### Aprobado · $WHAT" >> "$GITHUB_STEP_SUMMARY"
+
+  rollback:
+    name: Rollback ${{ inputs.environment }}
+    needs: [validation, approval]
+    permissions:
+      contents: read
+      id-token: write
+    uses: cvch29/platform-workflows/.github/workflows/backend-api-deploy.yml@main
+    with:
+      environment: ${{ inputs.environment }}
+      service-name: ${{ needs.validation.outputs.service-name }}
+      version: ${{ inputs.target-version }}
+      ref: ${{ inputs.target-version }}
+      change-type: rollback
+      api-directory: ${{ inputs.api-directory }}
+      apim-resource-group: ${{ needs.validation.outputs.apim-resource-group }}
+      apim-name-prefix: ${{ needs.validation.outputs.apim-name-prefix }}
+      keep-revisions: ${{ inputs.keep-revisions }}
+      smoke: ${{ inputs.smoke }}
+      runner: ${{ needs.validation.outputs.runner }}
+    secrets:
+      AZURE_CLIENT_ID: ${{ inputs.environment == 'qa' && secrets.AZURE_CLIENT_ID_QA || (inputs.environment == 'dev' && secrets.AZURE_CLIENT_ID_DEV || '') }}
+      AZURE_CLIENT_SECRET: ${{ inputs.environment == 'qa' && secrets.AZURE_CLIENT_SECRET_QA || (inputs.environment == 'dev' && secrets.AZURE_CLIENT_SECRET_DEV || '') }}
+      AZURE_SUBSCRIPTION_ID: ${{ inputs.environment != 'prod' && secrets.AZURE_SUBSCRIPTION_ID_NONPROD || '' }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}

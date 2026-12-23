@@ -1,0 +1,103 @@
+name: workflow-backend-api-qa
+
+on:
+  workflow_call:
+    inputs:
+      branching-strategy:
+        description: "Estrategia de ramas (tbd | gitflow). Vacío = custom property branching del repo."
+        type: string
+        required: false
+        default: ""
+      service-name:
+        description: "Nombre del servicio (vacío = nombre del repositorio)."
+        type: string
+        required: false
+        default: ""
+      api-directory:
+        description: "Carpeta de la API: api.yml, contrato OpenAPI, policy.xml y operations/<operationId>.xml."
+        type: string
+        required: false
+        default: "apim"
+      keep-revisions:
+        description: "Revisiones anteriores de APIM que se conservan para rollback (1-50)."
+        type: number
+        required: false
+        default: 10
+      smoke:
+        description: "Smoke sin credenciales contra el gateway tras publicar (el runner debe alcanzar el gateway)."
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  validation:
+    name: Validate
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
+    with:
+      job: release
+      family: api
+      stack: openapi
+      branching-strategy: ${{ inputs.branching-strategy }}
+      service-name: ${{ inputs.service-name }}
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
+
+  tag-rc:
+    name: Tag RC
+    needs: validation
+    permissions:
+      contents: read
+      actions: read
+    uses: cvch29/platform-workflows/.github/workflows/platform-release-rc.yml@main
+    with:
+      tag: ${{ needs.validation.outputs.tag }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+    secrets:
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+
+  deploy-qa:
+    name: Publish qa
+    needs: [validation, tag-rc]
+    permissions:
+      contents: read
+      id-token: write
+    uses: cvch29/platform-workflows/.github/workflows/backend-api-deploy.yml@main
+    with:
+      environment: qa
+      service-name: ${{ needs.validation.outputs.service-name }}
+      version: ${{ needs.validation.outputs.tag }}
+      api-directory: ${{ inputs.api-directory }}
+      apim-resource-group: ${{ needs.validation.outputs.apim-resource-group }}
+      apim-name-prefix: ${{ needs.validation.outputs.apim-name-prefix }}
+      keep-revisions: ${{ inputs.keep-revisions }}
+      smoke: ${{ inputs.smoke }}
+      runner: ${{ needs.validation.outputs.runner }}
+    secrets:
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_QA }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET_QA }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
+
+  qa-signoff:
+    name: QA sign-off
+    needs: [validation, deploy-qa]
+    permissions:
+      contents: read
+      id-token: write
+    uses: cvch29/platform-workflows/.github/workflows/platform-release-promote.yml@main
+    with:
+      tag: ${{ format('v{0}', needs.validation.outputs.version) }}
+      source-rc-tag: ${{ needs.validation.outputs.tag }}
+      service-name: ${{ needs.validation.outputs.service-name }}
+      artifact-kind: package
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+    secrets:
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+      TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}

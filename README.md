@@ -19,13 +19,14 @@ GitHub no admite subcarpetas en `.github/workflows`; el dominio va como prefijo 
 
 ## Orquestadores
 
-Nombre: `workflow-<familia>-<etapa>.yml`, etapa = `pr | dev | qa | prod | rollback` (34 orquestadores; library tiene pr, dev, qa y prod, sin rollback):
+Nombre: `workflow-<familia>-<etapa>.yml`, etapa = `pr | dev | qa | prod | rollback` (39 orquestadores; library tiene pr, dev, qa y prod, sin rollback):
 
 | Familia | Stacks | Destino | Seguridad (PR) |
 |---|---|---|---|
 | `workflow-backend-ms-aks-*` | java · nodejs · golang (input `stack`) | AKS (Helm + Argo) | `security-backend-ms` |
 | `workflow-backend-ms-ocp-*` | java · nodejs · golang (input `stack`) | OpenShift · **esqueleto**: el deploy (`backend-ms-ocp-deploy`) falla con un aviso hasta definirlo | `security-backend-ms` |
 | `workflow-backend-fun-*` | python | Azure Functions | `security-backend-fun` |
+| `workflow-backend-api-*` | OpenAPI (stack fijo `openapi`) | Azure API Management (ver *APIs en APIM*) | sin CodeQL: el PR valida `api.yml`, políticas, Spectral y oasdiff |
 | `workflow-mobile-android-*` | Android nativo (stack fijo) | Play + Firebase | `security-mobile-android` (CodeQL compilando con Gradle) |
 | `workflow-mobile-ios-*` | iOS nativo (stack fijo) | App Store + Firebase | `security-mobile-ios` (runner macOS) |
 | `workflow-mobile-react-native-*` | React Native (Android + iOS) | Play + App Store + Firebase | `security-mobile-react-native` (JS/TS + Android nativo con Gradle) |
@@ -95,6 +96,12 @@ Esto se sostiene con dos condiciones:
 
 Los fixes a `release/*` o `hotfix/*` entran por PR, así que también pasan por este pipeline.
 
+Cada familia publica sus pruebas con `test-report` y sube el artifact `test-results-<intento>` (backend-ms, backend-fun, mobile y library; iOS exporta JUnit desde el `.xcresult`). Con ese historial `flaky-tests` detecta pruebas intermitentes en el reporte de ingeniería de la flota.
+
+### Provenance de artefactos
+
+Con la variable `ARTIFACT_ATTESTATION = true` (organización o repo), `backend-fun-build`, `mobile-*-package` y `library-publish` firman la provenance SLSA de lo que producen (`artifact-attest`). En prod, `backend-fun-deploy` verifica con `artifact-verify` que el zip del rc que se promueve tenga provenance de un workflow de plataforma antes de desplegarlo. Las imágenes ya se verifican con `image-verify` (firma + SBOM). Móvil y librerías compilan en prod, así que su provenance queda atestada en ese mismo job. Las attestations en repos privados requieren GitHub Enterprise Cloud y usan la instancia de Sigstore de GitHub, que `artifact-verify` todavía no valida.
+
 ## Tasks de las apps
 
 Cada app envía en su workflow el task que quiere ejecutar y `platform-actions/shared/build-task` lo permite o rechaza antes de compilar, según `allowlist.yml` (ambiente, tribu y repo). Sin task se usa el estándar.
@@ -130,6 +137,50 @@ Requisitos de plataforma: en Nexus, un repo maven2 hosted para `ARTIFACT_PUBLISH
 
 Consumo: Android agrega el grupo del registro como repositorio Maven (en CI lo hace `artifact-registry`). CocoaPods: `source 'https://github.com/<org>/platform-ios-specs.git'` en el Podfile y credenciales del registro en `~/.netrc`. SPM: `.package(url: "https://github.com/<org>/<repo>-spm.git", from: "X.Y.Z")` y `~/.netrc` para el registro.
 
+## APIs en APIM
+
+`workflow-backend-api-*` es para repos que solo definen una API en Azure API Management: el equipo es dueño del contrato y de sus políticas, y plataforma gestiona con Terraform la instancia (`apim-<APIM_NAME_PREFIX>-<ambiente>` en `APIM_RESOURCE_GROUP`), los productos, los named values (referencias a Key Vault) y la política global. Ni Terraform gestiona APIs ni este pipeline toca productos, named values o la política global.
+
+```
+apim/
+├── api.yml
+├── openapi.yaml
+├── policy.xml
+└── operations/createOrder.xml
+```
+
+El contrato es OpenAPI 3.0 o 3.1 con `operationId` en cada operación. `policy.xml` es opcional (sin él aplica la base de plataforma de `apim-api`) y `operations/<operationId>.xml` agrega la política de una operación.
+
+`apim/api.yml` (`path` es el sufijo público, `products` deben existir, `subscriptionRequired` es opcional y por defecto `true`, `spec` es opcional y relativo a la carpeta; los backends son https, o http solo para un Service `*.svc.cluster.local`):
+
+```yaml
+name: orders
+displayName: Orders API
+description: Pedidos de clientes
+path: orders
+spec: openapi.yaml
+products: [internal]
+subscriptionRequired: true
+backends:
+  dev: http://ms-orders.orders.svc.cluster.local:8080
+  qa: https://orders.qa.mi-dominio.internal
+  prod: https://orders.mi-dominio.internal
+```
+
+| Etapa | Qué hace |
+|---|---|
+| pr | `quality-backend-api`: `apim-api validate` (claves de `api.yml`, URLs, OpenAPI 3 con `operationId` únicos, cada política con `<base />` en `inbound`, `backend`, `outbound` y `on-error`, y cada `operations/*.xml` con su operación), Spectral (`openapi-lint`) y breaking changes contra la rama base (`allow-breaking: true` solo con versión MAJOR) |
+| dev | push a `main` (TBD) o `develop` (GitFlow) con cambios en `apim/` → publica `vX.Y.Z-dev.N` en APIM de dev |
+| qa | rama `release/X.Y.Z` → tag `vX.Y.Z-rc.N` → publica en qa → sign-off de QA (`release-approval`) → tag `vX.Y.Z` |
+| prod | `workflow_dispatch` con `release-tag` → readiness → aprobación `prod-approval` → cambio Ivanti → publica desde el tag certificado → Release *Latest* |
+| rollback | `environment` + `target-version` + `reason` (prod con `prod-approval`): si la revisión de esa versión sigue en APIM solo la marca como actual; si no, la vuelve a publicar desde su tag |
+
+Cada publicación crea una **revisión** nueva de la API con el contrato, el backend del ambiente y las políticas, la vincula a sus productos (no quita los que sobren: avisa), la marca como actual (release de APIM) y conserva solo las últimas `keep-revisions` (10 por defecto). La descripción de la revisión es la versión: si ya es la actual no se hace nada, así el job se puede reintentar.
+
+Después de publicar, `backend-api-deploy` corre un **smoke** sin credenciales contra el gateway (input `smoke`, activo por defecto): llama a las operaciones GET sin parámetros de ruta y falla con 404 (la ruta no quedó publicada) o 5xx; si la API exige suscripción espera 401. En qa es el gate antes del sign-off. Si el runner no alcanza el gateway, desactívalo con `smoke: false` en el caller. La regresión funcional (Karate) y el DAST no aplican por ahora: Karate está desactivado en todas las familias y ZAP escanearía el gateway compartido completo.
+
+Requisitos: la instancia y los productos de `api.yml` en cada ambiente; los named values que usen las políticas (la base de plataforma usa `{{tenant-id}}` y `{{api-audience}}`); environments `dev`, `qa`, `release-approval`, `prod` y `prod-approval`; y una identidad con **API Management Service Contributor** sobre la instancia: `AZURE_CLIENT_ID_DEV` y `AZURE_CLIENT_ID_QA` (secretos de organización, con `AZURE_SUBSCRIPTION_ID_NONPROD`) y `AZURE_CLIENT_ID` / `AZURE_SUBSCRIPTION_ID` en el environment `prod`. El runner (`RUNNER_LINUX`) debe llegar a `management.azure.com`; el gateway puede ser interno.
+
 ## Workflows de dominio
 
 | Dominio | Workflow | Responsabilidad |
@@ -151,7 +202,8 @@ Consumo: Android agrega el grupo del registro como repositorio Maven (en CI lo h
 | backend-ms | `backend-ms-aks-build.yml` · `backend-ms-ocp-build.yml` | Solo dev / release: job `build` único · `stack: java \| nodejs \| golang` · runtime (sin pruebas: ya corrieron en `quality-backend-ms`) → Helm `values-<env>` + Kyverno + Hadolint + Trivy config → imagen runtime + Trivy → push + SBOM + firma + Port |
 | | `backend-ms-aks-deploy.yml` · `backend-ms-ocp-deploy.yml` | GitOps en AKS + Argo Rollouts + smoke · OCP: **esqueleto** que falla con aviso hasta definir el despliegue. El build OCP hoy publica en el mismo registry que AKS |
 | backend-fun | `backend-fun-build.yml` · `backend-fun-deploy.yml` | Solo dev / release: zip Run-From-Package (pruebas y Sonar en `quality-backend-fun`) · deploy por ambiente, slot staging + smoke + swap en prod |
-| backend-api | `backend-api-contract.yml` · `backend-api-publish.yml` | Spectral + oasdiff · import en APIM |
+| backend-api | `quality-backend-api.yml` · `backend-api-deploy.yml` | Familia `workflow-backend-api-*`: valida la carpeta de la API (`domains/backend-api/apim-api`), Spectral y oasdiff · publica una revisión en APIM por ambiente (ver *APIs en APIM*) |
+| | `backend-api-contract.yml` · `backend-api-publish.yml` | Para microservicios y Functions que publican su contrato al desplegar (hoy desactivado en el generador con `APIM_ENABLED` y `API_CONTRACT_ENABLED`) |
 | mobile | `mobile-android-package.yml` · `mobile-ios-package.yml` | Binarios firmados + `build-info-<plataforma>.json`, solo apps nativas. Android: el `applicationId` se lee del APK (salida `bundle-id`); input `build-task` con los tasks de Gradle que envía la app; `shared/build-task` lo permite o rechaza según `platform-actions/shared/build-task/allowlist.yml` (ambiente, tribu y repo); queda en `build-info-<plataforma>.json` y prod falla si no es el que certificó QA. Job `Build` (firma); input `ref` para que prod compile el tag certificado; con `dynatrace-app-id` o `crashlytics-app-id` deja el artifact `symbols-<plataforma>` y las salidas `has-dynatrace` / `has-crashlytics`. El tamaño de los binarios queda en el resumen (`app-size`). Android: el job falla si el AAB o el APK de release contienen `mobile-chaos-sdk`; con `chaos-build: true` compila además el build type `chaos` en el artifact `chaos-android` (sin bloquear el job), que el distribute de qa sube a Kobiton (`chaos-artifact` → `kobiton-app-chaos`). iOS: igual con los IPA de tienda y Ad Hoc; con `chaos-build: true` (solo nativo con XcodeGen) genera el proyecto con `CHAOS_SDK=true` (`project.chaos.yml`), archiva la configuración `Chaos` firmada Ad Hoc en `chaos-ios`. Los builds App Store, Ad Hoc y Chaos usan carpetas separadas (`build/<configuration>-<export-method>`) |
 | mobile | `mobile-react-native-android-package.yml` · `mobile-react-native-ios-package.yml` | Lo mismo para React Native: `expo prebuild` genera el proyecto nativo y se compila desde `android/` o `ios/`, con registro npm además de Gradle o SwiftPM. Mismos artifacts y salidas que los nativos (`mobile-<plataforma>`, `symbols-<plataforma>`), por eso comparten `mobile-<plataforma>-distribute`. Sin build chaos; el job también falla si el release contiene `mobile-chaos-sdk` |
 | | `mobile-android-distribute.yml` · `mobile-ios-distribute.yml` | Input `job` (`dev \| qa \| prod \| halt`), un job por destino, sin job previo de validación: cada uno valida sus inputs y secretos en su primer step: `firebase` (dev/qa; APK obligatorio con `firebase-app-id-android`, IPA ad hoc si existe) · `kobiton` (solo qa, es decir `release/X.Y.Z`; APK / IPA ad hoc al App Repository, outputs `kobiton-app` = `kobiton-store:v<id>`, `kobiton-app-id`, `kobiton-version-id`) · `store` (qa: Play internal / TestFlight con el build del rc · prod: sube el AAB / IPA compilado en prod a Play production con rollout / App Store · halt). Con `symbols-artifact` (orquestador: release y prod) el job `firebase` también sube a Firebase Crashlytics los símbolos de `symbols-<plataforma>` cuando llega `crashlytics-app-id` (android: mapping + mapping file id del plugin de Gradle con `mappingFileUploadEnabled = false`, y `.so` nativas; ios: dSYM con `upload-symbols`, en el runner macOS); en prod solo corre esa parte y sin environment, para no pedir una segunda aprobación. El job `dynatrace` sube el mismo artifact a Dynatrace con `dynatrace-app-id` (android `mapping.txt` · ios dSYM en macOS) y `continue-on-error`. Ni el token de Dynatrace ni la identidad de GCP entran al build. Cada job recibe solo sus secretos y se reintenta por separado |
@@ -216,7 +268,7 @@ Si prod falla, el Release queda en pre-release y se reintenta ejecutando `workfl
 
 Requisito: la App de plataforma necesita **Contents: write** en los repos de servicio. El ruleset `platform-tags` ya permite crear `v*` (solo bloquea borrar y mover). Environments `prod` (sin reviewers) y `prod-approval` (reviewers de prod): deployment refs `main` y tags `v*` (`github-repo-environments`).
 
-**Login a Azure: OIDC o service principal.** Los workflows que entran a Azure (build y package con `secrets-provider: kv`, `backend-fun-deploy` y `backend-api-publish`) usan `shared/azure-login` con el modo de la variable `AZURE_AUTH_TYPE`: `oidc` (por defecto, federated credential, sin secreto) o `service-principal` (client secret). La variable puede ser de la organización, del repo o de un environment (ej. solo `prod` con service principal). Con `service-principal`, cada `AZURE_CLIENT_ID_<X>` necesita su `AZURE_CLIENT_SECRET_<X>` con el mismo sufijo (`_CI`, `_DEV`, `_QA`, `_CI_PROD`; en móvil `AZURE_CLIENT_SECRET` del repo, y en prod el secret del environment `prod`). Lo mismo aplica a los workflows de plataforma y autoservicio (`platform-infra-stack`, `platform-runner-image`, `platform-terraform-test`, `platform-tools-*`, `selfservice-*` de Azure y AKS): con `service-principal` reciben `AZURE_CLIENT_SECRET` (secret del environment o del caller) y Terraform usa `ARM_CLIENT_SECRET` en lugar de `ARM_USE_OIDC`.
+**Login a Azure: OIDC o service principal.** Los workflows que entran a Azure (build y package con `secrets-provider: kv`, `backend-fun-deploy`, `backend-api-deploy` y `backend-api-publish`) usan `shared/azure-login` con el modo de la variable `AZURE_AUTH_TYPE`: `oidc` (por defecto, federated credential, sin secreto) o `service-principal` (client secret). La variable puede ser de la organización, del repo o de un environment (ej. solo `prod` con service principal). Con `service-principal`, cada `AZURE_CLIENT_ID_<X>` necesita su `AZURE_CLIENT_SECRET_<X>` con el mismo sufijo (`_CI`, `_DEV`, `_QA`, `_CI_PROD`; en móvil `AZURE_CLIENT_SECRET` del repo, y en prod el secret del environment `prod`). Lo mismo aplica a los workflows de plataforma y autoservicio (`platform-infra-stack`, `platform-runner-image`, `platform-terraform-test`, `platform-tools-*`, `selfservice-*` de Azure y AKS): con `service-principal` reciben `AZURE_CLIENT_SECRET` (secret del environment o del caller) y Terraform usa `ARM_CLIENT_SECRET` en lugar de `ARM_USE_OIDC`.
 
 **Environments y OIDC.** Los jobs que leen de Azure declaran el environment del ambiente: build y package lo derivan de `config-environment` (`desarrollo` → `dev`, `calidad` → `qa`, `produccion` → `prod`), y deploy, API y regresión lo reciben en `environment`. Así el `sub` del token es `environment:<ambiente>:job_workflow_ref:<workflow reutilizable>`, estable en cualquier rama o tag, y cada ambiente puede tener su identidad en Azure. Por eso `prod` no tiene reviewers: los tiene `prod-approval`, que solo usa el job `approval` y no lee secretos. Las dos aprobaciones siguen el mismo patrón: `release-approval` (sign-off de QA) y `prod-approval`, ambas con `deployment: false`.
 

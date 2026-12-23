@@ -134,6 +134,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      attestations: write
     env:
       HAS_ADHOC: ${{ secrets.IOS_ADHOC_PROFILE_BASE64 != '' }}
     outputs:
@@ -278,6 +279,12 @@ jobs:
           jq -n --arg v "$VN" --arg b "$BN" --arg id "$BID" --arg sha "$GITHUB_SHA" --arg task "$TASK" \
             '{platform:"ios", versionName:$v, buildNumber:$b, bundleId:$id, commit:$sha, buildTask:$task}' > mobile-dist/build-info-ios.json
           (cd mobile-dist && shasum -a 256 -- * > SHA256SUMS-ios)
+      - name: Provenance
+        if: vars.ARTIFACT_ATTESTATION == 'true'
+        uses: cvch29/platform-actions/security/artifact-attest@main
+        with:
+          subject-path: |
+            mobile-dist/*.ipa
       - name: Chaos SDK guard
         run: |
           set -euo pipefail
