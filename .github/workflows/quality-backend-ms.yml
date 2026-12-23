@@ -95,10 +95,13 @@ jobs:
           STACK: ${{ inputs.stack }}
           SONAR_URL: ${{ inputs.sonar-host-url }}
           SONAR_KEY: ${{ inputs.sonar-project-key }}
+          ALLOW_HTTP: ${{ vars.SONAR_ALLOW_HTTP == 'true' }}
         run: |
           set -euo pipefail
           [[ "$STACK" =~ ^(java|nodejs|golang)$ ]] || { echo "::error::stack debe ser java|nodejs|golang"; exit 1; }
-          [[ "$SONAR_URL" =~ ^https:// && -n "$SONAR_KEY" ]] || { echo "::error::sonar-host-url (https) y sonar-project-key son obligatorios"; exit 1; }
+          [[ -n "$SONAR_KEY" ]] || { echo "::error::sonar-project-key es obligatorio"; exit 1; }
+          [[ "$SONAR_URL" =~ ^https:// || ( "$SONAR_URL" =~ ^http:// && "$ALLOW_HTTP" == "true" ) ]] \
+            || { echo "::error::sonar-host-url debe ser https (http solo con la variable SONAR_ALLOW_HTTP=true)"; exit 1; }
 
       - name: Check build task
         id: task
