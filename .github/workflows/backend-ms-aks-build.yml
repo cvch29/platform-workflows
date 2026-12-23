@@ -125,7 +125,7 @@ permissions:
 jobs:
   build:
     name: Build · ${{ inputs.stack }}
-    runs-on: ${{ inputs.runner }}
+    runs-on: sonar-01
     timeout-minutes: 45
     environment:
       name: ${{ inputs.config-environment == 'produccion' && 'prod' || (inputs.config-environment == 'calidad' && 'qa' || (inputs.config-environment == 'desarrollo' && 'dev' || '')) }}
