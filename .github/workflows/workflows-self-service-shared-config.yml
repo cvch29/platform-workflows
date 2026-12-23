@@ -1,0 +1,182 @@
+name: workflows-self-service-shared-config
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: "Ambiente para resolver AKS / Functions (dev | qa | prod). Vacío = operaciones solo de GitHub."
+        type: string
+        required: false
+        default: ""
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de autoservicio (solo se comprueba su presencia)."
+        required: true
+    outputs:
+      organization:
+        description: "Organización de GitHub."
+        value: ${{ jobs.resolve.outputs.organization }}
+      client-id:
+        description: "Client ID de la GitHub App de autoservicio (variable SELFSERVICE_APP_CLIENT_ID)."
+        value: ${{ jobs.resolve.outputs.client-id }}
+      admin-team:
+        description: "Slug del equipo administrador de plataforma (variable SELFSERVICE_ADMIN_TEAM, default devsecops-glb)."
+        value: ${{ jobs.resolve.outputs.admin-team }}
+      breakglass-team:
+        description: "Slug del equipo break-glass con bypass total (push directo) en main/develop y release/*/hotfix/* (variable SELFSERVICE_BREAKGLASS_TEAM). Vacío = nadie; el equipo admin tiene bypass solo vía PR."
+        value: ${{ jobs.resolve.outputs.breakglass-team }}
+      security-team:
+        description: "Slug del equipo global de seguridad (variable PLATFORM_SECURITY_TEAM, default security-glb)."
+        value: ${{ jobs.resolve.outputs.security-team }}
+      operator-team:
+        description: "Slug del equipo global de operación (variable PLATFORM_OPERATOR_TEAM, default operator-glb)."
+        value: ${{ jobs.resolve.outputs.operator-team }}
+      platform-app-id:
+        description: "App ID numérico de la GitHub App de pipelines (variable PLATFORM_APP_ID). Si existe, el bypass de release/* lo usa en vez del slug."
+        value: ${{ jobs.resolve.outputs.platform-app-id }}
+      platform-app-slug:
+        description: "Slug de la GitHub App de pipelines (variable PLATFORM_APP_SLUG, default <owner>-platform-pipelines): bypass del ruleset de release/* para el cherry-pick directo."
+        value: ${{ jobs.resolve.outputs.platform-app-slug }}
+      required-reviewers:
+        description: "Aprobaciones por equipo en los PRs de los repos de componente (variable PLATFORM_REQUIRED_REVIEWERS: equipo:mínimo:patrón,patrón;…, {tribu} = tribu del repo). Vacío = sin aprobaciones por equipo."
+        value: ${{ jobs.resolve.outputs.required-reviewers }}
+      trusted-dispatchers:
+        description: "Bots que autorizan en origen (Port), separados por coma."
+        value: ${{ jobs.resolve.outputs.trusted-dispatchers }}
+      template-prefix:
+        description: "Prefijo de los templates de golden path (<prefijo><familia>-<stack>)."
+        value: ${{ jobs.resolve.outputs.template-prefix }}
+      gitops-repository:
+        description: "Repositorio GitOps owner/nombre."
+        value: ${{ jobs.resolve.outputs.gitops-repository }}
+      gitops-repository-name:
+        description: "Nombre del repositorio GitOps (sin owner, para limitar tokens)."
+        value: ${{ jobs.resolve.outputs.gitops-repository-name }}
+      func-service-plan:
+        description: "App Service plan de las Function Apps del ambiente."
+        value: ${{ jobs.resolve.outputs.func-service-plan }}
+      gitops-ref:
+        description: "Rama del repo GitOps."
+        value: ${{ jobs.resolve.outputs.gitops-ref }}
+      aks-resource-group:
+        description: "RG del AKS del ambiente."
+        value: ${{ jobs.resolve.outputs.aks-resource-group }}
+      aks-cluster-name:
+        description: "AKS del ambiente."
+        value: ${{ jobs.resolve.outputs.aks-cluster-name }}
+      func-resource-group:
+        description: "RG de Function Apps del ambiente."
+        value: ${{ jobs.resolve.outputs.func-resource-group }}
+      tfstate-resource-group:
+        description: "RG de la Storage Account del state de Terraform (workflows *-tf)."
+        value: ${{ jobs.resolve.outputs.tfstate-resource-group }}
+      tfstate-storage-account:
+        description: "Storage Account del state de Terraform."
+        value: ${{ jobs.resolve.outputs.tfstate-storage-account }}
+      tfstate-container:
+        description: "Contenedor del state de Terraform."
+        value: ${{ jobs.resolve.outputs.tfstate-container }}
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    name: Configuración de autoservicio
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      organization: ${{ steps.cfg.outputs.organization }}
+      client-id: ${{ steps.cfg.outputs.client-id }}
+      admin-team: ${{ steps.cfg.outputs.admin-team }}
+      breakglass-team: ${{ steps.cfg.outputs.breakglass-team }}
+      security-team: ${{ steps.cfg.outputs.security-team }}
+      operator-team: ${{ steps.cfg.outputs.operator-team }}
+      platform-app-slug: ${{ steps.cfg.outputs.platform-app-slug }}
+      platform-app-id: ${{ steps.cfg.outputs.platform-app-id }}
+      required-reviewers: ${{ steps.cfg.outputs.required-reviewers }}
+      trusted-dispatchers: ${{ steps.cfg.outputs.trusted-dispatchers }}
+      template-prefix: ${{ steps.cfg.outputs.template-prefix }}
+      gitops-repository: ${{ steps.cfg.outputs.gitops-repository }}
+      gitops-repository-name: ${{ steps.cfg.outputs.gitops-repository-name }}
+      func-service-plan: ${{ steps.cfg.outputs.func-service-plan }}
+      gitops-ref: ${{ steps.cfg.outputs.gitops-ref }}
+      aks-resource-group: ${{ steps.cfg.outputs.aks-resource-group }}
+      aks-cluster-name: ${{ steps.cfg.outputs.aks-cluster-name }}
+      func-resource-group: ${{ steps.cfg.outputs.func-resource-group }}
+      tfstate-resource-group: ${{ steps.cfg.outputs.tfstate-resource-group }}
+      tfstate-storage-account: ${{ steps.cfg.outputs.tfstate-storage-account }}
+      tfstate-container: ${{ steps.cfg.outputs.tfstate-container }}
+    steps:
+      - name: Resolver variables y validar secretos
+        id: cfg
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          OWNER: ${{ github.repository_owner }}
+          CLIENT_ID: ${{ vars.SELFSERVICE_APP_CLIENT_ID || '' }}
+          ADMIN_TEAM: ${{ vars.SELFSERVICE_ADMIN_TEAM || 'devsecops-glb' }}
+          BREAKGLASS_TEAM: ${{ vars.SELFSERVICE_BREAKGLASS_TEAM || '' }}
+          SECURITY_TEAM: ${{ vars.PLATFORM_SECURITY_TEAM || 'security-glb' }}
+          OPERATOR_TEAM: ${{ vars.PLATFORM_OPERATOR_TEAM || 'operator-glb' }}
+          TRUSTED: ${{ vars.SELFSERVICE_TRUSTED_DISPATCHERS || '' }}
+          PLATFORM_APP_ID: ${{ vars.PLATFORM_APP_ID || '' }}
+          PLATFORM_APP_SLUG: ${{ vars.PLATFORM_APP_SLUG || format('{0}-platform-pipelines', github.repository_owner) }}
+          REQUIRED_REVIEWERS: ${{ vars.PLATFORM_REQUIRED_REVIEWERS || '' }}
+          TEMPLATE_PREFIX: ${{ vars.SELFSERVICE_TEMPLATE_PREFIX || 'template-' }}
+          GITOPS_REPO: ${{ vars.PLATFORM_GITOPS_REPOSITORY || format('{0}/platform-gitops-aks', github.repository_owner) }}
+          GITOPS_REF: ${{ vars.PLATFORM_GITOPS_REF || 'main' }}
+          AKS_RG_DEV: ${{ vars.AKS_RESOURCE_GROUP_DEV || 'rg-aks-dev' }}
+          AKS_DEV: ${{ vars.AKS_CLUSTER_NAME_DEV || 'aks-platform-dev' }}
+          AKS_RG_QA: ${{ vars.AKS_RESOURCE_GROUP_QA || 'rg-aks-qa' }}
+          AKS_QA: ${{ vars.AKS_CLUSTER_NAME_QA || 'aks-platform-qa' }}
+          AKS_RG_PROD: ${{ vars.AKS_RESOURCE_GROUP_PROD || 'rg-aks-prod' }}
+          AKS_PROD: ${{ vars.AKS_CLUSTER_NAME_PROD || 'aks-platform-prod' }}
+          FUNC_RG_DEV: ${{ vars.FUNC_RESOURCE_GROUP_DEV || 'rg-func-dev' }}
+          FUNC_RG_QA: ${{ vars.FUNC_RESOURCE_GROUP_QA || 'rg-func-qa' }}
+          FUNC_RG_PROD: ${{ vars.FUNC_RESOURCE_GROUP_PROD || 'rg-func-prod' }}
+          FUNC_PLAN_DEV: ${{ vars.FUNC_SERVICE_PLAN_DEV || 'asp-func-dev' }}
+          FUNC_PLAN_QA: ${{ vars.FUNC_SERVICE_PLAN_QA || 'asp-func-qa' }}
+          FUNC_PLAN_PROD: ${{ vars.FUNC_SERVICE_PLAN_PROD || 'asp-func-prod' }}
+          TFSTATE_RG: ${{ vars.TFSTATE_RESOURCE_GROUP || '' }}
+          TFSTATE_SA: ${{ vars.TFSTATE_STORAGE_ACCOUNT || '' }}
+          TFSTATE_CT: ${{ vars.TFSTATE_CONTAINER || 'tfstate' }}
+          HAS_APP_KEY: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY != '' }}
+        run: |
+          set -euo pipefail
+          [[ -z "$ENVIRONMENT" || "$ENVIRONMENT" =~ ^(dev|qa|prod)$ ]] || { echo "::error::environment debe ser dev|qa|prod"; exit 1; }
+          [[ -n "$CLIENT_ID" ]] || { echo "::error::Falta la variable SELFSERVICE_APP_CLIENT_ID (Client ID de la GitHub App de autoservicio)"; exit 1; }
+          [[ "$CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::SELFSERVICE_APP_CLIENT_ID debe ser el Client ID de la App (empieza con Iv)"; exit 1; }
+          [[ "$HAS_APP_KEY" == "true" ]] || { echo "::error::Falta el secreto SELFSERVICE_APP_PRIVATE_KEY"; exit 1; }
+          [[ "$ADMIN_TEAM" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "::error::SELFSERVICE_ADMIN_TEAM inválido"; exit 1; }
+          [[ -z "$BREAKGLASS_TEAM" || "$BREAKGLASS_TEAM" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "::error::SELFSERVICE_BREAKGLASS_TEAM inválido"; exit 1; }
+          [[ "$BREAKGLASS_TEAM" != "$ADMIN_TEAM" ]] || { echo "::error::SELFSERVICE_BREAKGLASS_TEAM no puede ser el equipo admin: el break-glass debe estar vacío salvo emergencias"; exit 1; }
+          [[ "$SECURITY_TEAM" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "::error::PLATFORM_SECURITY_TEAM inválido"; exit 1; }
+          [[ "$OPERATOR_TEAM" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "::error::PLATFORM_OPERATOR_TEAM inválido"; exit 1; }
+          [[ -z "$TRUSTED" || "$TRUSTED" =~ ^[A-Za-z0-9-]+(\[bot\])?(,[A-Za-z0-9-]+(\[bot\])?)*$ ]] || { echo "::error::SELFSERVICE_TRUSTED_DISPATCHERS inválido"; exit 1; }
+          PLATFORM_APP_SLUG="${PLATFORM_APP_SLUG,,}"
+          [[ "$PLATFORM_APP_SLUG" =~ ^[a-z0-9][a-z0-9-]{0,33}$ ]] || { echo "::error::PLATFORM_APP_SLUG inválido"; exit 1; }
+          PLATFORM_APP_ID="${PLATFORM_APP_ID//[[:space:]]/}"
+          [[ -z "$PLATFORM_APP_ID" || "$PLATFORM_APP_ID" =~ ^[0-9]{1,12}$ ]] || { echo "::error::PLATFORM_APP_ID debe ser el App ID numérico (General → App ID), no el Client ID"; exit 1; }
+          REQUIRED_REVIEWERS=$(tr '\n' ';' <<< "$REQUIRED_REVIEWERS" | tr -d ' \r' | sed -E 's/;+/;/g; s/^;//; s/;$//')
+          RR_ENTRY='(\{tribu\}-)?[a-z0-9][a-z0-9-]*:([0-9]|10):!?[A-Za-z0-9._*?/{}-]+(,!?[A-Za-z0-9._*?/{}-]+)*'
+          [[ -z "$REQUIRED_REVIEWERS" || "$REQUIRED_REVIEWERS" =~ ^$RR_ENTRY(\;$RR_ENTRY)*$ ]] || { echo "::error::PLATFORM_REQUIRED_REVIEWERS inválido (equipo:mínimo:patrón,patrón;…)"; exit 1; }
+          [[ "$TEMPLATE_PREFIX" =~ ^[a-z][a-z0-9-]{0,20}$ ]] || { echo "::error::SELFSERVICE_TEMPLATE_PREFIX inválido"; exit 1; }
+          [[ -z "$TFSTATE_RG" || "$TFSTATE_RG" =~ ^[A-Za-z0-9._()-]{1,90}$ ]] || { echo "::error::TFSTATE_RESOURCE_GROUP inválido"; exit 1; }
+          [[ -z "$TFSTATE_SA" || "$TFSTATE_SA" =~ ^[a-z0-9]{3,24}$ ]] || { echo "::error::TFSTATE_STORAGE_ACCOUNT inválido"; exit 1; }
+          [[ "$TFSTATE_CT" =~ ^[a-z0-9-]{3,63}$ ]] || { echo "::error::TFSTATE_CONTAINER inválido"; exit 1; }
+          case "$ENVIRONMENT" in
+            dev)  AKS_RG="$AKS_RG_DEV";  AKS="$AKS_DEV";  FUNC_RG="$FUNC_RG_DEV"; FUNC_PLAN="$FUNC_PLAN_DEV" ;;
+            qa)   AKS_RG="$AKS_RG_QA";   AKS="$AKS_QA";   FUNC_RG="$FUNC_RG_QA"; FUNC_PLAN="$FUNC_PLAN_QA" ;;
+            prod) AKS_RG="$AKS_RG_PROD"; AKS="$AKS_PROD"; FUNC_RG="$FUNC_RG_PROD"; FUNC_PLAN="$FUNC_PLAN_PROD" ;;
+            *)    AKS_RG=""; AKS=""; FUNC_RG=""; FUNC_PLAN="" ;;
+          esac
+          {
+            echo "organization=$OWNER"; echo "client-id=$CLIENT_ID"; echo "admin-team=$ADMIN_TEAM"; echo "breakglass-team=$BREAKGLASS_TEAM"
+            echo "security-team=$SECURITY_TEAM"; echo "operator-team=$OPERATOR_TEAM"
+            echo "platform-app-slug=$PLATFORM_APP_SLUG"; echo "platform-app-id=$PLATFORM_APP_ID"; echo "required-reviewers=$REQUIRED_REVIEWERS"
+            echo "trusted-dispatchers=$TRUSTED"; echo "template-prefix=$TEMPLATE_PREFIX"
+            echo "gitops-repository-name=${GITOPS_REPO#*/}"; echo "func-service-plan=$FUNC_PLAN"
+            echo "gitops-repository=$GITOPS_REPO"; echo "gitops-ref=$GITOPS_REF"
+            echo "aks-resource-group=$AKS_RG"; echo "aks-cluster-name=$AKS"; echo "func-resource-group=$FUNC_RG"
+            echo "tfstate-resource-group=$TFSTATE_RG"; echo "tfstate-storage-account=$TFSTATE_SA"; echo "tfstate-container=$TFSTATE_CT"
+          } >> "$GITHUB_OUTPUT"

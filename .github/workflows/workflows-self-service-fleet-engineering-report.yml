@@ -1,0 +1,76 @@
+name: workflows-self-service-fleet-engineering-report
+
+on:
+  workflow_call:
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de autoservicio."
+        required: true
+      TEAMS_WEBHOOK_URL:
+        description: "Webhook (Workflows) del canal de Teams de plataforma. Vacío = sin notificación."
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    name: Config
+    uses: cvch29/platform-workflows/.github/workflows/workflows-self-service-shared-config.yml@main
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+
+  report:
+    name: Reporte de ingeniería
+    needs: config
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Token (lectura)
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ needs.config.outputs.client-id }}
+          private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+          owner: ${{ needs.config.outputs.organization }}
+          permission-actions: read
+          permission-contents: read
+          permission-deployments: read
+          permission-repository-custom-properties: read
+      - name: GitHub API client
+        uses: cvch29/platform-actions/shared/github-api@main
+      - name: Repositorios
+        id: repos
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          ORG: ${{ needs.config.outputs.organization }}
+        run: |
+          set -euo pipefail
+          LIST=$(bash "$GITHUB_API_SH" --paginate "orgs/$ORG/properties/values?per_page=100" \
+            --jq '.[] | select(any(.properties[]; .property_name == "family" and (.value == "backend-ms" or .value == "backend-fun" or .value == "mobile" or .value == "library"))) | .repository_name' | sort -u | paste -sd, -)
+          [[ -n "$LIST" ]] || { echo "::error::Ningún repositorio tiene la custom property family"; exit 1; }
+          echo "list=$LIST" >> "$GITHUB_OUTPUT"
+      - name: DORA
+        id: dora
+        uses: cvch29/platform-actions/platform-engineering/dora-metrics@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          repositories: ${{ steps.repos.outputs.list }}
+      - name: Pruebas intermitentes
+        id: flaky
+        uses: cvch29/platform-actions/quality/flaky-tests@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          repositories: ${{ steps.repos.outputs.list }}
+      - name: Teams
+        uses: cvch29/platform-actions/shared/notify-teams@main
+        with:
+          webhook-url: ${{ secrets.TEAMS_WEBHOOK_URL }}
+          status: info
+          title: "Reporte de ingeniería (30 días): ${{ steps.dora.outputs.deploys }} despliegue(s) exitoso(s) a producción"
+          message: "Pruebas intermitentes detectadas: ${{ steps.flaky.outputs.count }}"
+          facts: ${{ steps.dora.outputs.facts }}

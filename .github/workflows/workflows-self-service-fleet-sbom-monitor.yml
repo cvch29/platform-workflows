@@ -1,0 +1,100 @@
+name: workflows-self-service-fleet-sbom-monitor
+
+on:
+  workflow_call:
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de autoservicio."
+        required: true
+      TEAMS_WEBHOOK_URL:
+        description: "Webhook (Workflows) del canal de Teams de plataforma. Vacío = sin notificación."
+        required: false
+      AZURE_CLIENT_ID:
+        description: "Client ID de Azure (OIDC). Si el environment del job lo define, prevalece el del environment."
+        required: false
+      AZURE_CLIENT_SECRET:
+        description: "Client secret del service principal de AZURE_CLIENT_ID (solo con la variable AZURE_AUTH_TYPE = service-principal; si existe en el environment, prevalece)."
+        required: false
+      AZURE_SUBSCRIPTION_ID:
+        description: "Suscripción de Azure. Si el environment del job lo define, prevalece el del environment."
+        required: false
+      AZURE_TENANT_ID:
+        description: "Tenant de Azure (OIDC). Si el environment del job lo define, prevalece el del environment."
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    name: Config
+    uses: cvch29/platform-workflows/.github/workflows/workflows-self-service-shared-config.yml@main
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+
+  scan:
+    name: SBOM de producción
+    needs: config
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment:
+      name: prod-readonly
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Token (repo GitOps)
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ needs.config.outputs.client-id }}
+          private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+          owner: ${{ needs.config.outputs.organization }}
+          repositories: ${{ needs.config.outputs.gitops-repository-name }}
+          permission-contents: read
+      - name: Checkout GitOps
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ needs.config.outputs.gitops-repository }}
+          ref: ${{ needs.config.outputs.gitops-ref }}
+          token: ${{ steps.token.outputs.token }}
+          path: gitops
+          persist-credentials: false
+      - name: Imágenes
+        id: images
+        working-directory: gitops
+        run: |
+          set -euo pipefail
+          REGISTRY=$(yq '.platform.registry' charts/microservice-base/values.yaml)
+          [[ "$REGISTRY" =~ ^[a-z0-9]+\.azurecr\.io$ ]] || { echo "::error::registry inesperado: $REGISTRY"; exit 1; }
+          : > "$RUNNER_TEMP/images"
+          for f in envs/prod/*/values.yaml; do
+            TAG=$(yq '.image.tag' "$f")
+            [[ "$TAG" == v0.0.0 ]] || echo "$REGISTRY/$(basename "$(dirname "$f")"):$TAG" >> "$RUNNER_TEMP/images"
+          done
+          { echo "registry=${REGISTRY%%.*}"; echo "list<<EOF_IMAGES"; cat "$RUNNER_TEMP/images"; echo "EOF_IMAGES"; } >> "$GITHUB_OUTPUT"
+      - name: Azure login (OIDC)
+        uses: cvch29/platform-actions/shared/azure-login@main
+        with:
+          auth-type: ${{ vars.AZURE_AUTH_TYPE || 'oidc' }}
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Login ACR
+        env:
+          ACR: ${{ steps.images.outputs.registry }}
+        run: az acr login -n "$ACR" --only-show-errors
+      - name: SBOM
+        id: sbom
+        uses: cvch29/platform-actions/security/sbom-monitor@main
+        with:
+          images: ${{ steps.images.outputs.list }}
+      - name: Teams
+        if: steps.sbom.outputs.vulnerable != '0' || steps.sbom.outputs.failed != '0'
+        uses: cvch29/platform-actions/shared/notify-teams@main
+        with:
+          webhook-url: ${{ secrets.TEAMS_WEBHOOK_URL }}
+          status: warning
+          title: "Producción: ${{ steps.sbom.outputs.vulnerable }} imagen(es) con CVE corregibles, ${{ steps.sbom.outputs.failed }} sin analizar"
+          facts: ${{ steps.sbom.outputs.facts }}

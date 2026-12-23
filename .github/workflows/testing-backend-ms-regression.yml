@@ -85,3 +85,29 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: platform-testing-automation
           permission-contents: read
+      - name: Azure login
+        uses: cvch29/platform-actions/shared/azure-login@main
+        with:
+          auth-type: ${{ vars.AZURE_AUTH_TYPE || 'oidc' }}
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: AKS credentials
+        uses: cvch29/platform-actions/shared/aks-connect@main
+        with:
+          resource-group: ${{ inputs.aks-resource-group }}
+          cluster-name: ${{ inputs.aks-cluster-name }}
+      - name: Karate tests
+        uses: cvch29/platform-actions/testing-automation/karate-tests@main
+        with:
+          suite: regression
+          target-mode: port-forward
+          service-name: ${{ inputs.service-name }}
+          test-suite: ${{ inputs.test-suite }}
+          environment: ${{ inputs.environment }}
+          namespace: ${{ inputs.namespace }}
+          service-port: ${{ inputs.service-port }}
+          testing-repository: ${{ github.repository_owner }}/platform-testing-automation
+          testing-ref: ${{ inputs.testing-ref }}
+          repo-token: ${{ steps.token.outputs.token }}

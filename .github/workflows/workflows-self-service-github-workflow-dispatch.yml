@@ -1,0 +1,107 @@
+name: workflows-self-service-github-workflow-dispatch
+
+on:
+  workflow_call:
+    inputs:
+      repository:
+        description: "Repositorio (sin owner)."
+        type: string
+        required: true
+      workflow:
+        description: "Archivo del workflow (ej. workflow-qa.yml, workflow-dev.yml)."
+        type: string
+        required: true
+      ref:
+        description: "Rama o tag (vacío = rama por defecto)."
+        type: string
+        required: false
+        default: ""
+      inputs-json:
+        description: "Inputs como JSON (ej. {\"release-tag\": \"v1.2.3\"})."
+        type: string
+        required: false
+        default: "{}"
+      wait:
+        description: "Esperar el resultado del run."
+        type: boolean
+        required: false
+        default: false
+      requested-by:
+        description: "Solo para Port: solicitante real."
+        type: string
+        required: false
+        default: ""
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de autoservicio."
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    name: Config
+    uses: cvch29/platform-workflows/.github/workflows/workflows-self-service-shared-config.yml@main
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+
+  dispatch:
+    name: Dispatch
+    needs: config
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Validate inputs
+        env:
+          REPO: ${{ inputs.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$REPO" =~ ^[A-Za-z0-9_.-]{1,100}$ ]] || { echo "::error::repository inválido"; exit 1; }
+          [[ "$REPO" != platform-* ]] || { echo "::error::Los repos platform-* no se operan desde aquí"; exit 1; }
+
+      - name: Token
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ needs.config.outputs.client-id }}
+          private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+          owner: ${{ needs.config.outputs.organization }}
+          repositories: ${{ inputs.repository }}
+          permission-actions: write
+          permission-contents: read
+          permission-members: read
+          permission-repository-custom-properties: read
+
+      - name: Repo owner
+        id: owner
+        uses: cvch29/platform-actions/self-service/ownership-resolve@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          repository: ${{ inputs.repository }}
+
+      - name: Authorize
+        uses: cvch29/platform-actions/self-service/authorize@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          actor: ${{ github.actor }}
+          teams: ${{ steps.owner.outputs.dev-team }}
+          role: member
+          admin-team: ${{ needs.config.outputs.admin-team }}
+          trusted-dispatchers: ${{ needs.config.outputs.trusted-dispatchers }}
+          requested-by: ${{ inputs.requested-by }}
+
+      - name: Dispatch
+        uses: cvch29/platform-actions/self-service/github-workflow-dispatch@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          actor: ${{ steps.token.outputs.app-slug }}[bot]
+          organization: ${{ needs.config.outputs.organization }}
+          repository: ${{ inputs.repository }}
+          workflow: ${{ inputs.workflow }}
+          ref: ${{ inputs.ref }}
+          inputs-json: ${{ inputs.inputs-json }}
+          wait: ${{ inputs.wait }}
+          wait-minutes: "40"

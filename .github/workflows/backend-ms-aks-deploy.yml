@@ -108,6 +108,10 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    env:
+      HAS_DYNATRACE: ${{ secrets.DYNATRACE_API_TOKEN != '' }}
+    outputs:
+      gitops-revision: ${{ steps.gitops.outputs.gitops-revision }}
     steps:
       - name: Validate inputs
         env:
@@ -130,105 +134,132 @@ jobs:
           repositories: platform-gitops-aks
           permission-contents: write
 
-      # - name: Azure login
-      #   uses: cvch29/platform-actions/shared/azure-login@main
-      #   with:
-      #     client-id: ${{ secrets.AZURE_CLIENT_ID }}
-      #     tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-      #     subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Azure login
+        uses: cvch29/platform-actions/shared/azure-login@main
+        with:
+          auth-type: ${{ vars.AZURE_AUTH_TYPE || 'oidc' }}
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      # - name: AKS credentials
-      #   uses: cvch29/platform-actions/shared/aks-connect@main
-      #   with:
-      #     resource-group: ${{ inputs.aks-resource-group }}
-      #     cluster-name: ${{ inputs.aks-cluster-name }}
+      - name: AKS credentials
+        uses: cvch29/platform-actions/shared/aks-connect@main
+        with:
+          resource-group: ${{ inputs.aks-resource-group }}
+          cluster-name: ${{ inputs.aks-cluster-name }}
 
-      # - name: Update image tag
-      #   id: gitops
-      #   uses: cvch29/platform-actions/platform-engineering/gitops-promote@main
-      #   with:
-      #     gitops-repository: ${{ github.repository_owner }}/platform-gitops-aks
-      #     gitops-token: ${{ steps.gitops-token.outputs.token }}
-      #     environment: ${{ inputs.environment }}
-      #     service-name: ${{ inputs.service-name }}
-      #     image-tag: ${{ inputs.image-tag }}
-      #     change-type: ${{ inputs.change-type }}
-      #     source-revision: ${{ inputs.source-revision }}
+      - name: Update image tag
+        id: gitops
+        uses: cvch29/platform-actions/platform-engineering/gitops-promote@main
+        with:
+          gitops-repository: ${{ github.repository_owner }}/platform-gitops-aks
+          gitops-token: ${{ steps.gitops-token.outputs.token }}
+          environment: ${{ inputs.environment }}
+          service-name: ${{ inputs.service-name }}
+          image-tag: ${{ inputs.image-tag }}
+          change-type: ${{ inputs.change-type }}
+          source-revision: ${{ inputs.source-revision }}
 
-      # - name: Checkout GitOps
-      #   uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      #   with:
-      #     repository: ${{ github.repository_owner }}/platform-gitops-aks
-      #     ref: ${{ steps.gitops.outputs.gitops-revision }}
-      #     token: ${{ steps.gitops-token.outputs.token }}
-      #     path: .platform-gitops-aks
-      #     sparse-checkout: envs/${{ inputs.environment }}/${{ inputs.service-name }}
-      #     persist-credentials: false
+      - name: Checkout GitOps
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/platform-gitops-aks
+          ref: ${{ steps.gitops.outputs.gitops-revision }}
+          token: ${{ steps.gitops-token.outputs.token }}
+          path: .platform-gitops-aks
+          sparse-checkout: envs/${{ inputs.environment }}/${{ inputs.service-name }}
+          persist-credentials: false
 
-      # - name: Deployer
-      #   id: deployer
-      #   env:
-      #     APP: .platform-gitops-aks/envs/${{ inputs.environment }}/${{ inputs.service-name }}/app.yaml
-      #   run: |
-      #     set -euo pipefail
-      #     D=$(sed -n 's/^deployer:[[:space:]]*//p' "$APP" | tr -d "\"'" | head -1)
-      #     D="${D:-argocd}"
-      #     [[ "$D" =~ ^(argocd|helm)$ ]] || { echo "::error::deployer debe ser argocd|helm en $APP"; exit 1; }
-      #     echo "deployer=$D" >> "$GITHUB_OUTPUT"
-      #     echo "Despliega: $D"
+      - name: Deployer
+        id: deployer
+        env:
+          APP: .platform-gitops-aks/envs/${{ inputs.environment }}/${{ inputs.service-name }}/app.yaml
+        run: |
+          set -euo pipefail
+          D=$(sed -n 's/^deployer:[[:space:]]*//p' "$APP" | tr -d "\"'" | head -1)
+          D="${D:-argocd}"
+          [[ "$D" =~ ^(argocd|helm)$ ]] || { echo "::error::deployer debe ser argocd|helm en $APP"; exit 1; }
+          echo "deployer=$D" >> "$GITHUB_OUTPUT"
+          echo "Despliega: $D"
 
-      # - name: Token · charts y servicio
-      #   id: helm-token
-      #   if: steps.deployer.outputs.deployer == 'helm'
-      #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-      #   with:
-      #     client-id: ${{ inputs.platform-client-id }}
-      #     private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-      #     owner: ${{ github.repository_owner }}
-      #     repositories: platform-charts,${{ github.event.repository.name }}
-      #     permission-contents: read
+      - name: Token · charts y servicio
+        id: helm-token
+        if: steps.deployer.outputs.deployer == 'helm'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: platform-charts,${{ github.event.repository.name }}
+          permission-contents: read
 
-      # - name: Helm deploy
-      #   if: steps.deployer.outputs.deployer == 'helm'
-      #   uses: cvch29/platform-actions/platform-engineering/helm-deploy@main
-      #   with:
-      #     gitops-path: .platform-gitops-aks
-      #     environment: ${{ inputs.environment }}
-      #     service-name: ${{ inputs.service-name }}
-      #     token: ${{ steps.helm-token.outputs.token }}
+      - name: Helm deploy
+        if: steps.deployer.outputs.deployer == 'helm'
+        uses: cvch29/platform-actions/platform-engineering/helm-deploy@main
+        with:
+          gitops-path: .platform-gitops-aks
+          environment: ${{ inputs.environment }}
+          service-name: ${{ inputs.service-name }}
+          token: ${{ steps.helm-token.outputs.token }}
 
-      # - name: Argo CD sync
-      #   if: steps.deployer.outputs.deployer == 'argocd'
-      #   uses: cvch29/platform-actions/platform-engineering/deploy-verify@main
-      #   with:
-      #     application: ${{ inputs.service-name }}-${{ inputs.environment }}
-      #     namespace: ${{ inputs.namespace }}
-      #     rollout: ${{ inputs.service-name }}
-      #     gitops-revision: ${{ steps.gitops.outputs.gitops-revision }}
-      #     image-tag: ${{ inputs.image-tag }}
-      #     trigger-sync: ${{ inputs.environment == 'prod' }}
+      - name: Argo CD sync
+        if: steps.deployer.outputs.deployer == 'argocd'
+        uses: cvch29/platform-actions/platform-engineering/deploy-verify@main
+        with:
+          application: ${{ inputs.service-name }}-${{ inputs.environment }}
+          namespace: ${{ inputs.namespace }}
+          rollout: ${{ inputs.service-name }}
+          gitops-revision: ${{ steps.gitops.outputs.gitops-revision }}
+          image-tag: ${{ inputs.image-tag }}
+          trigger-sync: ${{ inputs.environment == 'prod' }}
 
-      # - name: Token · testing repo
-      #   id: testing-token
-      #   if: inputs.run-smoke
-      #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-      #   with:
-      #     client-id: ${{ inputs.platform-client-id }}
-      #     private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-      #     owner: ${{ github.repository_owner }}
-      #     repositories: platform-testing-automation
-      #     permission-contents: read
+      - name: Token · testing repo
+        id: testing-token
+        if: inputs.run-smoke
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: platform-testing-automation
+          permission-contents: read
 
-      # - name: Smoke test
-      #   if: inputs.run-smoke
-      #   uses: cvch29/platform-actions/testing-automation/karate-tests@main
-      #   with:
-      #     suite: smoke
-      #     service-name: ${{ inputs.service-name }}
-      #     test-suite: ${{ inputs.test-suite }}
-      #     environment: ${{ inputs.environment }}
-      #     namespace: ${{ inputs.namespace }}
-      #     service-port: ${{ inputs.service-port }}
-      #     testing-repository: ${{ github.repository_owner }}/platform-testing-automation
-      #     testing-ref: ${{ inputs.testing-ref }}
-      #     repo-token: ${{ steps.testing-token.outputs.token }}
+      - name: Smoke test
+        if: inputs.run-smoke
+        uses: cvch29/platform-actions/testing-automation/karate-tests@main
+        with:
+          suite: smoke
+          service-name: ${{ inputs.service-name }}
+          test-suite: ${{ inputs.test-suite }}
+          environment: ${{ inputs.environment }}
+          namespace: ${{ inputs.namespace }}
+          service-port: ${{ inputs.service-port }}
+          testing-repository: ${{ github.repository_owner }}/platform-testing-automation
+          testing-ref: ${{ inputs.testing-ref }}
+          repo-token: ${{ steps.testing-token.outputs.token }}
+
+      - name: Dynatrace · deployment
+        if: success() && env.HAS_DYNATRACE == 'true' && vars.DYNATRACE_URL != ''
+        uses: cvch29/platform-actions/platform-engineering/dynatrace-deployment@main
+        with:
+          url: ${{ vars.DYNATRACE_URL }}
+          api-token: ${{ secrets.DYNATRACE_API_TOKEN }}
+          service-name: ${{ inputs.service-name }}
+          environment: ${{ inputs.environment }}
+          version: ${{ inputs.image-tag }}
+
+      - name: Port · deploy
+        if: always() && inputs.port-enabled && steps.gitops.outcome != 'skipped'
+        uses: cvch29/platform-actions/platform-engineering/port-report@main
+        with:
+          client-id: ${{ secrets.PORT_CLIENT_ID }}
+          client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
+          blueprint: deployment
+          identifier: ${{ inputs.service-name }}-${{ inputs.environment }}
+          title: ${{ inputs.service-name }} @ ${{ inputs.environment }}
+          properties: >-
+            {"environment": "${{ inputs.environment }}", "version": "${{ inputs.image-tag }}", "changeType": "${{ inputs.change-type }}", "runtime": "aks",
+             "status": "${{ job.status }}", "gitopsRevision": "${{ steps.gitops.outputs.gitops-revision }}",
+             "pipelineUrl": "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"}
+          relations: '{"service": "${{ inputs.service-name }}", "release": "${{ inputs.service-name }}-${{ inputs.image-tag }}"}'

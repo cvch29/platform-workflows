@@ -1,0 +1,56 @@
+name: workflows-self-service-github-security-alerts-report
+
+on:
+  workflow_call:
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de autoservicio."
+        required: true
+      TEAMS_WEBHOOK_URL:
+        description: "Webhook (Workflows) del canal de Teams de plataforma. Vacío = sin notificación."
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    name: Config
+    uses: cvch29/platform-workflows/.github/workflows/workflows-self-service-shared-config.yml@main
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+
+  report:
+    name: Alertas de seguridad
+    needs: config
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Token (lectura)
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ needs.config.outputs.client-id }}
+          private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+          owner: ${{ needs.config.outputs.organization }}
+          permission-security-events: read
+          permission-vulnerability-alerts: read
+          permission-secret-scanning-alerts: read
+          permission-repository-custom-properties: read
+      - name: Alertas
+        id: alerts
+        uses: cvch29/platform-actions/self-service/github-security-alerts@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          sla: ${{ vars.SECURITY_ALERTS_SLA }}
+      - name: Teams
+        if: steps.alerts.outputs.overdue != '0' || steps.alerts.outputs.partial == 'true'
+        uses: cvch29/platform-actions/shared/notify-teams@main
+        with:
+          webhook-url: ${{ secrets.TEAMS_WEBHOOK_URL }}
+          status: warning
+          title: "Seguridad: ${{ steps.alerts.outputs.overdue }} alerta(s) fuera de SLA"
+          facts: ${{ steps.alerts.outputs.facts }}

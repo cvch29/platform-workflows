@@ -1,0 +1,131 @@
+name: workflows-self-service-aks-preview-environment
+
+on:
+  workflow_call:
+    inputs:
+      operation:
+        description: "Operación. Valores: create | destroy."
+        type: string
+        required: false
+        default: "create"
+      service:
+        description: "Servicio (= repositorio, ej. ms-orders-nodejs)."
+        type: string
+        required: false
+        default: ""
+      pull-request:
+        description: "Número del PR del servicio."
+        type: string
+        required: false
+        default: "0"
+      image-tag:
+        description: "create: imagen publicada (vX.Y.Z-dev.N o vX.Y.Z-rc.N)."
+        type: string
+        required: false
+        default: ""
+      requested-by:
+        description: "Solo para Port: solicitante real."
+        type: string
+        required: false
+        default: ""
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de autoservicio."
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    name: Config
+    uses: cvch29/platform-workflows/.github/workflows/workflows-self-service-shared-config.yml@main
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+
+  authorize:
+    name: Autorizar
+    needs: config
+    if: inputs.operation != 'cleanup'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      requester: ${{ steps.authz.outputs.requester }}
+      owner-team: ${{ steps.owner.outputs.dev-team }}
+    steps:
+      - name: Validar
+        env:
+          SVC: ${{ inputs.service }}
+        run: |
+          [[ "$SVC" =~ ^ms-[a-z0-9-]{1,38}[a-z0-9]$ ]] || { echo "::error::service debe ser un repositorio ms-*"; exit 1; }
+      - name: Token (lectura)
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ needs.config.outputs.client-id }}
+          private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+          owner: ${{ needs.config.outputs.organization }}
+          repositories: ${{ inputs.service }}
+          permission-members: read
+          permission-repository-custom-properties: read
+      - name: Dueño del repositorio
+        id: owner
+        uses: cvch29/platform-actions/self-service/ownership-resolve@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          repository: ${{ inputs.service }}
+      - name: Autorizar (member del squad dueño)
+        id: authz
+        uses: cvch29/platform-actions/self-service/authorize@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          actor: ${{ github.actor }}
+          teams: ${{ steps.owner.outputs.dev-team }}
+          role: member
+          admin-team: ${{ needs.config.outputs.admin-team }}
+          trusted-dispatchers: ${{ needs.config.outputs.trusted-dispatchers }}
+          requested-by: ${{ inputs.requested-by }}
+
+  preview:
+    name: Preview · ${{ inputs.operation }}
+    needs: [config, authorize]
+    if: ${{ !cancelled() && needs.config.result == 'success' && (needs.authorize.result == 'success' || (inputs.operation == 'cleanup' && needs.authorize.result == 'skipped')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Token (repo GitOps)
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ needs.config.outputs.client-id }}
+          private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+          owner: ${{ needs.config.outputs.organization }}
+          repositories: ${{ needs.config.outputs.gitops-repository-name }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Token (PRs de los servicios)
+        id: services
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ needs.config.outputs.client-id }}
+          private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+          owner: ${{ needs.config.outputs.organization }}
+          permission-pull-requests: read
+      - name: GitOps
+        id: gitops
+        uses: cvch29/platform-actions/self-service/gitops-preview@main
+        with:
+          operation: ${{ inputs.operation }}
+          token: ${{ steps.token.outputs.token }}
+          gitops-repository: ${{ needs.config.outputs.gitops-repository }}
+          gitops-ref: ${{ needs.config.outputs.gitops-ref }}
+          read-token: ${{ steps.services.outputs.token }}
+          service-name: ${{ inputs.service }}
+          pull-request: ${{ inputs.pull-request }}
+          image-tag: ${{ inputs.image-tag }}
+          ttl-days: "7"
+          requester: ${{ needs.authorize.outputs.requester }}

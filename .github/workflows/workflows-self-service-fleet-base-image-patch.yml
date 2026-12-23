@@ -1,0 +1,108 @@
+name: workflows-self-service-fleet-base-image-patch
+
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: "Imagen base sin tag ni digest (ej. gcr.io/distroless/java17-debian12)."
+        type: string
+        required: true
+      digest:
+        description: "Digest nuevo (sha256:...). Obtenerlo con: crane digest <imagen>:<tag>."
+        type: string
+        required: true
+      reason:
+        description: "Motivo: CVE / ticket (queda en CHANGELOG y commit)."
+        type: string
+        required: true
+      family:
+        description: "Selector: familia. Valores: cualquiera | backend-ms | backend-fun | mobile | library | infra."
+        type: string
+        required: false
+        default: "backend-ms"
+      stack:
+        description: "Selector: stack. Valores: cualquiera | java | nodejs | golang | python | android | ios | react-native | terraform."
+        type: string
+        required: false
+        default: "java"
+      repositories:
+        description: "Lista explícita de repos (coma). Reemplaza a family/stack (ola piloto)."
+        type: string
+        required: false
+        default: ""
+      exclude:
+        description: "Repos a excluir (coma)."
+        type: string
+        required: false
+        default: ""
+      limit:
+        description: "Tamaño de la ola: máximo de repos a parchar en esta ejecución (1-100)."
+        type: number
+        required: false
+        default: 10
+      dry-run:
+        description: "Solo mostrar el estado de la flota y el plan, sin crear ramas."
+        type: boolean
+        required: false
+        default: true
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de autoservicio."
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    name: Config
+    uses: cvch29/platform-workflows/.github/workflows/workflows-self-service-shared-config.yml@main
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+
+  fleet:
+    name: Fleet patch
+    needs: config
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Token (flota)
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ needs.config.outputs.client-id }}
+          private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+          owner: ${{ needs.config.outputs.organization }}
+          permission-contents: ${{ inputs.dry-run && 'read' || 'write' }}
+          permission-metadata: read
+          permission-members: read
+          permission-organization-custom-properties: read
+          permission-repository-custom-properties: read
+          permission-environments: ${{ inputs.dry-run && 'read' || 'write' }}
+
+      - name: Autorizar (equipo de plataforma)
+        uses: cvch29/platform-actions/self-service/authorize@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          actor: ${{ github.actor }}
+          teams: ${{ needs.config.outputs.admin-team }}
+          role: member
+          admin-team: ${{ needs.config.outputs.admin-team }}
+          trusted-dispatchers: ""
+
+      - name: Parche de flota
+        uses: cvch29/platform-actions/self-service/fleet-base-image-patch@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          image: ${{ inputs.image }}
+          digest: ${{ inputs.digest }}
+          reason: ${{ inputs.reason }}
+          family: ${{ inputs.family != 'cualquiera' && inputs.family || '' }}
+          stack: ${{ inputs.stack != 'cualquiera' && inputs.stack || '' }}
+          repositories: ${{ inputs.repositories }}
+          exclude: ${{ inputs.exclude }}
+          limit: ${{ inputs.limit }}
+          dry-run: ${{ inputs.dry-run }}
+          platform-reviewers-team: ${{ needs.config.outputs.admin-team }}

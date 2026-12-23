@@ -82,3 +82,32 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: platform-testing-automation
           permission-contents: read
+      - name: Azure login
+        if: inputs.function-app != ''
+        uses: cvch29/platform-actions/shared/azure-login@main
+        with:
+          auth-type: ${{ vars.AZURE_AUTH_TYPE || 'oidc' }}
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Get function key
+        id: fnkey
+        if: inputs.function-app != ''
+        uses: cvch29/platform-actions/domains/backend-fun/azure-functions/function-key@main
+        with:
+          resource-group: ${{ inputs.function-resource-group }}
+          app-name: ${{ inputs.function-app }}
+      - name: Karate tests
+        uses: cvch29/platform-actions/testing-automation/karate-tests@main
+        with:
+          suite: regression
+          target-mode: url
+          base-url: ${{ inputs.base-url }}
+          service-name: ${{ inputs.service-name }}
+          test-suite: ${{ inputs.test-suite }}
+          environment: ${{ inputs.environment }}
+          testing-repository: ${{ github.repository_owner }}/platform-testing-automation
+          testing-ref: ${{ inputs.testing-ref }}
+          repo-token: ${{ steps.token.outputs.token }}
+          function-key: ${{ steps.fnkey.outputs.key }}

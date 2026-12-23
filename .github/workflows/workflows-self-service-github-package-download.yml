@@ -1,0 +1,117 @@
+name: workflows-self-service-github-package-download
+
+on:
+  workflow_call:
+    inputs:
+      package-type:
+        description: "Tipo de package. Valores: maven | npm | container."
+        type: string
+        required: true
+      package:
+        description: "maven: groupId:artifactId · npm: nombre o @org/nombre · container: imagen (ghcr.io/<org>/<imagen>)."
+        type: string
+        required: true
+      requested-by:
+        description: "Solo para Port: solicitante real."
+        type: string
+        required: false
+        default: ""
+    secrets:
+      PACKAGES_READ_TOKEN:
+        description: "Token de lectura de GitHub Packages (opcional)."
+        required: false
+      SELFSERVICE_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de autoservicio."
+        required: true
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  config:
+    name: Config
+    uses: cvch29/platform-workflows/.github/workflows/workflows-self-service-shared-config.yml@main
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+
+  download:
+    name: Descargar ${{ inputs.package }}
+    needs: config
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: GitHub API client
+        uses: cvch29/platform-actions/shared/github-api@main
+
+      - name: Repositorio del package
+        id: pkg
+        env:
+          GH_TOKEN: ${{ secrets.PACKAGES_READ_TOKEN || github.token }}
+          ORG: ${{ needs.config.outputs.organization }}
+          TYPE: ${{ inputs.package-type }}
+          PKG: ${{ inputs.package }}
+        run: |
+          set -euo pipefail
+          github_api() { bash "$GITHUB_API_SH" "$@"; }
+          ORG_LC=$(tr '[:upper:]' '[:lower:]' <<<"$ORG")
+          case "$TYPE" in
+            maven) [[ "$PKG" =~ ^[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+$ ]] || { echo "::error::maven: package debe ser groupId:artifactId"; exit 1; }
+                   NAME="${PKG%%:*}.${PKG#*:}" ;;
+            npm)   NAME="${PKG#@"$ORG_LC"/}"; [[ "$NAME" =~ ^[a-z0-9][a-z0-9._-]{0,213}$ ]] || { echo "::error::npm: nombre inválido"; exit 1; } ;;
+            *)     NAME="$PKG"; [[ "$NAME" =~ ^[a-z0-9][a-z0-9._/-]{0,127}$ && "$NAME" != *..* ]] || { echo "::error::container: nombre inválido"; exit 1; } ;;
+          esac
+          ENC=$(jq -rn --arg n "$NAME" '$n | @uri')
+          REPO=$(github_api "orgs/$ORG/packages/$TYPE/$ENC" --jq '.repository.name // ""' 2>/dev/null) || {
+            echo "::error::No existe el package $TYPE '$NAME' en $ORG o el token no tiene acceso (configura PACKAGES_READ_TOKEN o da acceso a platform-selfservice en el package)"; exit 1; }
+          echo "repository=$REPO" >> "$GITHUB_OUTPUT"
+          echo "Package $NAME → repositorio ${REPO:-ninguno}"
+
+      - name: Token
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ needs.config.outputs.client-id }}
+          private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+          owner: ${{ needs.config.outputs.organization }}
+          repositories: ${{ steps.pkg.outputs.repository || 'platform-selfservice' }}
+          permission-members: read
+          permission-repository-custom-properties: read
+
+      - name: Repo owner
+        id: owner
+        if: steps.pkg.outputs.repository != ''
+        uses: cvch29/platform-actions/self-service/ownership-resolve@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          repository: ${{ steps.pkg.outputs.repository }}
+
+      - name: Authorize
+        uses: cvch29/platform-actions/self-service/authorize@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          actor: ${{ github.actor }}
+          teams: ${{ steps.owner.outputs.dev-team || needs.config.outputs.admin-team }}
+          role: member
+          admin-team: ${{ needs.config.outputs.admin-team }}
+          trusted-dispatchers: ${{ needs.config.outputs.trusted-dispatchers }}
+          requested-by: ${{ inputs.requested-by }}
+
+      - name: Descargar última versión
+        id: download
+        uses: cvch29/platform-actions/self-service/github-package-download@main
+        with:
+          token: ${{ secrets.PACKAGES_READ_TOKEN || github.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          package-type: ${{ inputs.package-type }}
+          package: ${{ inputs.package }}
+
+      - name: Publicar
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-${{ inputs.package-type }}-${{ steps.download.outputs.version }}
+          path: ${{ steps.download.outputs.download-dir }}
+          retention-days: 3
+          if-no-files-found: error

@@ -1,0 +1,169 @@
+name: workflows-self-service-github-app-create
+
+on:
+  workflow_call:
+    inputs:
+      app:
+        description: "App a crear (manifest en github-apps/manifests). Valores: platform | selfservice."
+        type: string
+        required: true
+      code:
+        description: "Paso 2: valor de ?code= de la URL a la que te devolvió GitHub. Vacío = paso 1 (preparar)."
+        type: string
+        required: false
+        default: ""
+      reason:
+        description: "Motivo (10-200 caracteres): alta inicial, recreación, rotación…"
+        type: string
+        required: true
+      requested-by:
+        description: "Solo para Port: solicitante real (aquí no se delega: siempre se autoriza al actor)."
+        type: string
+        required: false
+        default: ""
+    secrets:
+      BOOTSTRAP_APP_PRIVATE_KEY:
+        description: "Llave de la App de bootstrap (environment github-apps)."
+        required: false
+      SELFSERVICE_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de autoservicio."
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    name: Config
+    uses: cvch29/platform-workflows/.github/workflows/workflows-self-service-shared-config.yml@main
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+
+  authorize:
+    name: Autorizar (solo plataforma)
+    needs: config
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      requester: ${{ steps.authz.outputs.requester }}
+    steps:
+      - name: Validar
+        env:
+          APP: ${{ inputs.app }}
+          CODE: ${{ inputs.code }}
+          REASON: ${{ inputs.reason }}
+        run: |
+          set -euo pipefail
+          [[ "$APP" =~ ^(platform|selfservice)$ ]] || { echo "::error::app inválida"; exit 1; }
+          [[ -z "$CODE" || "$CODE" =~ ^[A-Za-z0-9_-]{1,100}$ ]] || { echo "::error::code inválido: copia solo el valor de ?code= (sin &state ni la URL)"; exit 1; }
+          (( ${#REASON} >= 10 && ${#REASON} <= 200 )) || { echo "::error::reason entre 10 y 200 caracteres"; exit 1; }
+      - name: Token (lectura de equipos)
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ needs.config.outputs.client-id }}
+          private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+          owner: ${{ needs.config.outputs.organization }}
+          permission-members: read
+      - name: Autorizar (miembro del equipo de plataforma)
+        id: authz
+        uses: cvch29/platform-actions/self-service/authorize@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          actor: ${{ github.actor }}
+          teams: ${{ needs.config.outputs.admin-team }}
+          role: member
+          admin-team: ${{ needs.config.outputs.admin-team }}
+          trusted-dispatchers: ""
+          requested-by: ${{ inputs.requested-by }}
+
+  prepare:
+    name: Paso 1 · página para confirmar en GitHub
+    needs: [config, authorize]
+    if: inputs.code == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Generar página con el manifest
+        env:
+          APP: ${{ inputs.app }}
+          ORG: ${{ needs.config.outputs.organization }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          WORKFLOW_URL="https://github.com/$REPO/actions/workflows/github-app-create.yml"
+          python3 github-apps/create-app.py --app "$APP" --owner "$ORG" --owner-type organization \
+            --html "out/crear-app-$APP.html" --redirect-url "$WORKFLOW_URL"
+          {
+            echo "### Paso 1 de 2 · crear la GitHub App \`$APP\`"
+            echo ""
+            echo "1. Descarga el artefacto **crear-app-$APP** (abajo), descomprímelo y abre \`crear-app-$APP.html\` en el navegador."
+            echo "2. GitHub muestra la App con sus permisos: confirma con **Create GitHub App**."
+            echo "3. GitHub te devuelve a este workflow con \`?code=…\` en la barra de direcciones. Copia solo ese valor."
+            echo "4. **Run workflow** otra vez con app=\`$APP\` y ese \`code\` (vence en 1 hora y sirve una sola vez)."
+            echo ""
+            echo "Permisos del manifest:"
+            echo '```json'
+            jq '.default_permissions' "github-apps/manifests/$APP.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Publicar página
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crear-app-${{ inputs.app }}
+          path: out/crear-app-${{ inputs.app }}.html
+          retention-days: 1
+          if-no-files-found: error
+
+  register:
+    name: Paso 2 · registrar credenciales (aprobación github-apps)
+    needs: [config, authorize]
+    if: inputs.code != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: github-apps
+    steps:
+      - name: Configuración de bootstrap
+        id: cfg
+        env:
+          BOOTSTRAP_APP_CLIENT_ID: ${{ vars.BOOTSTRAP_APP_CLIENT_ID || '' }}
+          HAS_KEY: ${{ secrets.BOOTSTRAP_APP_PRIVATE_KEY != '' }}
+        run: |
+          set -euo pipefail
+          CLIENT_ID="$BOOTSTRAP_APP_CLIENT_ID"
+          [[ "$CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::Falta BOOTSTRAP_APP_CLIENT_ID (Client ID, empieza con Iv) en el environment github-apps: create-app.py --app bootstrap"; exit 1; }
+          [[ "$HAS_KEY" == "true" ]] || { echo "::error::Falta BOOTSTRAP_APP_PRIVATE_KEY en el environment github-apps"; exit 1; }
+          echo "client-id=$CLIENT_ID" >> "$GITHUB_OUTPUT"
+      - name: Token de bootstrap
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ steps.cfg.outputs.client-id }}
+          private-key: ${{ secrets.BOOTSTRAP_APP_PRIVATE_KEY }}
+          owner: ${{ needs.config.outputs.organization }}
+          repositories: platform-selfservice
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Canjear el código y guardar App ID (variable) y llave (secret)
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          APP: ${{ inputs.app }}
+          CODE: ${{ inputs.code }}
+          ORG: ${{ needs.config.outputs.organization }}
+        run: |
+          set -euo pipefail
+          python3 github-apps/create-app.py --app "$APP" --owner "$ORG" --owner-type organization --code "$CODE" --yes
+      - name: Auditoría
+        env:
+          REQUESTER: ${{ needs.authorize.outputs.requester }}
+          REASON: ${{ inputs.reason }}
+        run: |
+          echo "Solicitado por: $REQUESTER · motivo: $REASON" >> "$GITHUB_STEP_SUMMARY"
