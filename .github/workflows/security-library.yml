@@ -4,9 +4,19 @@ on:
   workflow_call:
     inputs:
       stack:
-        description: "maven | gradle | npm."
+        description: "maven | gradle | npm | android | ios."
         type: string
         required: true
+      macos-runner:
+        description: "ios: runner macOS de la plataforma (SAST compila con Xcode)."
+        type: string
+        required: false
+        default: "macos-15"
+      ios-scheme:
+        description: "ios: scheme del framework que compila CodeQL."
+        type: string
+        required: false
+        default: ""
       severity:
         description: "Severidades bloqueantes de SCA (CRITICAL | CRITICAL,HIGH | CRITICAL,HIGH,MEDIUM)."
         type: string
@@ -26,7 +36,7 @@ permissions:
 jobs:
   sast:
     name: SAST · ${{ inputs.stack }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.stack == 'ios' && inputs.macos-runner || 'ubuntu-24.04' }}
     timeout-minutes: 45
     permissions:
       contents: read
@@ -48,13 +58,14 @@ jobs:
           url: ${{ vars.ARTIFACT_URL }}
           allow-http: ${{ vars.ARTIFACT_ALLOW_HTTP == 'true' }}
           repository: ${{ vars.ARTIFACT_REPOSITORY }}
-          technology: ${{ inputs.stack }}
+          technology: ${{ inputs.stack == 'android' && 'gradle' || (inputs.stack == 'ios' && 'spm' || inputs.stack) }}
 
       - name: CodeQL
         uses: cvch29/platform-actions/security/codeql-stack@main
         with:
           stack: ${{ inputs.stack == 'maven' && 'java' || (inputs.stack == 'npm' && 'nodejs' || inputs.stack) }}
-          domain: library
+          ios-scheme: ${{ inputs.ios-scheme }}
+          domain: ${{ contains(fromJSON('["android","ios"]'), inputs.stack) && 'mobile' || 'library' }}
           tech: ${{ inputs.stack }}
 
   sca:
@@ -81,7 +92,7 @@ jobs:
           url: ${{ vars.ARTIFACT_URL }}
           allow-http: ${{ vars.ARTIFACT_ALLOW_HTTP == 'true' }}
           repository: ${{ vars.ARTIFACT_REPOSITORY }}
-          technology: ${{ inputs.stack }}
+          technology: ${{ inputs.stack == 'android' && 'gradle' || (inputs.stack == 'ios' && 'spm' || inputs.stack) }}
 
       - name: Dependency review
         if: github.event_name == 'pull_request'

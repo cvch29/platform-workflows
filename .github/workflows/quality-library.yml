@@ -4,12 +4,12 @@ on:
   workflow_call:
     inputs:
       build-task:
-        description: "Task de build y pruebas (maven: goals · gradle: tasks · npm: scripts), solo los que DevSecOps permite para el ambiente, la tribu y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista."
+        description: "Task de build y pruebas (maven: goals · gradle y android: tasks · npm: scripts; ios: se arma con ios-scheme), solo los que DevSecOps permite para el ambiente, la tribu y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista."
         type: string
         required: false
         default: ""
       stack:
-        description: "maven | gradle | npm."
+        description: "maven | gradle | npm | android | ios."
         type: string
         required: true
       working-directory:
@@ -32,8 +32,28 @@ on:
         type: string
         required: false
         default: "ubuntu-24.04"
+      macos-runner:
+        description: "ios: runner macOS de la plataforma."
+        type: string
+        required: false
+        default: "macos-15"
+      ios-scheme:
+        description: "ios: scheme del framework con pruebas."
+        type: string
+        required: false
+        default: ""
+      ios-sources:
+        description: "ios: carpetas de código para Sonar, separadas por coma."
+        type: string
+        required: false
+        default: "Sources"
+      ios-tests:
+        description: "ios: carpetas de pruebas para Sonar, separadas por coma."
+        type: string
+        required: false
+        default: "Tests"
       sonar-host-url:
-        description: "URL https de SonarQube."
+        description: "URL https de SonarQube (http solo con vars.SONAR_ALLOW_HTTP=true)."
         type: string
         required: true
       sonar-project-key:
@@ -68,10 +88,10 @@ jobs:
   quality:
     name: Quality · ${{ inputs.stack }}
     outputs:
-      sonar-quality-gate: ${{ steps.sonar.outputs.sonar-quality-gate }}
-      sonar-dashboard-url: ${{ steps.sonar.outputs.sonar-dashboard-url }}
-      sonar-summary: ${{ steps.sonar.outputs.sonar-summary }}
-    runs-on: ${{ inputs.runner }}
+      sonar-quality-gate: ${{ steps.sonar.outputs.sonar-quality-gate || steps.sonar-mobile.outputs.sonar-quality-gate }}
+      sonar-dashboard-url: ${{ steps.sonar.outputs.sonar-dashboard-url || steps.sonar-mobile.outputs.sonar-dashboard-url }}
+      sonar-summary: ${{ steps.sonar.outputs.sonar-summary || steps.sonar-mobile.outputs.sonar-summary }}
+    runs-on: ${{ inputs.stack == 'ios' && inputs.macos-runner || inputs.runner }}
     timeout-minutes: 45
     permissions:
       contents: read
@@ -82,19 +102,23 @@ jobs:
           STACK: ${{ inputs.stack }}
           SONAR_URL: ${{ inputs.sonar-host-url }}
           SONAR_KEY: ${{ inputs.sonar-project-key }}
+          SONAR_HTTP: ${{ vars.SONAR_ALLOW_HTTP == 'true' }}
+          SCHEME: ${{ inputs.ios-scheme }}
         run: |
           set -euo pipefail
-          [[ "$STACK" =~ ^(maven|gradle|npm)$ ]] || { echo "::error::stack debe ser maven|gradle|npm"; exit 1; }
-          [[ "$SONAR_URL" =~ ^https:// && -n "$SONAR_KEY" ]] || { echo "::error::sonar-host-url (https) y sonar-project-key son obligatorios"; exit 1; }
+          [[ "$STACK" =~ ^(maven|gradle|npm|android|ios)$ ]] || { echo "::error::stack debe ser maven|gradle|npm|android|ios"; exit 1; }
+          [[ -n "$SONAR_KEY" && ( "$SONAR_URL" =~ ^https:// || ( "$SONAR_HTTP" == "true" && "$SONAR_URL" =~ ^http:// ) ) ]] \
+            || { echo "::error::sonar-host-url (https, o http con SONAR_ALLOW_HTTP=true) y sonar-project-key son obligatorios"; exit 1; }
+          [[ "$STACK" != "ios" || "$SCHEME" =~ ^[A-Za-z][A-Za-z0-9_]*$ ]] || { echo "::error::ios-scheme es obligatorio en ios (scheme del framework con pruebas)"; exit 1; }
 
       - name: Check build task
         id: task
         uses: cvch29/platform-actions/shared/build-task@main
         with:
           github-token: ${{ github.token }}
-          stack: ${{ inputs.stack }}
+          stack: ${{ (inputs.stack == 'android' || inputs.stack == 'ios') && format('{0}-library', inputs.stack) || inputs.stack }}
           environment: pr
-          task: ${{ inputs.build-task }}
+          task: ${{ inputs.stack == 'ios' && format('test -scheme {0}', inputs.ios-scheme) || inputs.build-task }}
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -111,10 +135,11 @@ jobs:
           url: ${{ vars.ARTIFACT_URL }}
           allow-http: ${{ vars.ARTIFACT_ALLOW_HTTP == 'true' }}
           repository: ${{ vars.ARTIFACT_REPOSITORY }}
-          technology: ${{ inputs.stack }}
+          technology: ${{ inputs.stack == 'android' && 'gradle' || (inputs.stack == 'ios' && 'spm' || inputs.stack) }}
 
       - name: Build, test and Sonar
         id: sonar
+        if: ${{ !contains(fromJSON('["android","ios"]'), inputs.stack) }}
         uses: cvch29/platform-actions/domains/library/build@main
         with:
           build-task: ${{ steps.task.outputs.task }}
@@ -128,8 +153,23 @@ jobs:
           sonar-token: ${{ secrets.SONAR_TOKEN }}
           sonar-project-key: ${{ inputs.sonar-project-key }}
 
+      - name: Build, test and Sonar · mobile
+        id: sonar-mobile
+        if: contains(fromJSON('["android","ios"]'), inputs.stack)
+        uses: cvch29/platform-actions/domains/mobile/test@main
+        with:
+          stack: ${{ inputs.stack }}
+          build-task: ${{ inputs.stack == 'android' && steps.task.outputs.task || '' }}
+          ios-scheme: ${{ inputs.ios-scheme }}
+          ios-sources: ${{ inputs.ios-sources }}
+          ios-tests: ${{ inputs.ios-tests }}
+          sonar-host-url: ${{ inputs.sonar-host-url }}
+          sonar-allow-http: ${{ vars.SONAR_ALLOW_HTTP == 'true' }}
+          sonar-token: ${{ secrets.SONAR_TOKEN }}
+          sonar-project-key: ${{ inputs.sonar-project-key }}
+
       - name: Lint
-        if: ${{ !cancelled() && inputs.stack != 'gradle' }}
+        if: ${{ !cancelled() && !contains(fromJSON('["gradle","android"]'), inputs.stack) }}
         uses: cvch29/platform-actions/quality/code-lint@main
         with:
           stack: ${{ inputs.stack == 'maven' && 'java' || inputs.stack }}

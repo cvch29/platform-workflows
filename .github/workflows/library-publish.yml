@@ -8,7 +8,7 @@ on:
         type: string
         required: true
       stack:
-        description: "maven | gradle | npm."
+        description: "maven | gradle | npm (GitHub Packages) · android | ios (registro de artefactos: vars.ARTIFACT_*)."
         type: string
         required: true
       tag:
@@ -21,7 +21,7 @@ on:
         required: false
         default: "."
       java-version:
-        description: "maven | gradle: versión LTS de Java (17 | 21 | 25)."
+        description: "maven | gradle | android: versión LTS de Java (17 | 21 | 25; android: 17 | 21)."
         type: string
         required: false
         default: "17"
@@ -35,6 +35,26 @@ on:
         type: string
         required: false
         default: "ubuntu-24.04"
+      macos-runner:
+        description: "ios: runner macOS de la plataforma."
+        type: string
+        required: false
+        default: "macos-15"
+      ios-scheme:
+        description: "ios: scheme del framework; su nombre es el del módulo Swift, el XCFramework, el pod y el paquete SPM."
+        type: string
+        required: false
+        default: ""
+      ios-deployment-target:
+        description: "ios: versión mínima de iOS para el podspec y Package.swift. Vacío = la del scheme."
+        type: string
+        required: false
+        default: ""
+      platform-client-id:
+        description: "ios: Client ID de la App de plataforma (commits del podspec y Package.swift)."
+        type: string
+        required: false
+        default: ""
     secrets:
       ARTIFACT_USERNAME:
         description: "Usuario del registro de artefactos (vars.ARTIFACT_PROVIDER)."
@@ -42,9 +62,12 @@ on:
       ARTIFACT_PASSWORD:
         description: "Password o token del registro de artefactos."
         required: false
+      PLATFORM_APP_PRIVATE_KEY:
+        description: "ios: llave privada de la App de plataforma."
+        required: false
     outputs:
       package:
-        description: "Coordenadas publicadas (groupId:artifactId:version | @scope/name@version)."
+        description: "Lo publicado (groupId:artifactId:version | @scope/name@version | <módulo>@<versión>)."
         value: ${{ jobs.publish.outputs.package }}
       version:
         description: "Versión publicada (sin v)."
@@ -53,7 +76,7 @@ on:
         description: "true si se subió en este run · false si ya existía."
         value: ${{ jobs.publish.outputs.published }}
       url:
-        description: "Página de paquetes del repositorio."
+        description: "Página de paquetes del repositorio o URL del artefacto en el registro."
         value: ${{ jobs.publish.outputs.url }}
 
 permissions:
@@ -62,27 +85,42 @@ permissions:
 jobs:
   publish:
     name: Publish ${{ inputs.tag }}
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ inputs.stack == 'ios' && inputs.macos-runner || inputs.runner }}
     timeout-minutes: 30
     environment:
       name: ${{ inputs.job }}
-      url: ${{ steps.build.outputs.url }}
+      url: ${{ steps.build.outputs.url || steps.mobile.outputs.url }}
     permissions:
       contents: read
       packages: write
     outputs:
-      package: ${{ steps.build.outputs.package }}
+      package: ${{ steps.build.outputs.package || steps.mobile.outputs.package }}
       version: ${{ steps.v.outputs.version }}
-      published: ${{ steps.build.outputs.published }}
-      url: ${{ steps.build.outputs.url }}
+      published: ${{ steps.build.outputs.published || steps.mobile.outputs.published }}
+      url: ${{ steps.build.outputs.url || steps.mobile.outputs.url }}
     steps:
       - name: Validate inputs
         id: v
         env:
           JOB: ${{ inputs.job }}
           TAG: ${{ inputs.tag }}
+          STACK: ${{ inputs.stack }}
+          PROVIDER: ${{ vars.ARTIFACT_PROVIDER }}
+          REGISTRY: ${{ vars.ARTIFACT_URL }}
+          SPECS: ${{ vars.IOS_SPECS_REPOSITORY || 'platform-ios-specs' }}
+          REPO: ${{ github.event.repository.name }}
         run: |
           set -euo pipefail
+          [[ "$STACK" =~ ^(maven|gradle|npm|android|ios)$ ]] || { echo "::error::stack debe ser maven|gradle|npm|android|ios"; exit 1; }
+          if [[ "$STACK" =~ ^(android|ios)$ ]]; then
+            [[ "$PROVIDER" =~ ^(nexus|jfrog)$ ]] || { echo "::error::Las librerías $STACK se publican en el registro de artefactos: vars.ARTIFACT_PROVIDER debe ser nexus o jfrog (actual: '${PROVIDER:-vacía}')"; exit 1; }
+          fi
+          if [[ "$STACK" == "ios" ]]; then
+            [[ "$SPECS" =~ ^[A-Za-z0-9_.-]{1,100}$ ]] || { echo "::error::IOS_SPECS_REPOSITORY inválido"; exit 1; }
+            REPOS="$SPECS"; SPM=""
+            if [[ "$REGISTRY" == https://* ]]; then SPM="$REPO-spm"; REPOS="$SPECS,$SPM"; fi
+            { echo "distribution-repos=$REPOS"; echo "spm-repository=$SPM"; echo "specs-repository=$SPECS"; } >> "$GITHUB_OUTPUT"
+          fi
           case "$JOB" in
             dev)  RE='^v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$'; DIST=dev ;;
             qa)   RE='^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$';  DIST=rc ;;
@@ -108,10 +146,11 @@ jobs:
           url: ${{ vars.ARTIFACT_URL }}
           allow-http: ${{ vars.ARTIFACT_ALLOW_HTTP == 'true' }}
           repository: ${{ vars.ARTIFACT_REPOSITORY }}
-          technology: ${{ inputs.stack }}
+          technology: ${{ inputs.stack == 'android' && 'gradle' || (inputs.stack == 'ios' && 'spm' || inputs.stack) }}
 
       - name: Publish to GitHub Packages
         id: build
+        if: ${{ !contains(fromJSON('["android","ios"]'), inputs.stack) }}
         uses: cvch29/platform-actions/domains/library/build@main
         with:
           stack: ${{ inputs.stack }}
@@ -123,3 +162,37 @@ jobs:
           working-directory: ${{ inputs.working-directory }}
           java-version: ${{ inputs.java-version }}
           node-version: ${{ inputs.node-version }}
+
+      - name: Token · distribution
+        id: dist-token
+        if: inputs.stack == 'ios'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ steps.v.outputs.distribution-repos }}
+          permission-contents: write
+
+      - name: Publish to artifact registry
+        id: mobile
+        if: contains(fromJSON('["android","ios"]'), inputs.stack)
+        uses: cvch29/platform-actions/domains/mobile/library-publish@main
+        env:
+          ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
+          ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
+        with:
+          stack: ${{ inputs.stack }}
+          version: ${{ steps.v.outputs.version }}
+          registry-url: ${{ vars.ARTIFACT_URL }}
+          allow-http: ${{ vars.ARTIFACT_ALLOW_HTTP == 'true' }}
+          maven-repository: ${{ vars.ARTIFACT_PUBLISH_REPOSITORY }}
+          raw-repository: ${{ vars.ARTIFACT_RAW_REPOSITORY }}
+          working-directory: ${{ inputs.working-directory }}
+          java-version: ${{ inputs.java-version }}
+          cache: ${{ inputs.job == 'dev' && 'write' || inputs.job == 'prod' && 'none' || 'read' }}
+          ios-scheme: ${{ inputs.ios-scheme }}
+          ios-deployment-target: ${{ inputs.ios-deployment-target }}
+          specs-repository: ${{ steps.v.outputs.specs-repository }}
+          spm-repository: ${{ steps.v.outputs.spm-repository }}
+          github-token: ${{ steps.dist-token.outputs.token }}

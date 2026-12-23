@@ -4,21 +4,21 @@ on:
   workflow_call:
     inputs:
       stack:
-        description: "Ecosistema de la librería (maven | gradle | npm)."
+        description: "Ecosistema de la librería: maven | gradle | npm (GitHub Packages) · android | ios (registro de artefactos)."
         type: string
         required: true
       build-task:
-        description: "Task de build y pruebas (maven: goals · gradle: tasks · npm: scripts), solo los que DevSecOps permite para el ambiente, la tribu y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista."
+        description: "Task de build y pruebas (maven: goals · gradle y android: tasks · npm: scripts; ios: test -scheme <ios-scheme>), solo los que DevSecOps permite para el ambiente, la tribu y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista."
         type: string
         required: false
         default: ""
       working-directory:
-        description: "Directorio del proyecto (pom.xml, settings.gradle[.kts] o package.json)."
+        description: "Directorio del proyecto (pom.xml, settings.gradle[.kts], package.json o project.yml / *.xcodeproj)."
         type: string
         required: false
         default: "."
       java-version:
-        description: "maven | gradle: versión LTS de Java (17 | 21 | 25)."
+        description: "maven | gradle | android: versión LTS de Java (17 | 21 | 25; android: 17 | 21)."
         type: string
         required: false
         default: "17"
@@ -27,6 +27,21 @@ on:
         type: string
         required: false
         default: "24"
+      ios-scheme:
+        description: "ios: scheme del framework; su nombre es el del módulo Swift, el XCFramework, el pod y el paquete SPM."
+        type: string
+        required: false
+        default: ""
+      ios-sources:
+        description: "ios: carpetas de código para Sonar, separadas por coma."
+        type: string
+        required: false
+        default: "Sources"
+      ios-tests:
+        description: "ios: carpetas de pruebas para Sonar, separadas por coma."
+        type: string
+        required: false
+        default: "Tests"
       branching-strategy:
         description: "Estrategia de ramas: las librerías solo soportan tbd."
         type: string
@@ -104,6 +119,10 @@ jobs:
       java-version: ${{ inputs.java-version }}
       node-version: ${{ inputs.node-version }}
       runner: ${{ needs.validation.outputs.runner }}
+      macos-runner: ${{ needs.validation.outputs.macos-runner }}
+      ios-scheme: ${{ inputs.ios-scheme }}
+      ios-sources: ${{ inputs.ios-sources }}
+      ios-tests: ${{ inputs.ios-tests }}
       sonar-host-url: ${{ needs.validation.outputs.sonar-host-url }}
       sonar-project-key: ${{ needs.validation.outputs.sonar-project-key }}
     secrets:
@@ -123,6 +142,8 @@ jobs:
     uses: cvch29/platform-workflows/.github/workflows/security-library.yml@main
     with:
       stack: ${{ inputs.stack }}
+      ios-scheme: ${{ inputs.ios-scheme }}
+      macos-runner: ${{ needs.validation.outputs.macos-runner }}
     secrets:
       ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
       ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}

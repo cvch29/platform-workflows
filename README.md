@@ -29,7 +29,7 @@ Nombre: `workflow-<familia>-<etapa>.yml`, etapa = `pr | dev | qa | prod | rollba
 | `workflow-mobile-android-*` | Android nativo (stack fijo) | Play + Firebase | `security-mobile-android` (CodeQL compilando con Gradle) |
 | `workflow-mobile-ios-*` | iOS nativo (stack fijo) | App Store + Firebase | `security-mobile-ios` (runner macOS) |
 | `workflow-mobile-react-native-*` | React Native (Android + iOS) | Play + App Store + Firebase | `security-mobile-react-native` (JS/TS + Android nativo con Gradle) |
-| `workflow-library-{pr,dev,qa,prod}` | maven · gradle · npm (input `stack`) · **solo TBD** | GitHub Packages del repositorio: rc `X.Y.Z-rc.N` · final `X.Y.Z` (`-prod`, aprobación `prod-approval`) · `dev` (`X.Y.Z-dev.N` desde `main`) es **opcional**: hoy las librerías no lo usan | `security-library` |
+| `workflow-library-{pr,dev,qa,prod}` | maven · gradle · npm · android · ios (input `stack`) · **solo TBD** | maven · gradle · npm: GitHub Packages del repositorio · android · ios: registro de artefactos (ver *Librerías móviles*): rc `X.Y.Z-rc.N` · final `X.Y.Z` (`-prod`, aprobación `prod-approval`) · `dev` (`X.Y.Z-dev.N` desde `main`) es **opcional**: hoy las librerías no lo usan | `security-library` |
 
 Los mobile ya no reciben `stack` ni `platform` (rollback): van fijos en cada orquestador; react-native mantiene `platform` en rollback. `play-rollout` solo existe donde hay Android.
 
@@ -113,6 +113,22 @@ Cada app envía en su workflow el task que quiere ejecutar y `platform-actions/s
 **Prod usa el mismo task que certificó QA.** El build de release guarda el task en el Release del rc (`build-info-android.json`, `build-info-ios.json` o `build-info-ms.json`) y el de prod falla antes de compilar si es otro. Un rc anterior a este registro se compara con el task estándar. Functions no compila en prod y las librerías publican siempre con el task de la plataforma.
 
 **Cambios en la lista:** el PR de `platform-actions` la valida en el check `Allowlist de build-task` de `ci-lint`: claves, formato que acepta cada stack, reglas repetidas y que todo task de `calidad` esté también en `produccion`. Ese check debe ser obligatorio en la rama `main`.
+
+## Librerías móviles
+
+`workflow-library-*` con `stack: android` o `stack: ios` publica en el registro de artefactos (`vars.ARTIFACT_PROVIDER` `nexus` o `jfrog`), con el mismo modelo de versiones que las demás librerías: `X.Y.Z-dev.N` (dev, opcional), `X.Y.Z-rc.N` (qa) y `X.Y.Z` (prod con aprobación). El PR corre `quality-library` (pruebas, cobertura y Sonar con `domains/mobile/test`) y `security-library` (CodeQL de mobile y SCA); iOS usa el runner macOS.
+
+| | Android (`stack: android`) | iOS (`stack: ios`) |
+|---|---|---|
+| Qué necesita el repo | Gradle con `maven-publish`: `android { publishing { singleVariant("release") } }` y una `MavenPublication` `from(components["release"])` con `groupId` y `artifactId`, **sin** `version` (la fija el pipeline con `-Pversion`) | `project.yml` (XcodeGen) o `.xcodeproj` / `.xcworkspace` con un target de framework cuyo scheme se llama como el módulo (`ios-scheme`), y pruebas en ese scheme |
+| PR (build-task) | stack `android-library` del allowlist: por defecto `lintDebug testDebugUnitTest assembleRelease` | stack `ios-library`: `test -scheme <ios-scheme>` (cada scheme se agrega al allowlist para el repo) |
+| Qué publica | Las `MavenPublication` del proyecto en `vars.ARTIFACT_PUBLISH_REPOSITORY` (Maven hosted) | XCFramework (iphoneos + simulador, `BUILD_LIBRARY_FOR_DISTRIBUTION`) como `<módulo>/<versión>/<módulo>.xcframework.zip` en `vars.ARTIFACT_RAW_REPOSITORY` (raw hosted) |
+| Distribución | Coordenadas Maven en el grupo de lectura (`ARTIFACT_REPOSITORY`) | **CocoaPods**: `Specs/<módulo>/<versión>/<módulo>.podspec.json` en `IOS_SPECS_REPOSITORY` (fuente `http` + `sha256`). **SPM**: `Package.swift` con `binaryTarget(url, checksum)` y tag `<versión>` en `<repo>-spm`, **solo si el registro es https** (SPM no acepta http; con http se omite con un warning) |
+| Idempotencia | Si todas las publicaciones ya están en el registro no se vuelve a subir; si está solo una parte, falla | Si el zip ya existe se usa el publicado y su checksum; el podspec y el tag se crean una vez y no se reemplazan |
+
+Requisitos de plataforma: en Nexus, un repo maven2 hosted para `ARTIFACT_PUBLISH_REPOSITORY` (las versiones `-dev.N` / `-rc.N` son releases: no requieren snapshots) y un repo raw hosted para `ARTIFACT_RAW_REPOSITORY`, con un usuario de CI con escritura en ambos. En GitHub, el repo `platform-ios-specs` (y `<repo>-spm` por librería cuando el registro tenga https) con la App de plataforma instalada; la App escribe con commits firmados.
+
+Consumo: Android agrega el grupo del registro como repositorio Maven (en CI lo hace `artifact-registry`). CocoaPods: `source 'https://github.com/<org>/platform-ios-specs.git'` en el Podfile y credenciales del registro en `~/.netrc`. SPM: `.package(url: "https://github.com/<org>/<repo>-spm.git", from: "X.Y.Z")` y `~/.netrc` para el registro.
 
 ## Workflows de dominio
 

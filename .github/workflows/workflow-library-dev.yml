@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       stack:
-        description: "Ecosistema de la librería (maven | gradle | npm)."
+        description: "Ecosistema de la librería: maven | gradle | npm (GitHub Packages) · android | ios (registro de artefactos)."
         type: string
         required: true
       branching-strategy:
@@ -18,12 +18,12 @@ on:
         required: false
         default: ""
       working-directory:
-        description: "Directorio del proyecto (pom.xml, settings.gradle[.kts] o package.json)."
+        description: "Directorio del proyecto (pom.xml, settings.gradle[.kts], package.json o project.yml / *.xcodeproj)."
         type: string
         required: false
         default: "."
       java-version:
-        description: "maven | gradle: versión LTS de Java (17 | 21 | 25)."
+        description: "maven | gradle | android: versión LTS de Java (17 | 21 | 25; android: 17 | 21)."
         type: string
         required: false
         default: "17"
@@ -32,8 +32,18 @@ on:
         type: string
         required: false
         default: "24"
+      ios-scheme:
+        description: "ios: scheme del framework; su nombre es el del módulo Swift, el XCFramework, el pod y el paquete SPM."
+        type: string
+        required: false
+        default: ""
+      ios-deployment-target:
+        description: "ios: versión mínima de iOS para el podspec y Package.swift. Vacío = la del scheme."
+        type: string
+        required: false
+        default: ""
       publish-dev:
-        description: "Publicar vX.Y.Z-dev.N en GitHub Packages en cada push a main."
+        description: "Publicar vX.Y.Z-dev.N (GitHub Packages o registro de artefactos según el stack) en cada push a main."
         type: boolean
         required: false
         default: true
@@ -69,13 +79,18 @@ jobs:
       job: dev
       stack: ${{ inputs.stack }}
       tag: ${{ needs.validation.outputs.tag }}
+      ios-deployment-target: ${{ inputs.ios-deployment-target }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
       working-directory: ${{ inputs.working-directory }}
       java-version: ${{ inputs.java-version }}
       node-version: ${{ inputs.node-version }}
       runner: ${{ needs.validation.outputs.runner }}
+      macos-runner: ${{ needs.validation.outputs.macos-runner }}
+      ios-scheme: ${{ inputs.ios-scheme }}
     secrets:
       ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
       ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
 
   cherry-pick:
     name: Cherry-pick

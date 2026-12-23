@@ -283,7 +283,7 @@ jobs:
             ms)     STACKS='java|nodejs|golang' ;;
             fn)     STACKS='python' ;;
             mobile) STACKS='android|ios|react-native' ;;
-            library) STACKS='maven|gradle|npm' ;;
+            library) STACKS='maven|gradle|npm|android|ios' ;;
             pr)     STACKS='java|nodejs|golang|python|android|ios|react-native' ;;
             *) echo "::error::family debe ser ms|fn|mobile|library|pr"; exit 1 ;;
           esac

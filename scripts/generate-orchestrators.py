@@ -414,7 +414,7 @@ BUILD_TASK = f"\n      build-task: {E('inputs.build-task')}"
 MS_BUILD_TASK_IN = build_task_in('Task de build (java: goals y perfiles de Maven · nodejs: scripts npm · golang: build …)')
 MS_PR_TASK_IN = build_task_in('Task de build y pruebas (java: goals y perfiles de Maven · nodejs: scripts npm · golang: test …)', False)
 FN_PR_TASK_IN = build_task_in('Comando de pruebas (pytest y sus argumentos)', False)
-LIB_PR_TASK_IN = build_task_in('Task de build y pruebas (maven: goals · gradle: tasks · npm: scripts)', False)
+LIB_PR_TASK_IN = build_task_in('Task de build y pruebas (maven: goals · gradle y android: tasks · npm: scripts; ios: test -scheme <ios-scheme>)', False)
 ANDROID_BUILD_TASK_IN = build_task_in('Tasks de Gradle que generan el AAB y el APK release de Android')
 MOBILE_PR_TASK_IN = {'android': build_task_in('Tasks de Gradle de lint, pruebas, cobertura y build debug', False),
                      'react-native': build_task_in('Scripts npm de verificación', False), 'ios': ''}
@@ -1367,15 +1367,21 @@ def gen_mobile(stack):
 
 NAMES['lib'] = 'workflow-library'
 LIB_BS = inp('branching-strategy', 'Estrategia de ramas: las librerías solo soportan tbd.', req=False, default='tbd')
-LIB_TOOL_IN = (inp('working-directory', 'Directorio del proyecto (pom.xml, settings.gradle[.kts] o package.json).', req=False, default='.')
-               + inp('java-version', 'maven | gradle: versión LTS de Java (17 | 21 | 25).', req=False, default='17')
-               + inp('node-version', 'npm: versión LTS de Node.js (22 | 24).', req=False, default='24'))
-LIB_STACK_IN = inp('stack', 'Ecosistema de la librería (maven | gradle | npm).')
-LIB_IN = LIB_STACK_IN + LIB_BS + inp('service-name', 'Nombre de la librería (vacío = nombre del repositorio).', req=False, default='') + LIB_TOOL_IN
+LIB_TOOL_IN = (inp('working-directory', 'Directorio del proyecto (pom.xml, settings.gradle[.kts], package.json o project.yml / *.xcodeproj).', req=False, default='.')
+               + inp('java-version', 'maven | gradle | android: versión LTS de Java (17 | 21 | 25; android: 17 | 21).', req=False, default='17')
+               + inp('node-version', 'npm: versión LTS de Node.js (22 | 24).', req=False, default='24')
+               + inp('ios-scheme', 'ios: scheme del framework; su nombre es el del módulo Swift, el XCFramework, el pod y el paquete SPM.', req=False, default=''))
+LIB_IOS_PUBLISH_IN = inp('ios-deployment-target', 'ios: versión mínima de iOS para el podspec y Package.swift. Vacío = la del scheme.', req=False, default='')
+LIB_IOS_PR_IN = (inp('ios-sources', 'ios: carpetas de código para Sonar, separadas por coma.', req=False, default='Sources')
+                 + inp('ios-tests', 'ios: carpetas de pruebas para Sonar, separadas por coma.', req=False, default='Tests'))
+LIB_STACK_IN = inp('stack', 'Ecosistema de la librería: maven | gradle | npm (GitHub Packages) · android | ios (registro de artefactos).')
+LIB_IN = LIB_STACK_IN + LIB_BS + inp('service-name', 'Nombre de la librería (vacío = nombre del repositorio).', req=False, default='') + LIB_TOOL_IN + LIB_IOS_PUBLISH_IN
 LIB_TOOL_WITH = f"""      working-directory: {E('inputs.working-directory')}
       java-version: {E('inputs.java-version')}
       node-version: {E('inputs.node-version')}
       runner: {C('runner')}
+      macos-runner: {C('macos-runner')}
+      ios-scheme: {E('inputs.ios-scheme')}
 """
 
 
@@ -1393,7 +1399,9 @@ def lib_publish_job(jid, name, job, needs, tag_expr, cond=None):
       job: {job}
       stack: {E('inputs.stack')}
       tag: {tag_expr}
-{LIB_TOOL_WITH}{secrets_block(ARTIFACT)}"""
+      ios-deployment-target: {E('inputs.ios-deployment-target')}
+      platform-client-id: {CLIENT_ID}
+{LIB_TOOL_WITH}{secrets_block(ARTIFACT + PLAT)}"""
 
 
 LIB_QUALITY_JOB = f"""
@@ -1407,20 +1415,22 @@ LIB_QUALITY_JOB = f"""
     uses: {wf('quality-library')}
     with:
       stack: {E('inputs.stack')}{BUILD_TASK}
-{LIB_TOOL_WITH}      sonar-host-url: {C('sonar-host-url')}
+{LIB_TOOL_WITH}      ios-sources: {E('inputs.ios-sources')}
+      ios-tests: {E('inputs.ios-tests')}
+      sonar-host-url: {C('sonar-host-url')}
       sonar-project-key: {C('sonar-project-key')}
 {secrets_block(SONAR + ARTIFACT)}"""
 
-LIB_PR_IN = LIB_STACK_IN + LIB_PR_TASK_IN + LIB_TOOL_IN + PR_COMMON_IN.replace(
+LIB_PR_IN = LIB_STACK_IN + LIB_PR_TASK_IN + LIB_TOOL_IN + LIB_IOS_PR_IN + PR_COMMON_IN.replace(
     BRANCHING_IN, LIB_BS)
 assert 'gitflow' not in LIB_PR_IN
 lib_pr = header(f"{NAMES['lib']}-pr", LIB_PR_IN) \
     + validation_job('pr', 'library') + PR_LINT_JOB + LIB_QUALITY_JOB \
-    + security_job('security-library', f"      stack: {E('inputs.stack')}\n", artifacts=True) \
+    + security_job('security-library', f"      stack: {E('inputs.stack')}\n      ios-scheme: {E('inputs.ios-scheme')}\n      macos-runner: {C('macos-runner')}\n", artifacts=True) \
     + pr_gate_job(['validation', 'pr-lint', 'quality', 'security'])
 open(f"{OUT}/{NAMES['lib']}-pr.yml", 'w').write(pr_after_lint(lib_pr))
 
-lib_dev = header(f"{NAMES['lib']}-dev", LIB_IN + inp('publish-dev', 'Publicar vX.Y.Z-dev.N en GitHub Packages en cada push a main.', 'boolean', False, 'true')) \
+lib_dev = header(f"{NAMES['lib']}-dev", LIB_IN + inp('publish-dev', 'Publicar vX.Y.Z-dev.N (GitHub Packages o registro de artefactos según el stack) en cada push a main.', 'boolean', False, 'true')) \
     + validation_job('dev', 'library') \
     + lib_publish_job('publish-dev', 'Publish dev', 'dev', 'validation', C('tag'), cond=f"{APP_CHANGED} && inputs.publish-dev") \
     + CHERRY_PICK_JOB
@@ -1444,7 +1454,7 @@ open(f"{OUT}/{NAMES['lib']}-qa.yml", 'w').write(lib_rel)
 
 lib_prod_in = LIB_STACK_IN + inp('release-tag', 'Versión certificada por QA a publicar (vX.Y.Z, creada por el sign-off de release). Vacío = el tag desde el que se ejecutó el workflow.', req=False, default='') \
     + inp('service-name', 'Nombre de la librería (vacío = nombre del repositorio).', req=False, default='') \
-    + inp('require-merged-to', 'Rama que debe contener el commit de la versión. Vacío = no validar.', req=False, default='') + LIB_TOOL_IN
+    + inp('require-merged-to', 'Rama que debe contener el commit de la versión. Vacío = no validar.', req=False, default='') + LIB_TOOL_IN + LIB_IOS_PUBLISH_IN
 lib_prod = header(f"{NAMES['lib']}-prod", lib_prod_in) \
     + prod_validation('library') \
     + approval_job('validation', f"prod {C('service-name')} {C('final-tag')}") + change_open_job('[validation, approval]') \
