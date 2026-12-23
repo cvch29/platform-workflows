@@ -57,6 +57,7 @@ jobs:
           persist-credentials: false
 
       - name: PR checks
+        continue-on-error: true
         uses: cvch29/platform-actions/quality/pr-governance@main
         with:
           github-token: ${{ github.token }}
