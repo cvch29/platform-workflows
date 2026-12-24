@@ -167,7 +167,7 @@ def ms_build_job(version_expr, needs='[validation]', environments='dev', cond=No
       platform-charts-ref: {C('platform-charts-ref')}
       registry: {C('registry')}
       port-enabled: {E("needs.validation.outputs.port-enabled == 'true'")}{r}
-      app-config: {E('inputs.app-config')}
+      app-config: {E('inputs.app-config || github.event.repository.name')}
       config-environment: {CONFIG_ENV[job]}
       secrets-provider: {E('inputs.secrets-provider')}
 {secrets_block(ARTIFACT + PLAT + az + VAULT(job) + PORT)}"""
@@ -399,8 +399,9 @@ def qa_signoff_job(kind, needs='[validation, gates]', cond="needs.gates.outputs.
 
 
 
-APP_CONFIG_IN = inp('app-config', 'Configuración de plataforma de la app en platform-workflows (env-vars/apps/<app-config>.yml, secrets-<proveedor>/apps/<app-config>.yml). Vacío = no carga variables ni secretos de plataforma.', req=False, default='') \
-    + inp('secrets-provider', 'Origen de los secretos de la app: hv (HashiCorp Vault) | kv (Azure Key Vault) | none.', req=False, default='hv')
+SECRETS_PROVIDER_IN = lambda d: inp('secrets-provider', 'Origen de los secretos de la app: hv (HashiCorp Vault) | kv (Azure Key Vault) | none.', req=False, default=d)
+APP_CONFIG_IN = inp('app-config', 'Configuración de plataforma de la app en platform-workflows (env-vars/apps/<app-config>.yml, secrets-<proveedor>/apps/<app-config>.yml). Vacío = el nombre del repo.', req=False, default='') \
+    + SECRETS_PROVIDER_IN('hv')
 CONFIG_ENV = {'dev': 'desarrollo', 'release': 'calidad', 'prod': 'produccion'}
 VAULT_ENV = {'dev': 'DEV', 'release': 'QA', 'prod': 'PROD'}
 VAULT = lambda job: [(s, f'{VAULT_ENV[job]}_{s}') for s in ('VAULT_ROLE_ID', 'VAULT_SECRET_ID')]
@@ -944,7 +945,7 @@ def fn_build_job(version_expr, cond=None, job='dev'):
       version: {version_expr}
       runner: {C('runner')}
       python-version: {E('inputs.python-version')}
-      app-config: {E('inputs.app-config')}
+      app-config: {E('inputs.app-config || github.event.repository.name')}
       config-environment: {CONFIG_ENV[job]}
       secrets-provider: {E('inputs.secrets-provider')}
       platform-client-id: {CLIENT_ID}
@@ -1193,7 +1194,7 @@ def mobile_build_job(platform, framework, job, cond=None, symbols=True, needs='v
       bundle-id: {E(BUNDLE[platform])}
       dynatrace-app-id: {dt}
       crashlytics-app-id: {crash}{ios}{prod}{task}{chaos_in}
-      app-config: {E('inputs.app-config')}
+      app-config: {E('inputs.app-config || github.event.repository.name')}
       config-environment: {CONFIG_ENV[job]}
       secrets-provider: {E('inputs.secrets-provider')}
       platform-client-id: {CLIENT_ID}
@@ -1331,7 +1332,8 @@ def gen_mobile(stack):
         + pr_gate_job(['validation', 'pr-lint', 'quality', 'security'])
     open(f'{OUT}/{N}-pr.yml', 'w').write(pr_after_lint(pr))
 
-    dev = header(f'{N}-dev', IN) \
+    dev_in = IN.replace(SECRETS_PROVIDER_IN('hv'), SECRETS_PROVIDER_IN('kv')) if stack == 'android' else IN
+    dev = header(f'{N}-dev', dev_in) \
         + validation_job('dev', 'mobile', stack=stack) \
         + ''.join(mobile_build_job(p, framework, 'dev', APP_CHANGED, symbols=False) for p in plats) \
         + ''.join(mobile_distribute_job(p, 'dev', f'[validation, build-{p}]') for p in plats) \

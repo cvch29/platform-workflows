@@ -14,7 +14,7 @@ on:
         required: false
         default: ""
       app-config:
-        description: "Configuración de plataforma de la app en platform-workflows (env-vars/apps/<app-config>.yml, secrets-<proveedor>/apps/<app-config>.yml). Vacío = no carga variables ni secretos de plataforma."
+        description: "Configuración de plataforma de la app en platform-workflows (env-vars/apps/<app-config>.yml, secrets-<proveedor>/apps/<app-config>.yml). Vacío = el nombre del repo."
         type: string
         required: false
         default: ""
@@ -109,7 +109,7 @@ jobs:
       crashlytics-app-id: ${{ inputs.crashlytics != 'false' && (inputs.firebase-app-id-android || needs.validation.outputs.firebase-app-id-android) || '' }}
       build-task: ${{ inputs.build-task }}
       chaos-build: ${{ inputs.chaos-sdk }}
-      app-config: ${{ inputs.app-config }}
+      app-config: ${{ inputs.app-config || github.event.repository.name }}
       config-environment: calidad
       secrets-provider: ${{ inputs.secrets-provider }}
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}

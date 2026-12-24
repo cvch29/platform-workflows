@@ -33,7 +33,7 @@ on:
         required: false
         default: ""
       app-config:
-        description: "Configuración de plataforma de la app en platform-workflows (env-vars/apps/<app-config>.yml, secrets-<proveedor>/apps/<app-config>.yml). Vacío = no carga variables ni secretos de plataforma."
+        description: "Configuración de plataforma de la app en platform-workflows (env-vars/apps/<app-config>.yml, secrets-<proveedor>/apps/<app-config>.yml). Vacío = el nombre del repo."
         type: string
         required: false
         default: ""
@@ -123,7 +123,7 @@ jobs:
       registry: ${{ needs.validation.outputs.registry }}
       port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
       ref: ${{ needs.validation.outputs.final-tag }}
-      app-config: ${{ inputs.app-config }}
+      app-config: ${{ inputs.app-config || github.event.repository.name }}
       config-environment: produccion
       secrets-provider: ${{ inputs.secrets-provider }}
     secrets:

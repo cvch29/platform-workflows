@@ -14,7 +14,7 @@ on:
         required: false
         default: ""
       app-config:
-        description: "Configuración de plataforma de la app en platform-workflows (env-vars/apps/<app-config>.yml, secrets-<proveedor>/apps/<app-config>.yml). Vacío = no carga variables ni secretos de plataforma."
+        description: "Configuración de plataforma de la app en platform-workflows (env-vars/apps/<app-config>.yml, secrets-<proveedor>/apps/<app-config>.yml). Vacío = el nombre del repo."
         type: string
         required: false
         default: ""
@@ -92,7 +92,7 @@ jobs:
       apple-team-id: ${{ inputs.apple-team-id }}
       ios-scheme: ${{ inputs.ios-scheme }}
       macos-runner: ${{ needs.validation.outputs.macos-runner }}
-      app-config: ${{ inputs.app-config }}
+      app-config: ${{ inputs.app-config || github.event.repository.name }}
       config-environment: desarrollo
       secrets-provider: ${{ inputs.secrets-provider }}
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
