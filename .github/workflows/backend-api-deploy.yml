@@ -124,6 +124,7 @@ jobs:
           client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          identities: ${{ vars.AZURE_GH_IDENTITIES }}
       - name: Publish API
         id: publish
         uses: cvch29/platform-actions/domains/backend-api/apim-api@main
