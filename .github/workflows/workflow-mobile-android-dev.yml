@@ -22,7 +22,7 @@ on:
         description: "Origen de los secretos de la app: hv (HashiCorp Vault) | kv (Azure Key Vault) | none."
         type: string
         required: false
-        default: "hv"
+        default: "kv"
       dynatrace-app-id:
         description: "Application ID de la app en Dynatrace. Vacío = variable DYNATRACE_APP_ID del repo; sin ninguna no sube símbolos."
         type: string
