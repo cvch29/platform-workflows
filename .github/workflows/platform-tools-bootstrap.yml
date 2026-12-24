@@ -83,14 +83,24 @@ jobs:
             bootstrap
           persist-credentials: false
 
+      - name: Checkout catalog
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/platform-charts
+          token: ${{ steps.token.outputs.token }}
+          path: platform-catalog
+          sparse-checkout: gitops
+          persist-credentials: false
+
       - name: Charts revision
         id: rev
         env:
           ENVIRONMENT: ${{ inputs.environment }}
         run: |
           set -euo pipefail
-          G=platform-gitops-aks/argocd
-          FILES=("$G/values.yaml"); [[ ! -f "$G/values-$ENVIRONMENT.yaml" ]] || FILES+=("$G/values-$ENVIRONMENT.yaml")
+          G=platform-catalog/gitops
+          [[ -f "$G/values-$ENVIRONMENT.yaml" ]] || { echo "::error::No existe gitops/values-$ENVIRONMENT.yaml en platform-charts (catálogo del clúster)"; exit 1; }
+          FILES=("$G/values.yaml" "$G/values-$ENVIRONMENT.yaml")
           # shellcheck disable=SC2016 # $i es variable de yq, no de bash
           REV=$(yq eval-all '. as $i ireduce ({}; . * $i) | .tools["argo-cd"].revision // .chartsRevision' "${FILES[@]}")
           [[ "$REV" =~ ^[A-Za-z0-9._/-]{1,100}$ ]] || { echo "::error::chartsRevision inválido para $ENVIRONMENT: $REV"; exit 1; }
@@ -138,22 +148,32 @@ jobs:
           helm upgrade argo-cd "$C" --install --namespace argocd --create-namespace "${ARGS[@]}" \
             --take-ownership --wait=legacy --timeout 10m --history-max 5
 
-      - name: Root application
+      - name: Root applications
         env:
           ENVIRONMENT: ${{ inputs.environment }}
         run: |
           set -euo pipefail
-          sed "s/values-ENV.yaml/values-$ENVIRONMENT.yaml/" platform-gitops-aks/bootstrap/root-app.yaml | kubectl apply -f -
+          ROOTS=("platform-tools-$ENVIRONMENT")
+          sed "s/ENV/$ENVIRONMENT/g" platform-catalog/gitops/bootstrap/root-app.yaml | kubectl apply -f -
+          if [[ -f "platform-gitops-aks/argocd/values-$ENVIRONMENT.yaml" ]]; then
+            sed "s/ENV/$ENVIRONMENT/g" platform-gitops-aks/bootstrap/root-app.yaml | kubectl apply -f -
+            ROOTS+=("platform-apps-$ENVIRONMENT")
+          fi
           for _ in $(seq 1 40); do
-            read -r SYNC HEALTH <<<"$(kubectl -n argocd get application platform-root -o jsonpath='{.status.sync.status} {.status.health.status}' 2>/dev/null)"
-            echo "$(date +%T) platform-root=${SYNC:-?}/${HEALTH:-?}"
-            [[ "${SYNC:-}" == "Synced" ]] && break
+            PENDING=0; LINE=""
+            for r in "${ROOTS[@]}"; do
+              read -r SYNC HEALTH <<<"$(kubectl -n argocd get application "$r" -o jsonpath='{.status.sync.status} {.status.health.status}' 2>/dev/null)"
+              LINE+=" $r=${SYNC:-?}/${HEALTH:-?}"
+              [[ "${SYNC:-}" == "Synced" ]] || PENDING=1
+            done
+            echo "$(date +%T)$LINE"
+            (( PENDING == 0 )) && break
             sleep 15
           done
           {
             echo "### Argo CD → $ENVIRONMENT"
-            echo "Application raíz: \`${SYNC:-?}/${HEALTH:-?}\`. Las herramientas siguen sincronizando por sync waves."
+            echo "Applications raíz:$LINE. Las herramientas siguen sincronizando por sync waves."
             echo
             kubectl -n argocd get applications -o custom-columns='APP:.metadata.name,SYNC:.status.sync.status,HEALTH:.status.health.status' | sed 's/^/    /'
           } >> "$GITHUB_STEP_SUMMARY"
-          [[ "${SYNC:-}" == "Synced" ]] || { echo "::error::platform-root no quedó Synced en 10 minutos"; exit 1; }
+          (( PENDING == 0 )) || { echo "::error::Las Applications raíz no quedaron Synced en 10 minutos"; exit 1; }

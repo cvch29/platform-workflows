@@ -119,7 +119,7 @@ jobs:
           client-id: ${{ inputs.platform-client-id }}
           private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
           owner: ${{ steps.cfg.outputs.charts-owner }}
-          repositories: ${{ steps.cfg.outputs.charts-name }},platform-gitops-aks
+          repositories: ${{ steps.cfg.outputs.charts-name }}
           permission-contents: read
 
       - name: Checkout charts
@@ -131,15 +131,6 @@ jobs:
           path: platform-charts
           persist-credentials: false
 
-      - name: Checkout GitOps
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ steps.cfg.outputs.charts-owner }}/platform-gitops-aks
-          token: ${{ steps.token.outputs.token }}
-          path: platform-gitops-aks
-          sparse-checkout: argocd
-          persist-credentials: false
-
       - name: Detect owner
         id: tool
         env:
@@ -149,18 +140,18 @@ jobs:
         run: |
           set -euo pipefail
           C=platform-charts
-          G=platform-gitops-aks
+          G=$C/gitops
           [[ -f "$C/tools/$TOOL/Chart.yaml" ]] || { echo "::error::No existe el chart $C/tools/$TOOL"; exit 1; }
-          FILES=("$G/argocd/values.yaml"); [[ ! -f "$G/argocd/values-$ENVIRONMENT.yaml" ]] || FILES+=("$G/argocd/values-$ENVIRONMENT.yaml")
+          FILES=("$G/values.yaml"); [[ ! -f "$G/values-$ENVIRONMENT.yaml" ]] || FILES+=("$G/values-$ENVIRONMENT.yaml")
           # shellcheck disable=SC2016 # $i es variable de yq, no de bash
           CFG=$(yq eval-all -o=json '. as $i ireduce ({}; . * $i) | .tools["'"$TOOL"'"] // {}' "${FILES[@]}")
           NS=$(jq -r '.namespace // ""' <<<"$CFG")
           INJ=$(jq -r '.injection // false' <<<"$CFG")
           ENABLED=$(jq -r '.enabled // false' <<<"$CFG")
-          [[ -n "$NS" ]] || { echo "::error::tools.$TOOL no tiene namespace en $G/argocd/values.yaml"; exit 1; }
+          [[ -n "$NS" ]] || { echo "::error::tools.$TOOL no tiene namespace en gitops/values.yaml de platform-charts"; exit 1; }
           [[ "$NS" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || { echo "::error::namespace inválido: $NS"; exit 1; }
           if [[ "$ENABLED" == "true" && "$CMD" != "destroy" ]]; then
-            echo "::error::$TOOL está habilitado en Argo CD para $ENVIRONMENT (tools.$TOOL.enabled): lo gestiona GitOps. Desactívalo en platform-gitops-aks/argocd/values-$ENVIRONMENT.yaml antes de gestionarlo con Terraform."
+            echo "::error::$TOOL está habilitado en Argo CD para $ENVIRONMENT (tools.$TOOL.enabled): lo gestiona GitOps. Desactívalo en gitops/values-$ENVIRONMENT.yaml de platform-charts antes de gestionarlo con Terraform."
             exit 1
           fi
           jq -n --arg env "$ENVIRONMENT" --arg tool "$TOOL" --arg ns "$NS" --argjson inj "$INJ" \
