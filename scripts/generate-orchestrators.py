@@ -1131,7 +1131,7 @@ api_rb = header(f"{NAMES['api']}-rollback", api_rb_in) + rollback_validation('ap
       AZURE_TENANT_ID""")
 open(f"{OUT}/{NAMES['api']}-rollback.yml", 'w').write(api_rb)
 
-SIGN_SECRETS = {'android': ['ANDROID_KEYSTORE_BASE64', 'ANDROID_KEYSTORE_PASSWORD', 'ANDROID_KEY_ALIAS', 'ANDROID_KEY_PASSWORD'],
+SIGN_SECRETS = {'android': [],
                 'ios': ['IOS_DIST_CERT_P12_BASE64', 'IOS_DIST_CERT_PASSWORD', 'IOS_APPSTORE_PROFILE_BASE64', 'IOS_ADHOC_PROFILE_BASE64']}
 STORE_SECRETS = {'android': ['PLAY_SERVICE_ACCOUNT_JSON'],
                  'ios': ['APPSTORE_API_KEY_ID', 'APPSTORE_API_ISSUER_ID', 'APPSTORE_API_KEY_P8_BASE64']}

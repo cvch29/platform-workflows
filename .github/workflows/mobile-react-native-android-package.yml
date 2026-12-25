@@ -89,18 +89,6 @@ on:
       AZURE_SUBSCRIPTION_ID:
         description: "Suscripción de Azure (secrets-provider kv)."
         required: false
-      ANDROID_KEYSTORE_BASE64:
-        description: "Upload keystore. Alternativa si los secretos de plataforma (app-config) no lo entregan."
-        required: false
-      ANDROID_KEYSTORE_PASSWORD:
-        description: "Password del keystore. Alternativa si los secretos de plataforma (app-config) no lo entregan."
-        required: false
-      ANDROID_KEY_ALIAS:
-        description: "Alias de la llave. Alternativa si los secretos de plataforma (app-config) no lo entregan."
-        required: false
-      ANDROID_KEY_PASSWORD:
-        description: "Password de la llave. Alternativa si los secretos de plataforma (app-config) no lo entregan."
-        required: false
     outputs:
       bundle-id:
         description: "applicationId leído del APK."
@@ -237,11 +225,6 @@ jobs:
           working-directory: android
           version-name: ${{ inputs.version-name }}
           version-code: ${{ inputs.build-number }}
-          keystore-file: ${{ env.ANDROID_STORE_FILE }}
-          keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          keystore-password: ${{ env.ANDROID_STORE_PWD || secrets.ANDROID_KEYSTORE_PASSWORD }}
-          key-alias: ${{ env.ANDROID_KEY_ALIAS || secrets.ANDROID_KEY_ALIAS }}
-          key-password: ${{ env.ANDROID_KEY_PWD || secrets.ANDROID_KEY_PASSWORD }}
           artifact-name: android-binaries
       - name: Package binaries
         env:

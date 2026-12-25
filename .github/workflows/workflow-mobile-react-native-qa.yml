@@ -128,10 +128,6 @@ jobs:
       secrets-provider: ${{ inputs.secrets-provider }}
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
     secrets:
-      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       VAULT_ROLE_ID: ${{ secrets.QA_VAULT_ROLE_ID }}
       VAULT_SECRET_ID: ${{ secrets.QA_VAULT_SECRET_ID }}
