@@ -203,6 +203,7 @@ jobs:
           azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           azure-subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
           identities: ${{ vars.AZURE_GH_IDENTITIES }}
+          fail-on-missing: ${{ vars.KV_FAIL_ON_MISSING || 'true' }}
       - name: Artifact registry
         id: artifacts
         uses: cvch29/platform-actions/shared/artifact-registry@main
