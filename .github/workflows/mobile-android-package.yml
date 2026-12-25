@@ -134,7 +134,7 @@ jobs:
       bundle-id: ${{ steps.aab.outputs.application-id }}
       has-dynatrace: ${{ inputs.dynatrace-app-id != '' && steps.aab.outputs.mapping-path != '' }}
       has-crashlytics: ${{ inputs.crashlytics-app-id != '' && steps.aab.outputs.mapping-path != '' && steps.aab.outputs.crashlytics-resource-path != '' }}
-      has-chaos: ${{ steps.chaos.outcome == 'success' }}
+      has-chaos: ${{ steps.chaos-upload.outcome == 'success' }}
     steps:
       - name: Validate inputs
         env:
@@ -232,7 +232,6 @@ jobs:
           build-task: ${{ steps.task.outputs.task }}
           version-name: ${{ inputs.version-name }}
           version-code: ${{ inputs.build-number }}
-          artifact-name: android-binaries
       - name: Package binaries
         env:
           VN: ${{ inputs.version-name }}
@@ -317,7 +316,16 @@ jobs:
           build-task: ${{ steps.task.outputs.task }}
           version-name: ${{ inputs.version-name }}
           version-code: ${{ inputs.build-number }}
-          artifact-name: chaos-android
+      - name: Upload chaos
+        id: chaos-upload
+        if: steps.chaos.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: chaos-android
+          path: ${{ steps.chaos.outputs.apk-path }}
+          retention-days: 30
+          if-no-files-found: error
       - name: App size
         uses: cvch29/platform-actions/domains/mobile/app-size@main
         with:

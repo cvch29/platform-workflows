@@ -225,7 +225,6 @@ jobs:
           working-directory: android
           version-name: ${{ inputs.version-name }}
           version-code: ${{ inputs.build-number }}
-          artifact-name: android-binaries
       - name: Package binaries
         env:
           VN: ${{ inputs.version-name }}
