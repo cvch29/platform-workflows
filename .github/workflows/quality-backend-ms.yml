@@ -182,8 +182,8 @@ jobs:
           commit: ${{ github.event.pull_request.head.sha }}
           branch: ${{ github.head_ref }}
 
-  iac:
-    name: IaC
+  helm:
+    name: Helm
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
     permissions:
