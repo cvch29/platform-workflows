@@ -124,6 +124,7 @@ jobs:
       ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
       ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_CI_PROD }}
       AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET_CI_PROD }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
@@ -181,6 +182,7 @@ jobs:
     secrets:
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
       DYNATRACE_API_TOKEN: ${{ secrets.DYNATRACE_API_TOKEN }}
 
   publish:
@@ -197,6 +199,7 @@ jobs:
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
     secrets:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
       JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
       TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
 
@@ -240,16 +243,22 @@ jobs:
     permissions:
       contents: read
     steps:
+      # - name: Token · repo
+      #   id: token
+      #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      #   with:
+      #     client-id: ${{ needs.validation.outputs.platform-client-id }}
+      #     private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      #     owner: ${{ github.repository_owner }}
+      #     repositories: ${{ github.event.repository.name }}
+      #     permission-contents: read
+      #     permission-pull-requests: write
+
       - name: Token · repo
         id: token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ needs.validation.outputs.platform-client-id }}
-          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-contents: read
-          permission-pull-requests: write
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
 
       - name: Open back-merge PR
         uses: cvch29/platform-actions/release/gitflow-backmerge@main

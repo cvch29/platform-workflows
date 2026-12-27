@@ -118,6 +118,7 @@ jobs:
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
     secrets:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
       VAULT_ROLE_ID: ${{ secrets.QA_VAULT_ROLE_ID }}
       VAULT_SECRET_ID: ${{ secrets.QA_VAULT_SECRET_ID }}
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
@@ -155,6 +156,7 @@ jobs:
       IOS_APPSTORE_PROFILE_BASE64: ${{ secrets.IOS_APPSTORE_PROFILE_BASE64 }}
       IOS_ADHOC_PROFILE_BASE64: ${{ secrets.IOS_ADHOC_PROFILE_BASE64 }}
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
       VAULT_ROLE_ID: ${{ secrets.QA_VAULT_ROLE_ID }}
       VAULT_SECRET_ID: ${{ secrets.QA_VAULT_SECRET_ID }}
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
@@ -177,6 +179,7 @@ jobs:
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
     secrets:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
 
   deploy-android:
     name: Deploy qa android
@@ -255,6 +258,7 @@ jobs:
       KOBITON_USERNAME: ${{ secrets.KOBITON_USERNAME }}
       KOBITON_API_KEY: ${{ secrets.KOBITON_API_KEY }}
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
       E2E_QA_EMAIL: ${{ secrets.E2E_QA_EMAIL }}
       E2E_QA_PASSWORD: ${{ secrets.E2E_QA_PASSWORD }}
 
@@ -273,6 +277,7 @@ jobs:
       KOBITON_USERNAME: ${{ secrets.KOBITON_USERNAME }}
       KOBITON_API_KEY: ${{ secrets.KOBITON_API_KEY }}
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
       E2E_QA_EMAIL: ${{ secrets.E2E_QA_EMAIL }}
       E2E_QA_PASSWORD: ${{ secrets.E2E_QA_PASSWORD }}
 
@@ -296,6 +301,7 @@ jobs:
       KOBITON_USERNAME: ${{ secrets.KOBITON_USERNAME }}
       KOBITON_API_KEY: ${{ secrets.KOBITON_API_KEY }}
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
       CHAOS_SDK_KEY: ${{ secrets.CHAOS_SDK_KEY }}
 
   chaos-ios:
@@ -318,6 +324,7 @@ jobs:
       KOBITON_USERNAME: ${{ secrets.KOBITON_USERNAME }}
       KOBITON_API_KEY: ${{ secrets.KOBITON_API_KEY }}
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
       CHAOS_SDK_KEY: ${{ secrets.CHAOS_SDK_KEY }}
 
   gates:
@@ -357,5 +364,6 @@ jobs:
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
     secrets:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
       JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
       TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}

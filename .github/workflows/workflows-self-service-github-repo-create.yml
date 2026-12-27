@@ -61,6 +61,9 @@ on:
       SELFSERVICE_APP_PRIVATE_KEY:
         description: "Llave privada de la GitHub App de autoservicio."
         required: true
+      GH_TOKEN:
+        description: "Token de GitHub (reemplazo temporal de la GitHub App de plataforma)."
+        required: false
 
 permissions:
   contents: read
@@ -71,6 +74,7 @@ jobs:
     uses: cvch29/platform-workflows/.github/workflows/workflows-self-service-shared-config.yml@main
     secrets:
       SELFSERVICE_APP_PRIVATE_KEY: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
 
   authorize:
     name: Autorizar
@@ -85,14 +89,20 @@ jobs:
       owner-team: ${{ steps.owner.outputs.dev-team }}
       requester: ${{ steps.authz.outputs.requester }}
     steps:
+      # - name: Token (lectura de equipos y templates)
+      #   id: token
+      #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      #   with:
+      #     client-id: ${{ needs.config.outputs.client-id }}
+      #     private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+      #     owner: ${{ needs.config.outputs.organization }}
+      #     permission-members: read
+
       - name: Token (lectura de equipos y templates)
         id: token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ needs.config.outputs.client-id }}
-          private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
-          owner: ${{ needs.config.outputs.organization }}
-          permission-members: read
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
 
       - name: GitHub API client
         uses: cvch29/platform-actions/shared/github-api@main
@@ -179,21 +189,28 @@ jobs:
             echo "| $REPO | ${TEMPLATE:-vacío} | $UNIDAD / $EQUIPO | $VISIBILITY | $BRANCHING |"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # - name: Token (administración de repos y equipos)
+      #   if: ${{ !inputs.dry-run }}
+      #   id: token
+      #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      #   with:
+      #     client-id: ${{ needs.config.outputs.client-id }}
+      #     private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+      #     owner: ${{ needs.config.outputs.organization }}
+      #     permission-administration: write
+      #     permission-contents: write
+      #     permission-environments: write
+      #     permission-issues: write
+      #     permission-members: write
+      #     permission-repository-custom-properties: write
+      #     permission-organization-custom-properties: write
+
       - name: Token (administración de repos y equipos)
-        if: ${{ !inputs.dry-run }}
         id: token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ needs.config.outputs.client-id }}
-          private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
-          owner: ${{ needs.config.outputs.organization }}
-          permission-administration: write
-          permission-contents: write
-          permission-environments: write
-          permission-issues: write
-          permission-members: write
-          permission-repository-custom-properties: write
-          permission-organization-custom-properties: write
+        if: ${{ !inputs.dry-run }}
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
 
       - name: Resolver equipos
         if: ${{ !inputs.dry-run }}

@@ -59,6 +59,9 @@ on:
       PLATFORM_APP_PRIVATE_KEY:
         description: "Llave privada de la GitHub App de plataforma."
         required: false
+      GH_TOKEN:
+        description: "Token de GitHub (reemplazo temporal de la GitHub App de plataforma)."
+        required: false
 
 permissions:
   contents: read

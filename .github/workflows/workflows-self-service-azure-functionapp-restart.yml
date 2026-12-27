@@ -46,6 +46,9 @@ on:
       SELFSERVICE_APP_PRIVATE_KEY:
         description: "Llave privada de la GitHub App de autoservicio."
         required: true
+      GH_TOKEN:
+        description: "Token de GitHub (reemplazo temporal de la GitHub App de plataforma)."
+        required: false
 
 permissions:
   contents: read
@@ -58,6 +61,7 @@ jobs:
       environment: ${{ inputs.environment }}
     secrets:
       SELFSERVICE_APP_PRIVATE_KEY: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
 
   authorize:
     name: Autorizar
@@ -78,16 +82,22 @@ jobs:
           [[ "$SLOT" == "production" || "$ENVIRONMENT" == "prod" ]] || { echo "::error::El slot staging solo existe en prod"; exit 1; }
           (( ${#REASON} >= 10 && ${#REASON} <= 200 )) || { echo "::error::reason entre 10 y 200 caracteres"; exit 1; }
 
+      # - name: Token (lectura)
+      #   id: token
+      #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      #   with:
+      #     client-id: ${{ needs.config.outputs.client-id }}
+      #     private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+      #     owner: ${{ needs.config.outputs.organization }}
+      #     repositories: ${{ inputs.service }}
+      #     permission-members: read
+      #     permission-repository-custom-properties: read
+
       - name: Token (lectura)
         id: token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ needs.config.outputs.client-id }}
-          private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
-          owner: ${{ needs.config.outputs.organization }}
-          repositories: ${{ inputs.service }}
-          permission-members: read
-          permission-repository-custom-properties: read
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
 
       - name: Dueño del servicio
         id: owner

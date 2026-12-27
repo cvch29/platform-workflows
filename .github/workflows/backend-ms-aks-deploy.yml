@@ -77,6 +77,9 @@ on:
       PLATFORM_APP_PRIVATE_KEY:
         description: "Llave privada de la GitHub App de plataforma."
         required: true
+      GH_TOKEN:
+        description: "Token de GitHub (reemplazo temporal de la GitHub App de plataforma)."
+        required: false
       DYNATRACE_API_TOKEN:
         description: "Token de Dynatrace (events.ingest, problems.read) para el evento de despliegue."
         required: false
@@ -113,15 +116,21 @@ jobs:
           [[ "$NS" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || { echo "::error::namespace inválido"; exit 1; }
           (( PORT >= 1 && PORT <= 65535 )) || { echo "::error::service-port fuera de rango"; exit 1; }
 
+      # - name: Token · GitOps
+      #   id: gitops-token
+      #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      #   with:
+      #     client-id: ${{ inputs.platform-client-id }}
+      #     private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      #     owner: ${{ github.repository_owner }}
+      #     repositories: platform-gitops-aks
+      #     permission-contents: write
+
       - name: Token · GitOps
         id: gitops-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ inputs.platform-client-id }}
-          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: platform-gitops-aks
-          permission-contents: write
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
 
       - name: Azure login
         uses: cvch29/platform-actions/shared/azure-login@main
@@ -173,16 +182,23 @@ jobs:
           echo "deployer=$D" >> "$GITHUB_OUTPUT"
           echo "Despliega: $D"
 
+      # - name: Token · charts y servicio
+      #   id: helm-token
+      #   if: steps.deployer.outputs.deployer == 'helm'
+      #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      #   with:
+      #     client-id: ${{ inputs.platform-client-id }}
+      #     private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      #     owner: ${{ github.repository_owner }}
+      #     repositories: platform-charts,${{ github.event.repository.name }}
+      #     permission-contents: read
+
       - name: Token · charts y servicio
         id: helm-token
         if: steps.deployer.outputs.deployer == 'helm'
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ inputs.platform-client-id }}
-          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: platform-charts,${{ github.event.repository.name }}
-          permission-contents: read
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
 
       - name: Helm deploy
         if: steps.deployer.outputs.deployer == 'helm'
@@ -204,16 +220,23 @@ jobs:
           image-tag: ${{ inputs.image-tag }}
           trigger-sync: ${{ inputs.environment == 'prod' }}
 
+      # - name: Token · testing repo
+      #   id: testing-token
+      #   if: inputs.run-smoke
+      #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      #   with:
+      #     client-id: ${{ inputs.platform-client-id }}
+      #     private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      #     owner: ${{ github.repository_owner }}
+      #     repositories: platform-testing-automation
+      #     permission-contents: read
+
       - name: Token · testing repo
         id: testing-token
         if: inputs.run-smoke
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ inputs.platform-client-id }}
-          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: platform-testing-automation
-          permission-contents: read
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
 
       - name: Smoke test
         if: inputs.run-smoke

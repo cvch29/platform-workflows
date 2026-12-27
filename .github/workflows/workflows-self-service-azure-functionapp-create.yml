@@ -30,6 +30,9 @@ on:
       SELFSERVICE_APP_PRIVATE_KEY:
         description: "Llave privada de la GitHub App de autoservicio."
         required: true
+      GH_TOKEN:
+        description: "Token de GitHub (reemplazo temporal de la GitHub App de plataforma)."
+        required: false
       AZURE_CLIENT_ID:
         description: "Client ID de Azure (OIDC). Si el environment del job lo define, prevalece el del environment."
         required: false
@@ -54,6 +57,7 @@ jobs:
       environment: ${{ inputs.environment }}
     secrets:
       SELFSERVICE_APP_PRIVATE_KEY: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
 
   authorize:
     name: Autorizar
@@ -70,16 +74,22 @@ jobs:
         run: |
           [[ "$SVC" =~ ^fn-[a-z0-9-]{1,40}[a-z0-9]$ ]] || { echo "::error::service debe ser un repositorio fn-*"; exit 1; }
 
+      # - name: Token (lectura)
+      #   id: token
+      #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      #   with:
+      #     client-id: ${{ needs.config.outputs.client-id }}
+      #     private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+      #     owner: ${{ needs.config.outputs.organization }}
+      #     repositories: ${{ inputs.service }}
+      #     permission-members: read
+      #     permission-repository-custom-properties: read
+
       - name: Token (lectura)
         id: token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ needs.config.outputs.client-id }}
-          private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
-          owner: ${{ needs.config.outputs.organization }}
-          repositories: ${{ inputs.service }}
-          permission-members: read
-          permission-repository-custom-properties: read
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
 
       - name: Dueño del repositorio
         id: owner

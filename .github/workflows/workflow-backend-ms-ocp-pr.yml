@@ -93,6 +93,7 @@ jobs:
       ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
       PACT_BROKER_TOKEN: ${{ secrets.PACT_BROKER_TOKEN }}
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
 
   security:
     name: Security

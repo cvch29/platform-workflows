@@ -33,6 +33,9 @@ on:
       SELFSERVICE_APP_PRIVATE_KEY:
         description: "Llave privada de la GitHub App de autoservicio."
         required: true
+      GH_TOKEN:
+        description: "Token de GitHub (reemplazo temporal de la GitHub App de plataforma)."
+        required: false
 
 permissions:
   contents: read
@@ -43,6 +46,7 @@ jobs:
     uses: cvch29/platform-workflows/.github/workflows/workflows-self-service-shared-config.yml@main
     secrets:
       SELFSERVICE_APP_PRIVATE_KEY: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
 
   team:
     name: Equipo · ${{ inputs.dry-run && 'dry-run' || 'apply' }}
@@ -50,14 +54,20 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      # - name: Token (members write)
+      #   id: token
+      #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      #   with:
+      #     client-id: ${{ needs.config.outputs.client-id }}
+      #     private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+      #     owner: ${{ needs.config.outputs.organization }}
+      #     permission-members: write
+
       - name: Token (members write)
         id: token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ needs.config.outputs.client-id }}
-          private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
-          owner: ${{ needs.config.outputs.organization }}
-          permission-members: write
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
 
       - name: Autorizar (equipo de plataforma)
         id: authz

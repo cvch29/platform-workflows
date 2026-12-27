@@ -52,9 +52,177 @@ def step_gap(text):
     return '\n'.join(out)
 
 
+_APP_USES = re.compile(r'^\s*(-\s+)?uses:\s*actions/create-github-app-token@')
+_KEY = re.compile(r'^(name|id|if|continue-on-error):(\s|$)')
+_CALLER_KEY = re.compile(r'^(\s*)([A-Z_]+_APP_PRIVATE_KEY): \$\{\{ secrets\.[A-Z_]+_APP_PRIVATE_KEY \}\}\s*$')
+_DECL_KEY = re.compile(r'^(\s*)([A-Z_]+_APP_PRIVATE_KEY):\s*$')
+_COMPOSITE_USE = re.compile(r'uses:\s*(\S*/)?(shared/platform-config|shared/platform-secrets-hv|shared/platform-secrets-kv)(@\S+)?\s*$')
+_PRIVATE_KEY = re.compile(r'^(\s*)private-key: (.+)$')
+
+
+_CLIENT = r"[\w.-]*platform-client-id\s*!=\s*''"
+
+
+def _strip_client_id(cond):
+    cond = re.sub(r'\s*&&\s*' + _CLIENT, '', cond)
+    cond = re.sub(_CLIENT + r'\s*&&\s*', '', cond)
+    return re.sub('^' + _CLIENT + '$', '', cond).strip()
+
+
+def _indent(line):
+    return len(line) - len(line.lstrip(' '))
+
+
+def _blank_or_comment(line):
+    s = line.strip()
+    return not s or s.startswith('#')
+
+
+def _token_steps(lines, composite):
+    i = 0
+    n = len(lines)
+    while i < n:
+        if not _APP_USES.match(lines[i]) or lines[i].lstrip().startswith('#'):
+            i += 1
+            continue
+        start = i
+        while start >= 0 and not lines[start].lstrip().startswith('- '):
+            start -= 1
+        item = _indent(lines[start])
+        end = i + 1
+        while end < n and (_blank_or_comment(lines[end]) or _indent(lines[end]) > item):
+            if lines[end].strip().startswith('#') and _indent(lines[end]) <= item:
+                break
+            end += 1
+        while end > i + 1 and not lines[end - 1].strip():
+            end -= 1
+        step = lines[start:end]
+        keys = {}
+        cur = None
+        for k, raw in enumerate(step):
+            if k == 0:
+                body = raw.lstrip()[2:]
+            elif raw.strip() and _indent(raw) == item + 2:
+                body = raw[item + 2:]
+            else:
+                if cur and raw.strip() and _indent(raw) > item + 2:
+                    keys[cur].append(raw[item + 2:])
+                continue
+            m = _KEY.match(body)
+            cur = m.group(1) if m else None
+            if cur:
+                keys[cur] = [body]
+        pad = ' ' * item
+        commented = [pad + '# ' + l[item:] if l.strip() else l for l in step]
+        name = keys.get('name', ['name: Token'])
+        new = [pad + '- ' + name[0]] + [pad + '  ' + l for l in name[1:]]
+        for k in ('id', 'if', 'continue-on-error'):
+            block = keys.get(k, [])
+            if k == 'if' and len(block) == 1:
+                cond = _strip_client_id(block[0][3:].strip())
+                block = ['if: ' + cond] if cond else []
+            for l in block:
+                new.append(pad + '  ' + l)
+        if composite:
+            new.append(pad + '  shell: bash')
+        new.append(pad + '  env:')
+        new.append(pad + '    GH_TOKEN: ${{ ' + ('inputs.github-token' if composite else 'secrets.GH_TOKEN') + ' }}')
+        new.append(pad + '  run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"')
+        lines[start:end] = commented + [''] + new
+        n = len(lines)
+        i = start + len(commented) + 1 + len(new)
+    return lines
+
+
+def _has_sibling(lines, i, ind, key='GH_TOKEN:'):
+    for step in (-1, 1):
+        k = i + step
+        while 0 <= k < len(lines):
+            l = lines[k]
+            if l.strip() and _indent(l) < ind:
+                break
+            if _indent(l) == ind and l.strip().startswith(key):
+                return True
+            k += step
+    return False
+
+
+def _plumbing(lines):
+    res = []
+    i = 0
+    n = len(lines)
+    while i < n:
+        line = lines[i]
+        res.append(line)
+        if line.lstrip().startswith('#'):
+            i += 1
+            continue
+        m = _CALLER_KEY.match(line)
+        if m:
+            if not _has_sibling(lines, i, len(m.group(1))) and not _has_sibling(res, len(res) - 1, len(m.group(1))):
+                res.append(m.group(1) + 'GH_TOKEN: ${{ secrets.GH_TOKEN }}')
+            i += 1
+            continue
+        m = _DECL_KEY.match(line)
+        if m:
+            ind = len(m.group(1))
+            j = i + 1
+            while j < n and lines[j].strip() and _indent(lines[j]) > ind:
+                res.append(lines[j])
+                j += 1
+            if not _has_sibling(lines, i, ind) and not _has_sibling(res, len(res) - 1, ind):
+                res.append(' ' * ind + 'GH_TOKEN:')
+                res.append(' ' * (ind + 2) + 'description: "Token de GitHub (reemplazo temporal de la GitHub App de plataforma)."')
+                res.append(' ' * (ind + 2) + 'required: false')
+            i = j
+            continue
+        i += 1
+    return res
+
+
+def _composite_callers(lines):
+    res = []
+    in_step = None
+    for idx, line in enumerate(lines):
+        res.append(line)
+        if line.lstrip().startswith('#'):
+            continue
+        s = line.strip()
+        if s.startswith('- '):
+            in_step = _indent(line)
+        if _COMPOSITE_USE.search(line):
+            in_step = ('composite', _indent(line) - (2 if s.startswith('- ') else 0))
+            continue
+        if isinstance(in_step, tuple):
+            m = _PRIVATE_KEY.match(line)
+            if m and _indent(line) > in_step[1] and not _has_sibling(lines, idx, _indent(line), 'github-token:'):
+                res.append(m.group(1) + 'github-token: ' + ('unused' if m.group(2).strip() == 'unused' else '${{ secrets.GH_TOKEN }}'))
+                in_step = None
+    return res
+
+
+def _composite_inputs(text):
+    for key in ('platform-client-id', 'private-key'):
+        text = re.sub(r'(\n  ' + key + r':\n    description: [^\n]*\n    required: )true', r'\1false', text)
+    if '\n  github-token:\n' not in text:
+        text = text.replace('\n  config-ref:\n', '\n  github-token:\n    description: "Token de GitHub con lectura de platform-workflows (reemplazo temporal de la GitHub App)."\n    required: false\n    default: ""\n  config-ref:\n', 1)
+    return text
+
+
+def transform(text, composite=False, composite_def=False):
+    if composite_def:
+        text = _composite_inputs(text)
+    lines = text.split('\n')
+    lines = _token_steps(lines, composite)
+    if not composite:
+        lines = _plumbing(lines)
+    lines = _composite_callers(lines)
+    return '\n'.join(lines)
+
+
 def emit(path, text):
     with open(path, 'w', encoding='utf-8') as f:
-        f.write(step_gap(text))
+        f.write(step_gap(transform(text)))
 
 
 def wf(name):

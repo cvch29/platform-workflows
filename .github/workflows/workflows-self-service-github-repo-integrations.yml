@@ -20,6 +20,9 @@ on:
       SELFSERVICE_APP_PRIVATE_KEY:
         description: "Llave privada de la GitHub App de autoservicio."
         required: true
+      GH_TOKEN:
+        description: "Token de GitHub (reemplazo temporal de la GitHub App de plataforma)."
+        required: false
 
 permissions:
   contents: read
@@ -30,6 +33,7 @@ jobs:
     uses: cvch29/platform-workflows/.github/workflows/workflows-self-service-shared-config.yml@main
     secrets:
       SELFSERVICE_APP_PRIVATE_KEY: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
 
   authorize:
     name: Autorizar
@@ -40,16 +44,22 @@ jobs:
       requester: ${{ steps.authz.outputs.requester }}
       owner-team: ${{ steps.owner.outputs.dev-team }}
     steps:
+      # - name: Token (lectura)
+      #   id: token
+      #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      #   with:
+      #     client-id: ${{ needs.config.outputs.client-id }}
+      #     private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+      #     owner: ${{ needs.config.outputs.organization }}
+      #     repositories: ${{ inputs.repository }}
+      #     permission-members: read
+      #     permission-repository-custom-properties: read
+
       - name: Token (lectura)
         id: token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ needs.config.outputs.client-id }}
-          private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
-          owner: ${{ needs.config.outputs.organization }}
-          repositories: ${{ inputs.repository }}
-          permission-members: read
-          permission-repository-custom-properties: read
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
 
       - name: Dueño del repositorio
         id: owner
@@ -80,14 +90,20 @@ jobs:
     permissions:
       contents: read
     steps:
+      # - name: Token (variables del repo)
+      #   id: token
+      #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      #   with:
+      #     client-id: ${{ needs.config.outputs.client-id }}
+      #     private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+      #     owner: ${{ needs.config.outputs.organization }}
+      #     repositories: ${{ inputs.repository }}
+
       - name: Token (variables del repo)
         id: token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ needs.config.outputs.client-id }}
-          private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
-          owner: ${{ needs.config.outputs.organization }}
-          repositories: ${{ inputs.repository }}
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
 
       - name: Variables
         uses: cvch29/platform-actions/self-service/github-repo-integrations@main

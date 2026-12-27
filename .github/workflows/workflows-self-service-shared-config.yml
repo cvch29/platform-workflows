@@ -12,6 +12,9 @@ on:
       SELFSERVICE_APP_PRIVATE_KEY:
         description: "Llave privada de la GitHub App de autoservicio (solo se comprueba su presencia)."
         required: true
+      GH_TOKEN:
+        description: "Token de GitHub (reemplazo temporal de la GitHub App de plataforma)."
+        required: false
     outputs:
       organization:
         description: "Organización de GitHub."
@@ -140,13 +143,15 @@ jobs:
           TFSTATE_RG: ${{ vars.TFSTATE_RESOURCE_GROUP || '' }}
           TFSTATE_SA: ${{ vars.TFSTATE_STORAGE_ACCOUNT || '' }}
           TFSTATE_CT: ${{ vars.TFSTATE_CONTAINER || 'tfstate' }}
-          HAS_APP_KEY: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY != '' }}
+          # HAS_APP_KEY: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY != '' }}
+          HAS_GH_TOKEN: ${{ secrets.GH_TOKEN != '' }}
         run: |
           set -euo pipefail
           [[ -z "$ENVIRONMENT" || "$ENVIRONMENT" =~ ^(dev|qa|prod)$ ]] || { echo "::error::environment debe ser dev|qa|prod"; exit 1; }
-          [[ -n "$CLIENT_ID" ]] || { echo "::error::Falta la variable SELFSERVICE_APP_CLIENT_ID (Client ID de la GitHub App de autoservicio)"; exit 1; }
-          [[ "$CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::SELFSERVICE_APP_CLIENT_ID debe ser el Client ID de la App (empieza con Iv)"; exit 1; }
-          [[ "$HAS_APP_KEY" == "true" ]] || { echo "::error::Falta el secreto SELFSERVICE_APP_PRIVATE_KEY"; exit 1; }
+          # [[ -n "$CLIENT_ID" ]] || { echo "::error::Falta la variable SELFSERVICE_APP_CLIENT_ID (Client ID de la GitHub App de autoservicio)"; exit 1; }
+          # [[ "$CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::SELFSERVICE_APP_CLIENT_ID debe ser el Client ID de la App (empieza con Iv)"; exit 1; }
+          # [[ "$HAS_APP_KEY" == "true" ]] || { echo "::error::Falta el secreto SELFSERVICE_APP_PRIVATE_KEY"; exit 1; }
+          [[ "$HAS_GH_TOKEN" == "true" ]] || { echo "::error::Falta el secret GH_TOKEN (reemplazo temporal de la GitHub App)"; exit 1; }
           [[ "$ADMIN_TEAM" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "::error::SELFSERVICE_ADMIN_TEAM inválido"; exit 1; }
           [[ -z "$BREAKGLASS_TEAM" || "$BREAKGLASS_TEAM" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "::error::SELFSERVICE_BREAKGLASS_TEAM inválido"; exit 1; }
           [[ "$BREAKGLASS_TEAM" != "$ADMIN_TEAM" ]] || { echo "::error::SELFSERVICE_BREAKGLASS_TEAM no puede ser el equipo admin: el break-glass debe estar vacío salvo emergencias"; exit 1; }

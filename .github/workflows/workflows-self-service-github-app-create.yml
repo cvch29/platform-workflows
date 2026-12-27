@@ -25,6 +25,9 @@ on:
       BOOTSTRAP_APP_PRIVATE_KEY:
         description: "Llave de la App de bootstrap (environment github-apps)."
         required: false
+      GH_TOKEN:
+        description: "Token de GitHub (reemplazo temporal de la GitHub App de plataforma)."
+        required: false
       SELFSERVICE_APP_PRIVATE_KEY:
         description: "Llave privada de la GitHub App de autoservicio."
         required: true
@@ -38,6 +41,7 @@ jobs:
     uses: cvch29/platform-workflows/.github/workflows/workflows-self-service-shared-config.yml@main
     secrets:
       SELFSERVICE_APP_PRIVATE_KEY: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
 
   authorize:
     name: Autorizar (solo plataforma)
@@ -58,14 +62,20 @@ jobs:
           [[ -z "$CODE" || "$CODE" =~ ^[A-Za-z0-9_-]{1,100}$ ]] || { echo "::error::code inválido: copia solo el valor de ?code= (sin &state ni la URL)"; exit 1; }
           (( ${#REASON} >= 10 && ${#REASON} <= 200 )) || { echo "::error::reason entre 10 y 200 caracteres"; exit 1; }
 
+      # - name: Token (lectura de equipos)
+      #   id: token
+      #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      #   with:
+      #     client-id: ${{ needs.config.outputs.client-id }}
+      #     private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+      #     owner: ${{ needs.config.outputs.organization }}
+      #     permission-members: read
+
       - name: Token (lectura de equipos)
         id: token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ needs.config.outputs.client-id }}
-          private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
-          owner: ${{ needs.config.outputs.organization }}
-          permission-members: read
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
 
       - name: Autorizar (miembro del equipo de plataforma)
         id: authz
@@ -137,22 +147,30 @@ jobs:
         id: cfg
         env:
           BOOTSTRAP_APP_CLIENT_ID: ${{ vars.BOOTSTRAP_APP_CLIENT_ID || '' }}
-          HAS_KEY: ${{ secrets.BOOTSTRAP_APP_PRIVATE_KEY != '' }}
+          # HAS_KEY: ${{ secrets.BOOTSTRAP_APP_PRIVATE_KEY != '' }}
+          HAS_GH_TOKEN: ${{ secrets.GH_TOKEN != '' }}
         run: |
           set -euo pipefail
           CLIENT_ID="$BOOTSTRAP_APP_CLIENT_ID"
-          [[ "$CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::Falta BOOTSTRAP_APP_CLIENT_ID (Client ID, empieza con Iv) en el environment github-apps: create-app.py --app bootstrap"; exit 1; }
-          [[ "$HAS_KEY" == "true" ]] || { echo "::error::Falta BOOTSTRAP_APP_PRIVATE_KEY en el environment github-apps"; exit 1; }
+          # [[ "$CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::Falta BOOTSTRAP_APP_CLIENT_ID (Client ID, empieza con Iv) en el environment github-apps: create-app.py --app bootstrap"; exit 1; }
+          # [[ "$HAS_KEY" == "true" ]] || { echo "::error::Falta BOOTSTRAP_APP_PRIVATE_KEY en el environment github-apps"; exit 1; }
+          [[ "$HAS_GH_TOKEN" == "true" ]] || { echo "::error::Falta el secret GH_TOKEN (reemplazo temporal de la GitHub App)"; exit 1; }
           echo "client-id=$CLIENT_ID" >> "$GITHUB_OUTPUT"
+
+      # - name: Token de bootstrap
+      #   id: token
+      #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      #   with:
+      #     client-id: ${{ steps.cfg.outputs.client-id }}
+      #     private-key: ${{ secrets.BOOTSTRAP_APP_PRIVATE_KEY }}
+      #     owner: ${{ needs.config.outputs.organization }}
+      #     repositories: platform-selfservice
 
       - name: Token de bootstrap
         id: token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ steps.cfg.outputs.client-id }}
-          private-key: ${{ secrets.BOOTSTRAP_APP_PRIVATE_KEY }}
-          owner: ${{ needs.config.outputs.organization }}
-          repositories: platform-selfservice
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -396,7 +396,8 @@ jobs:
           TESTING_REF: ${{ vars.PLATFORM_TESTING_REF || 'main' }}
           CHAOS_REF: ${{ vars.PLATFORM_CHAOS_REF || 'main' }}
           HAS_SONAR: ${{ secrets.SONAR_TOKEN != '' }}
-          HAS_APP_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY != '' }}
+          # HAS_APP_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY != '' }}
+          HAS_GH_TOKEN: ${{ secrets.GH_TOKEN != '' }}
           HAS_TENANT: ${{ secrets.AZURE_TENANT_ID != '' }}
           HAS_SUB: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD != '' }}
           HAS_CI: ${{ secrets.AZURE_CLIENT_ID_CI != '' }}
@@ -407,12 +408,13 @@ jobs:
           SERVICE="${SERVICE,,}"
           [[ "$SERVICE" =~ ^[a-z][a-z0-9-]{1,40}[a-z0-9]$ ]] || { echo "::error::service-name inválido: $SERVICE"; exit 1; }
           CLIENT_ID="$PLATFORM_APP_CLIENT_ID"
-          [[ -n "$CLIENT_ID" ]] || { echo "::error::Falta la variable de organización PLATFORM_APP_CLIENT_ID (Client ID de la GitHub App de plataforma)"; exit 1; }
-          [[ "$CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::PLATFORM_APP_CLIENT_ID debe ser el Client ID de la GitHub App (Settings → Developer settings → GitHub Apps → Client ID, empieza con Iv); el valor actual (${#CLIENT_ID} caracteres) no tiene ese formato: revisa espacios, comillas o saltos de línea"; exit 1; }
+          # [[ -n "$CLIENT_ID" ]] || { echo "::error::Falta la variable de organización PLATFORM_APP_CLIENT_ID (Client ID de la GitHub App de plataforma)"; exit 1; }
+          # [[ "$CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::PLATFORM_APP_CLIENT_ID debe ser el Client ID de la GitHub App (Settings → Developer settings → GitHub Apps → Client ID, empieza con Iv); el valor actual (${#CLIENT_ID} caracteres) no tiene ese formato: revisa espacios, comillas o saltos de línea"; exit 1; }
           [[ "$RUNNER_LINUX" =~ ^[A-Za-z0-9._-]{1,60}$ && "$MACOS_RUNNER" =~ ^[A-Za-z0-9._-]{1,60}$ ]] || { echo "::error::RUNNER_LINUX / MACOS_RUNNER inválidos"; exit 1; }
           need() { [[ "$2" == "true" ]] || MISSING+=("$1"); }
           MISSING=()
-          need PLATFORM_APP_PRIVATE_KEY "$HAS_APP_KEY"
+          # need PLATFORM_APP_PRIVATE_KEY "$HAS_APP_KEY"
+          need GH_TOKEN "$HAS_GH_TOKEN"
           [[ "$WORKFLOW" != "pr" || "$DOMINIO" == "backend-api" ]] || need SONAR_TOKEN "$HAS_SONAR"
           if [[ "$DOMINIO" != "library" && "$WORKFLOW" != "pr" ]]; then
             need AZURE_TENANT_ID "$HAS_TENANT"
@@ -496,20 +498,27 @@ jobs:
           fi
           echo "Base OK: $REF parte de $BASE (o de una versión publicada); $N commit(s) propios, todos PRs fusionados o commits de App"
 
+      # - name: Token
+      #   id: token
+      #   if: steps.cfg.outputs.platform-client-id != ''
+      #   continue-on-error: true
+      #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      #   with:
+      #     client-id: ${{ steps.cfg.outputs.platform-client-id }}
+      #     private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      #     owner: ${{ github.repository_owner }}
+      #     repositories: ${{ github.event.repository.name }}
+      #     permission-contents: read
+      #     permission-actions: read
+      #     permission-pull-requests: read
+      #     permission-members: ${{ steps.ctx.outputs.require-owner == 'true' && github.event.repository.owner.type == 'Organization' && 'read' || '' }}
+
       - name: Token
         id: token
-        if: steps.cfg.outputs.platform-client-id != ''
         continue-on-error: true
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ steps.cfg.outputs.platform-client-id }}
-          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-contents: read
-          permission-actions: read
-          permission-pull-requests: read
-          permission-members: ${{ steps.ctx.outputs.require-owner == 'true' && github.event.repository.owner.type == 'Organization' && 'read' || '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
 
       - name: Check actor
         id: actor
@@ -593,16 +602,23 @@ jobs:
           mode: ${{ inputs.workflow == 'qa' && 'rc' || inputs.workflow }}
           expected-version: ${{ steps.ctx.outputs.expected-version }}
 
+      # - name: Token · build number
+      #   id: build-token
+      #   if: inputs.dominio == 'mobile' && (contains(fromJSON('["qa","prod"]'), inputs.workflow) || (inputs.workflow == 'feat' && contains(fromJSON('["ios","react-native"]'), inputs.stack))) && steps.cfg.outputs.platform-client-id != ''
+      #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      #   with:
+      #     client-id: ${{ steps.cfg.outputs.platform-client-id }}
+      #     private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      #     owner: ${{ github.repository_owner }}
+      #     repositories: ${{ github.event.repository.name }}
+      #     permission-contents: write
+
       - name: Token · build number
         id: build-token
-        if: inputs.dominio == 'mobile' && (contains(fromJSON('["qa","prod"]'), inputs.workflow) || (inputs.workflow == 'feat' && contains(fromJSON('["ios","react-native"]'), inputs.stack))) && steps.cfg.outputs.platform-client-id != ''
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ steps.cfg.outputs.platform-client-id }}
-          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-contents: write
+        if: inputs.dominio == 'mobile' && (contains(fromJSON('["qa","prod"]'), inputs.workflow) || (inputs.workflow == 'feat' && contains(fromJSON('["ios","react-native"]'), inputs.stack)))
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
 
       - name: Build number
         id: build-number

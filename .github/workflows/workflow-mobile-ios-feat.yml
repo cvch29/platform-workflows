@@ -85,6 +85,7 @@ jobs:
       IOS_APPSTORE_PROFILE_BASE64: ${{ secrets.IOS_APPSTORE_PROFILE_BASE64 }}
       IOS_ADHOC_PROFILE_BASE64: ${{ secrets.IOS_ADHOC_PROFILE_BASE64 }}
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
       VAULT_ROLE_ID: ${{ inputs.environment == 'qa' && secrets.QA_VAULT_ROLE_ID || secrets.DEV_VAULT_ROLE_ID }}
       VAULT_SECRET_ID: ${{ inputs.environment == 'qa' && secrets.QA_VAULT_SECRET_ID || secrets.DEV_VAULT_SECRET_ID }}
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}

@@ -48,6 +48,7 @@ jobs:
           ENVIRONMENT: ${{ inputs.environment }}
           TOOLS: ${{ inputs.tools }}
           PLATFORM_APP_CLIENT_ID: ${{ vars.PLATFORM_APP_CLIENT_ID || '' }}
+          HAS_GH_TOKEN: ${{ secrets.GH_TOKEN != '' }}
           TFSTATE_RG: ${{ vars.TFSTATE_RESOURCE_GROUP || '' }}
           TFSTATE_SA: ${{ vars.TFSTATE_STORAGE_ACCOUNT || '' }}
           TFSTATE_CT: ${{ vars.TFSTATE_CONTAINER || 'tfstate' }}
@@ -62,8 +63,9 @@ jobs:
         run: |
           set -euo pipefail
           CLIENT_ID="$PLATFORM_APP_CLIENT_ID"
-          [[ -n "$CLIENT_ID" ]] || { echo "::error::Falta la variable de organización PLATFORM_APP_CLIENT_ID (Client ID de la GitHub App de plataforma)"; exit 1; }
-          [[ "$CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::PLATFORM_APP_CLIENT_ID debe ser el Client ID de la GitHub App (Settings → Developer settings → GitHub Apps → Client ID, empieza con Iv); el valor actual (${#CLIENT_ID} caracteres) no tiene ese formato: revisa espacios, comillas o saltos de línea"; exit 1; }
+          # [[ -n "$CLIENT_ID" ]] || { echo "::error::Falta la variable de organización PLATFORM_APP_CLIENT_ID (Client ID de la GitHub App de plataforma)"; exit 1; }
+          # [[ "$CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::PLATFORM_APP_CLIENT_ID debe ser el Client ID de la GitHub App (Settings → Developer settings → GitHub Apps → Client ID, empieza con Iv); el valor actual (${#CLIENT_ID} caracteres) no tiene ese formato: revisa espacios, comillas o saltos de línea"; exit 1; }
+          [[ "$HAS_GH_TOKEN" == "true" ]] || { echo "::error::Falta el secret GH_TOKEN (reemplazo temporal de la GitHub App)"; exit 1; }
           [[ -n "$TFSTATE_RG" && -n "$TFSTATE_SA" ]] || { echo "::error::Faltan las variables TFSTATE_RESOURCE_GROUP y TFSTATE_STORAGE_ACCOUNT"; exit 1; }
           LIST=$(tr -s ', ' '\n' <<<"$TOOLS" | sed '/^$/d' | awk '!seen[$0]++')
           N=$(grep -c . <<<"$LIST" || true)
@@ -111,3 +113,4 @@ jobs:
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}

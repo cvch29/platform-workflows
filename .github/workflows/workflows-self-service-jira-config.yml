@@ -32,6 +32,9 @@ on:
       SELFSERVICE_APP_PRIVATE_KEY:
         description: "Llave privada de la GitHub App de autoservicio (autorización de apply y create-project)."
         required: false
+      GH_TOKEN:
+        description: "Token de GitHub (reemplazo temporal de la GitHub App de plataforma)."
+        required: false
       JIRA_ADMIN_TOKEN:
         description: "API token de la cuenta de servicio de Jira con Administer Jira (variable JIRA_ADMIN_EMAIL)."
         required: true
@@ -77,6 +80,7 @@ jobs:
     uses: cvch29/platform-workflows/.github/workflows/workflows-self-service-shared-config.yml@main
     secrets:
       SELFSERVICE_APP_PRIVATE_KEY: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
 
   authorize:
     name: Autorizar
@@ -86,14 +90,20 @@ jobs:
     outputs:
       requester: ${{ steps.authz.outputs.requester }}
     steps:
+      # - name: Token (lectura)
+      #   id: token
+      #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      #   with:
+      #     client-id: ${{ needs.config.outputs.client-id }}
+      #     private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+      #     owner: ${{ needs.config.outputs.organization }}
+      #     permission-members: read
+
       - name: Token (lectura)
         id: token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ needs.config.outputs.client-id }}
-          private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
-          owner: ${{ needs.config.outputs.organization }}
-          permission-members: read
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
 
       - name: Autorizar (equipo de plataforma)
         id: authz
