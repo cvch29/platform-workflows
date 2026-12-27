@@ -38,7 +38,7 @@ on:
         description: "Slug de la GitHub App de pipelines (variable PLATFORM_APP_SLUG, default <owner>-platform-pipelines): bypass del ruleset de release/* para el cherry-pick directo."
         value: ${{ jobs.resolve.outputs.platform-app-slug }}
       required-reviewers:
-        description: "Aprobaciones por equipo en los PRs de los repos de componente (variable PLATFORM_REQUIRED_REVIEWERS: equipo:mínimo:patrón,patrón;…, {tribu} = tribu del repo). Vacío = sin aprobaciones por equipo."
+        description: "Aprobaciones por equipo en los PRs de los repos de componente (variable PLATFORM_REQUIRED_REVIEWERS: equipo:mínimo:patrón,patrón;…, {unidad} = unidad del repo). Vacío = sin aprobaciones por equipo."
         value: ${{ jobs.resolve.outputs.required-reviewers }}
       trusted-dispatchers:
         description: "Bots que autorizan en origen (Port), separados por coma."
@@ -158,7 +158,7 @@ jobs:
           PLATFORM_APP_ID="${PLATFORM_APP_ID//[[:space:]]/}"
           [[ -z "$PLATFORM_APP_ID" || "$PLATFORM_APP_ID" =~ ^[0-9]{1,12}$ ]] || { echo "::error::PLATFORM_APP_ID debe ser el App ID numérico (General → App ID), no el Client ID"; exit 1; }
           REQUIRED_REVIEWERS=$(tr '\n' ';' <<< "$REQUIRED_REVIEWERS" | tr -d ' \r' | sed -E 's/;+/;/g; s/^;//; s/;$//')
-          RR_ENTRY='(\{tribu\}-)?[a-z0-9][a-z0-9-]*:([0-9]|10):!?[A-Za-z0-9._*?/{}-]+(,!?[A-Za-z0-9._*?/{}-]+)*'
+          RR_ENTRY='(\{unidad\}-)?[a-z0-9][a-z0-9-]*:([0-9]|10):!?[A-Za-z0-9._*?/{}-]+(,!?[A-Za-z0-9._*?/{}-]+)*'
           [[ -z "$REQUIRED_REVIEWERS" || "$REQUIRED_REVIEWERS" =~ ^$RR_ENTRY(\;$RR_ENTRY)*$ ]] || { echo "::error::PLATFORM_REQUIRED_REVIEWERS inválido (equipo:mínimo:patrón,patrón;…)"; exit 1; }
           [[ "$TEMPLATE_PREFIX" =~ ^[a-z][a-z0-9-]{0,20}$ ]] || { echo "::error::SELFSERVICE_TEMPLATE_PREFIX inválido"; exit 1; }
           [[ -z "$TFSTATE_RG" || "$TFSTATE_RG" =~ ^[A-Za-z0-9._()-]{1,90}$ ]] || { echo "::error::TFSTATE_RESOURCE_GROUP inválido"; exit 1; }

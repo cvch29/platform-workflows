@@ -327,12 +327,12 @@ jobs:
               (( ${#REASON} >= 10 )) || { echo "::error::reason obligatorio (mín. 10 caracteres, incluye ticket/incidente)"; exit 1; }
               ENVIRONMENT="$ENV_IN" ;;
           esac
-          SQUAD=false; [[ "$EVENT" == "workflow_dispatch" || "$WORKFLOW" =~ ^(prod|rollback)$ ]] && SQUAD=true
-          [[ "$EVENT" != "schedule" ]] || SQUAD=false
+          OWNER=false; [[ "$EVENT" == "workflow_dispatch" || "$WORKFLOW" =~ ^(prod|rollback)$ ]] && OWNER=true
+          [[ "$EVENT" != "schedule" ]] || OWNER=false
           BOTS=true; [[ ! "$WORKFLOW" =~ ^(prod|rollback)$ ]] || BOTS=false
           {
             echo "environment=$ENVIRONMENT"; echo "label=$LABEL"; echo "expected-version=$EXPECTED"; echo "hotfix=$HOTFIX"
-            echo "require-squad=$SQUAD"; echo "allow-bots=$BOTS"; echo "dominio=$DOMINIO"; echo "stack=$STACK"
+            echo "require-owner=$OWNER"; echo "allow-bots=$BOTS"; echo "dominio=$DOMINIO"; echo "stack=$STACK"
           } >> "$GITHUB_OUTPUT"
 
       # - name: Resolve · environment
@@ -481,18 +481,18 @@ jobs:
           permission-contents: read
           permission-actions: read
           permission-pull-requests: read
-          permission-members: ${{ steps.ctx.outputs.require-squad == 'true' && github.event.repository.owner.type == 'Organization' && 'read' || '' }}
+          permission-members: ${{ steps.ctx.outputs.require-owner == 'true' && github.event.repository.owner.type == 'Organization' && 'read' || '' }}
 
       - name: Check actor
         id: actor
         uses: cvch29/platform-actions/shared/actor-validate@main
         with:
           github-token: ${{ steps.token.outputs.token || github.token }}
-          app-token: ${{ steps.ctx.outputs.require-squad == 'true' && github.event.repository.owner.type == 'Organization' && steps.token.outputs.token || '' }}
-          tribu: ${{ steps.props.outputs.tribu }}
+          app-token: ${{ steps.ctx.outputs.require-owner == 'true' && github.event.repository.owner.type == 'Organization' && steps.token.outputs.token || '' }}
+          unidad: ${{ steps.props.outputs.unidad }}
           actor: ${{ github.actor }}
           event: ${{ github.event_name }}
-          require-squad: ${{ steps.ctx.outputs.require-squad }}
+          require-owner: ${{ steps.ctx.outputs.require-owner }}
           allow-bots: ${{ steps.ctx.outputs.allow-bots }}
           trusted-bots: ${{ format('{0}{1}', vars.PIPELINE_TRUSTED_BOTS || 'renovate[bot],dependabot[bot]', steps.token.outputs.app-slug && format(',{0}[bot]', steps.token.outputs.app-slug) || '') }}
           admin-team: ${{ vars.PLATFORM_ADMIN_TEAM || 'devsecops-glb' }}

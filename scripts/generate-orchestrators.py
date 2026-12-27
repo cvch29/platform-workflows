@@ -402,7 +402,7 @@ CONFIG_ENV = {'dev': 'desarrollo', 'release': 'calidad', 'prod': 'produccion'}
 VAULT_ENV = {'dev': 'DEV', 'release': 'QA', 'prod': 'PROD'}
 VAULT = lambda job: [(s, f'{VAULT_ENV[job]}_{s}') for s in ('VAULT_ROLE_ID', 'VAULT_SECRET_ID')]
 def build_task_in(what, same=True):
-    return inp('build-task', f'{what}, solo los que DevSecOps permite para el ambiente, la tribu y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista.'
+    return inp('build-task', f'{what}, solo los que DevSecOps permite para el ambiente, la unidad y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista.'
                + (' Usa el mismo en dev, release y prod.' if same else ''), req=False, default='')
 
 

@@ -75,7 +75,7 @@ jobs:
           token: ${{ steps.token.outputs.token }}
           organization: ${{ needs.config.outputs.organization }}
           repository: ${{ inputs.service }}
-      - name: Autorizar (member del squad dueño)
+      - name: Autorizar (member del equipo dueño)
         id: authz
         uses: cvch29/platform-actions/self-service/authorize@main
         with:

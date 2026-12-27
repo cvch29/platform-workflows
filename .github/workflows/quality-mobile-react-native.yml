@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       build-task:
-        description: "Scripts npm de verificación, solo los que DevSecOps permite para el ambiente, la tribu y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista."
+        description: "Scripts npm de verificación, solo los que DevSecOps permite para el ambiente, la unidad y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista."
         type: string
         required: false
         default: ""

@@ -7,14 +7,19 @@ on:
         description: "Repositorio existente (sin owner)."
         type: string
         required: true
-      tribu:
-        description: "Tribu dueña (kebab-case)."
+      unidad:
+        description: "Unidad dueña. Valores: canales-digitales | canales-tradicionales | coe-ingenieria."
         type: string
         required: true
-      squad:
-        description: "Squad dueño (kebab-case)."
+      equipo:
+        description: "Equipo dueño dentro de la unidad: squad o equipo del CoE (kebab-case)."
         type: string
         required: true
+      proyecto:
+        description: "Proyecto (opcional, informativo; kebab-case). Vacío = sin proyecto."
+        type: string
+        required: false
+        default: ""
       dominio:
         description: "Dominio del componente. Valores: backend-ms | backend-fun | backend-api | mobile | library | infra."
         type: string
@@ -113,14 +118,14 @@ jobs:
           trusted-dispatchers: ""
           requested-by: ${{ inputs.requested-by }}
 
-      - name: Resolver tribu / squad
+      - name: Resolver unidad / equipo
         id: owner
         uses: cvch29/platform-actions/self-service/ownership-resolve@main
         with:
           token: ${{ steps.token.outputs.token }}
           organization: ${{ needs.config.outputs.organization }}
-          tribu: ${{ inputs.tribu }}
-          squad: ${{ inputs.squad }}
+          unidad: ${{ inputs.unidad }}
+          equipo: ${{ inputs.equipo }}
 
       - name: Adoptar (propiedad, permisos, seguridad y CODEOWNERS)
         id: repo
@@ -132,8 +137,9 @@ jobs:
           repository: ${{ inputs.repository }}
           description: ${{ inputs.description }}
           visibility: ""
-          tribu: ${{ steps.owner.outputs.tribu }}
-          squad: ${{ steps.owner.outputs.squad }}
+          unidad: ${{ steps.owner.outputs.unidad }}
+          equipo: ${{ steps.owner.outputs.equipo }}
+          proyecto: ${{ inputs.proyecto }}
           dominio: ${{ inputs.dominio }}
           stack: ${{ inputs.stack }}
           branching-strategy: ${{ inputs.branching-strategy }}
