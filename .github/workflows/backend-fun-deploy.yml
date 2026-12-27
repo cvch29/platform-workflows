@@ -54,11 +54,6 @@ on:
         type: string
         required: false
         default: ""
-      port-enabled:
-        description: "Registrar el despliegue en Port."
-        type: boolean
-        required: false
-        default: false
     secrets:
       AZURE_CLIENT_ID:
         description: "Identidad OIDC con Website Contributor sobre las Function Apps (prod: secret del environment)."
@@ -75,12 +70,6 @@ on:
       PLATFORM_APP_PRIVATE_KEY:
         description: "Llave privada de la GitHub App de plataforma."
         required: true
-      PORT_CLIENT_ID:
-        description: "Client ID de Port."
-        required: false
-      PORT_CLIENT_SECRET:
-        description: "Client secret de Port."
-        required: false
     outputs:
       url:
         description: "URL de la Function App desplegada."

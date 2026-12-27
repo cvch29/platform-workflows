@@ -61,11 +61,6 @@ on:
         type: boolean
         required: false
         default: true
-      port-enabled:
-        description: "Registrar el despliegue en Port."
-        type: boolean
-        required: false
-        default: false
     secrets:
       AZURE_CLIENT_ID:
         description: "Client ID OIDC con acceso al AKS del ambiente. Si existe como secret del GitHub Environment, ese valor tiene precedencia."
@@ -82,12 +77,6 @@ on:
       PLATFORM_APP_PRIVATE_KEY:
         description: "Llave privada de la GitHub App de plataforma."
         required: true
-      PORT_CLIENT_ID:
-        description: "Client ID de Port."
-        required: false
-      PORT_CLIENT_SECRET:
-        description: "Client secret de Port."
-        required: false
       DYNATRACE_API_TOKEN:
         description: "Token de Dynatrace (events.ingest, problems.read) para el evento de despliegue."
         required: false
@@ -249,18 +238,3 @@ jobs:
           service-name: ${{ inputs.service-name }}
           environment: ${{ inputs.environment }}
           version: ${{ inputs.image-tag }}
-
-      - name: Port · deploy
-        if: always() && inputs.port-enabled && steps.gitops.outcome != 'skipped'
-        uses: cvch29/platform-actions/platform-engineering/port-report@main
-        with:
-          client-id: ${{ secrets.PORT_CLIENT_ID }}
-          client-secret: ${{ secrets.PORT_CLIENT_SECRET }}
-          blueprint: deployment
-          identifier: ${{ inputs.service-name }}-${{ inputs.environment }}
-          title: ${{ inputs.service-name }} @ ${{ inputs.environment }}
-          properties: >-
-            {"environment": "${{ inputs.environment }}", "version": "${{ inputs.image-tag }}", "changeType": "${{ inputs.change-type }}", "runtime": "aks",
-             "status": "${{ job.status }}", "gitopsRevision": "${{ steps.gitops.outputs.gitops-revision }}",
-             "pipelineUrl": "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"}
-          relations: '{"service": "${{ inputs.service-name }}", "release": "${{ inputs.service-name }}-${{ inputs.image-tag }}"}'

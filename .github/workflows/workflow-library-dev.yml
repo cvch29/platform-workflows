@@ -3,15 +3,6 @@ name: workflow-library-dev
 on:
   workflow_call:
     inputs:
-      stack:
-        description: "Ecosistema de la librería: maven | gradle | npm (GitHub Packages) · android | ios (registro de artefactos)."
-        type: string
-        required: true
-      branching-strategy:
-        description: "Estrategia de ramas: las librerías solo soportan tbd."
-        type: string
-        required: false
-        default: "tbd"
       service-name:
         description: "Nombre de la librería (vacío = nombre del repositorio)."
         type: string
@@ -60,10 +51,8 @@ jobs:
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
     with:
-      job: dev
+      workflow: dev
       family: library
-      stack: ${{ inputs.stack }}
-      branching-strategy: ${{ inputs.branching-strategy }}
       service-name: ${{ inputs.service-name }}
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
@@ -78,8 +67,8 @@ jobs:
       attestations: write
     uses: cvch29/platform-workflows/.github/workflows/library-publish.yml@main
     with:
-      job: dev
-      stack: ${{ inputs.stack }}
+      workflow: dev
+      stack: ${{ needs.validation.outputs.stack }}
       tag: ${{ needs.validation.outputs.tag }}
       ios-deployment-target: ${{ inputs.ios-deployment-target }}
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}

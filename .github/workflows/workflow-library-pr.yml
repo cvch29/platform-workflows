@@ -3,10 +3,6 @@ name: workflow-library-pr
 on:
   workflow_call:
     inputs:
-      stack:
-        description: "Ecosistema de la librería: maven | gradle | npm (GitHub Packages) · android | ios (registro de artefactos)."
-        type: string
-        required: true
       build-task:
         description: "Task de build y pruebas (maven: goals · gradle y android: tasks · npm: scripts; ios: test -scheme <ios-scheme>), solo los que DevSecOps permite para el ambiente, la tribu y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista."
         type: string
@@ -42,11 +38,6 @@ on:
         type: string
         required: false
         default: "Tests"
-      branching-strategy:
-        description: "Estrategia de ramas: las librerías solo soportan tbd."
-        type: string
-        required: false
-        default: "tbd"
       service-name:
         description: "Nombre del servicio (vacío = nombre del repositorio)."
         type: string
@@ -80,10 +71,8 @@ jobs:
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
     with:
-      job: pr
+      workflow: pr
       family: library
-      stack: ${{ inputs.stack }}
-      branching-strategy: ${{ inputs.branching-strategy }}
       service-name: ${{ inputs.service-name }}
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
@@ -113,7 +102,7 @@ jobs:
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/quality-library.yml@main
     with:
-      stack: ${{ inputs.stack }}
+      stack: ${{ needs.validation.outputs.stack }}
       build-task: ${{ inputs.build-task }}
       working-directory: ${{ inputs.working-directory }}
       java-version: ${{ inputs.java-version }}
@@ -141,7 +130,7 @@ jobs:
       pull-requests: write
     uses: cvch29/platform-workflows/.github/workflows/security-library.yml@main
     with:
-      stack: ${{ inputs.stack }}
+      stack: ${{ needs.validation.outputs.stack }}
       ios-scheme: ${{ inputs.ios-scheme }}
       macos-runner: ${{ needs.validation.outputs.macos-runner }}
     secrets:

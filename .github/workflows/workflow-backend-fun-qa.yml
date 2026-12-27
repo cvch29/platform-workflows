@@ -3,16 +3,6 @@ name: workflow-backend-fun-qa
 on:
   workflow_call:
     inputs:
-      stack:
-        description: "Stack de la función (python)."
-        type: string
-        required: false
-        default: "python"
-      branching-strategy:
-        description: "Estrategia de ramas (tbd | gitflow). Vacío = custom property branching del repo."
-        type: string
-        required: false
-        default: ""
       service-name:
         description: "Nombre del servicio (vacío = nombre del repositorio)."
         type: string
@@ -75,10 +65,8 @@ jobs:
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
     with:
-      job: release
+      workflow: qa
       family: fn
-      stack: ${{ inputs.stack }}
-      branching-strategy: ${{ inputs.branching-strategy }}
       service-name: ${{ inputs.service-name }}
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
@@ -142,15 +130,12 @@ jobs:
       test-suite: ${{ inputs.test-suite }}
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
       testing-ref: ${{ needs.validation.outputs.testing-ref }}
-      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_QA }}
       AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET_QA }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
-      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
 
   regression-qa:
     name: Regression qa

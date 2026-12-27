@@ -30,11 +30,6 @@ on:
         type: string
         required: false
         default: ""
-      port-enabled:
-        description: "Registrar el release en Port."
-        type: boolean
-        required: false
-        default: false
       platform-client-id:
         description: "Client ID de la GitHub App de plataforma (variable PLATFORM_APP_CLIENT_ID)."
         type: string
@@ -43,12 +38,6 @@ on:
       PLATFORM_APP_PRIVATE_KEY:
         description: "Llave privada de la GitHub App de plataforma."
         required: true
-      PORT_CLIENT_ID:
-        description: "Client ID de Port."
-        required: false
-      PORT_CLIENT_SECRET:
-        description: "Client secret de Port."
-        required: false
       JIRA_API_TOKEN:
         description: "API token (Jira Cloud, con JIRA_USER_EMAIL) o PAT (Data Center) de Jira. Vacío = sin Jira."
         required: false

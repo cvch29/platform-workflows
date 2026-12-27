@@ -3,10 +3,6 @@ name: workflow-library-prod
 on:
   workflow_call:
     inputs:
-      stack:
-        description: "Ecosistema de la librería: maven | gradle | npm (GitHub Packages) · android | ios (registro de artefactos)."
-        type: string
-        required: true
       release-tag:
         description: "Versión certificada por QA a publicar (vX.Y.Z, creada por el sign-off de release). Vacío = el tag desde el que se ejecutó el workflow."
         type: string
@@ -60,9 +56,8 @@ jobs:
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
     with:
-      job: prod
+      workflow: prod
       family: library
-      stack: ${{ inputs.stack }}
       service-name: ${{ inputs.service-name }}
       release-tag: ${{ inputs.release-tag }}
       require-merged-to: ${{ inputs.require-merged-to }}
@@ -107,8 +102,8 @@ jobs:
       attestations: write
     uses: cvch29/platform-workflows/.github/workflows/library-publish.yml@main
     with:
-      job: prod
-      stack: ${{ inputs.stack }}
+      workflow: prod
+      stack: ${{ needs.validation.outputs.stack }}
       tag: ${{ needs.validation.outputs.final-tag }}
       ios-deployment-target: ${{ inputs.ios-deployment-target }}
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
@@ -135,12 +130,9 @@ jobs:
       source-rc-tag: ${{ needs.validation.outputs.rc-tag }}
       service-name: ${{ needs.validation.outputs.service-name }}
       artifact-kind: package
-      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
     secrets:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
-      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
       JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
       TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
 

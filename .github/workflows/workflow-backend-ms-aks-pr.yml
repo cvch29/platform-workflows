@@ -3,17 +3,8 @@ name: workflow-backend-ms-aks-pr
 on:
   workflow_call:
     inputs:
-      stack:
-        description: "Stack del microservicio (java | nodejs | golang)."
-        type: string
-        required: true
       build-task:
         description: "Task de build y pruebas (java: goals y perfiles de Maven · nodejs: scripts npm · golang: test …), solo los que DevSecOps permite para el ambiente, la tribu y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista."
-        type: string
-        required: false
-        default: ""
-      branching-strategy:
-        description: "Estrategia de ramas (tbd | gitflow). Vacío = custom property branching del repo."
         type: string
         required: false
         default: ""
@@ -55,10 +46,8 @@ jobs:
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
     with:
-      job: pr
+      workflow: pr
       family: ms
-      stack: ${{ inputs.stack }}
-      branching-strategy: ${{ inputs.branching-strategy }}
       service-name: ${{ inputs.service-name }}
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
@@ -88,7 +77,7 @@ jobs:
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/quality-backend-ms.yml@main
     with:
-      stack: ${{ inputs.stack }}
+      stack: ${{ needs.validation.outputs.stack }}
       build-task: ${{ inputs.build-task }}
       service-name: ${{ needs.validation.outputs.service-name }}
       version: ${{ needs.validation.outputs.label }}
@@ -116,7 +105,7 @@ jobs:
       pull-requests: write
     uses: cvch29/platform-workflows/.github/workflows/security-backend-ms.yml@main
     with:
-      stack: ${{ inputs.stack }}
+      stack: ${{ needs.validation.outputs.stack }}
 
   gate:
     name: PR gate

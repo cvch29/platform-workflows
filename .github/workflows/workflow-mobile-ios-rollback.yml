@@ -34,7 +34,7 @@ jobs:
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
     with:
-      job: rollback
+      workflow: rollback
       family: mobile
       service-name: ${{ inputs.service-name }}
       environment: prod
@@ -94,8 +94,8 @@ jobs:
           WHAT: halt ios v${{ inputs.version }}
         run: echo "### Aprobado · $WHAT" >> "$GITHUB_STEP_SUMMARY"
 
-  halt-ios:
-    name: Halt rollout ios
+  rollback-ios:
+    name: Rollback ios (halt rollout)
     needs: [validation, resolve, approval]
     permissions:
       contents: read
@@ -103,15 +103,12 @@ jobs:
       actions: read
     uses: cvch29/platform-workflows/.github/workflows/mobile-ios-distribute.yml@main
     with:
-      job: halt
+      workflow: halt
       service-name: ${{ needs.validation.outputs.service-name }}
       bundle-id: ${{ inputs.ios-bundle-id }}
       version-name: ${{ inputs.version }}
       build-number: ${{ needs.resolve.outputs.build-number }}
-      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
       APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
       APPSTORE_API_ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
       APPSTORE_API_KEY_P8_BASE64: ${{ secrets.APPSTORE_API_KEY_P8_BASE64 }}
-      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
-      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}

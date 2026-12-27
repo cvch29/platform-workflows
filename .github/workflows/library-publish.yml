@@ -3,7 +3,7 @@ name: library-publish
 on:
   workflow_call:
     inputs:
-      job:
+      workflow:
         description: "dev | qa | prod."
         type: string
         required: true
@@ -88,7 +88,7 @@ jobs:
     runs-on: ${{ inputs.stack == 'ios' && inputs.macos-runner || inputs.runner }}
     timeout-minutes: 30
     environment:
-      name: ${{ inputs.job }}
+      name: ${{ inputs.workflow }}
       url: ${{ steps.build.outputs.url || steps.mobile.outputs.url }}
     permissions:
       contents: read
@@ -104,7 +104,7 @@ jobs:
       - name: Validate inputs
         id: v
         env:
-          JOB: ${{ inputs.job }}
+          WORKFLOW: ${{ inputs.workflow }}
           TAG: ${{ inputs.tag }}
           STACK: ${{ inputs.stack }}
           PROVIDER: ${{ vars.ARTIFACT_PROVIDER }}
@@ -123,19 +123,19 @@ jobs:
             if [[ "$REGISTRY" == https://* ]]; then SPM="$REPO-spm"; REPOS="$SPECS,$SPM"; fi
             { echo "distribution-repos=$REPOS"; echo "spm-repository=$SPM"; echo "specs-repository=$SPECS"; } >> "$GITHUB_OUTPUT"
           fi
-          case "$JOB" in
+          case "$WORKFLOW" in
             dev)  RE='^v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$'; DIST=dev ;;
             qa)   RE='^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$';  DIST=rc ;;
             prod) RE='^v[0-9]+\.[0-9]+\.[0-9]+$';             DIST=latest ;;
             *) echo "::error::job debe ser dev|qa|prod"; exit 1 ;;
           esac
-          [[ "$TAG" =~ $RE ]] || { echo "::error::tag '$TAG' no corresponde al job $JOB"; exit 1; }
+          [[ "$TAG" =~ $RE ]] || { echo "::error::tag '$TAG' no corresponde al workflow $WORKFLOW"; exit 1; }
           { echo "version=${TAG#v}"; echo "dist-tag=$DIST"; } >> "$GITHUB_OUTPUT"
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.job == 'prod' && inputs.tag || github.sha }}
+          ref: ${{ inputs.workflow == 'prod' && inputs.tag || github.sha }}
           persist-credentials: false
       - name: Artifact registry
         id: artifacts
@@ -157,7 +157,7 @@ jobs:
         with:
           stack: ${{ inputs.stack }}
           mode: publish
-          cache: ${{ inputs.job == 'dev' && 'write' || inputs.job == 'prod' && 'none' || 'read' }}
+          cache: ${{ inputs.workflow == 'dev' && 'write' || inputs.workflow == 'prod' && 'none' || 'read' }}
           version: ${{ steps.v.outputs.version }}
           npm-dist-tag: ${{ steps.v.outputs.dist-tag }}
           github-token: ${{ github.token }}
@@ -192,7 +192,7 @@ jobs:
           raw-repository: ${{ vars.ARTIFACT_RAW_REPOSITORY }}
           working-directory: ${{ inputs.working-directory }}
           java-version: ${{ inputs.java-version }}
-          cache: ${{ inputs.job == 'dev' && 'write' || inputs.job == 'prod' && 'none' || 'read' }}
+          cache: ${{ inputs.workflow == 'dev' && 'write' || inputs.workflow == 'prod' && 'none' || 'read' }}
           ios-scheme: ${{ inputs.ios-scheme }}
           ios-deployment-target: ${{ inputs.ios-deployment-target }}
           specs-repository: ${{ steps.v.outputs.specs-repository }}

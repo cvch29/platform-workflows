@@ -3,7 +3,7 @@ name: mobile-android-distribute
 on:
   workflow_call:
     inputs:
-      job:
+      workflow:
         description: "dev | qa | prod | halt."
         type: string
         required: true
@@ -70,13 +70,8 @@ on:
         type: string
         required: false
         default: ""
-      port-enabled:
-        description: "Registrar la distribución en Port."
-        type: boolean
-        required: false
-        default: false
       service-name:
-        description: "Nombre de la app en Port."
+        description: "Nombre de la app (notas de la distribución)."
         type: string
         required: true
     secrets:
@@ -91,12 +86,6 @@ on:
         required: false
       DYNATRACE_API_TOKEN:
         description: "API token de Dynatrace con scope DssFileManagement (obligatorio con dynatrace-app-id)."
-        required: false
-      PORT_CLIENT_ID:
-        description: "Client ID de Port."
-        required: false
-      PORT_CLIENT_SECRET:
-        description: "Client secret de Port."
         required: false
     outputs:
       kobiton-app:
@@ -118,13 +107,13 @@ permissions:
 jobs:
   firebase:
     name: Firebase
-    if: contains(fromJSON('["dev","qa"]'), inputs.job) || (inputs.job == 'prod' && inputs.crashlytics-app-id != '' && inputs.symbols-artifact != '')
+    if: contains(fromJSON('["dev","qa"]'), inputs.workflow) || (inputs.workflow == 'prod' && inputs.crashlytics-app-id != '' && inputs.symbols-artifact != '')
     continue-on-error: true
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment:
-      name: ${{ inputs.job != 'prod' && inputs.job || '' }}
-      deployment: ${{ inputs.job == 'dev' }}
+      name: ${{ inputs.workflow != 'prod' && inputs.workflow || '' }}
+      deployment: ${{ inputs.workflow == 'dev' }}
     permissions:
       contents: read
       id-token: write
@@ -132,7 +121,7 @@ jobs:
     steps:
       - name: Validate inputs
         env:
-          JOB: ${{ inputs.job }}
+          WORKFLOW: ${{ inputs.workflow }}
           BIN: ${{ inputs.binaries-artifact }}
           VN: ${{ inputs.version-name }}
           FB_APP: ${{ inputs.firebase-app-id }}
@@ -143,8 +132,8 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$VN" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version-name debe ser X.Y.Z"; exit 1; }
-          if [[ "$JOB" =~ ^(dev|qa)$ ]]; then
-            [[ -n "$BIN" ]] || { echo "::error::binaries-artifact requerido en $JOB"; exit 1; }
+          if [[ "$WORKFLOW" =~ ^(dev|qa)$ ]]; then
+            [[ -n "$BIN" ]] || { echo "::error::binaries-artifact requerido en $WORKFLOW"; exit 1; }
             [[ "$FB_APP" =~ ^1:[0-9]+:android:[0-9a-f]+$ ]] || { echo "::error::Falta la variable FIREBASE_APP_ID_ANDROID del repo o no es válida (1:<n>:android:<hex>)"; exit 1; }
           fi
           if [[ -n "$CR_APP" ]]; then
@@ -153,18 +142,18 @@ jobs:
           fi
           [[ -n "$WIF" && -n "$GSA" ]] || { echo "::error::Faltan GCP_WIF_PROVIDER / GCP_FIREBASE_SERVICE_ACCOUNT para Firebase"; exit 1; }
       - name: Download binaries
-        if: inputs.job != 'prod'
+        if: inputs.workflow != 'prod'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ inputs.binaries-artifact }}
           path: .bin
       - name: Firebase App Distribution
-        if: inputs.job != 'prod'
+        if: inputs.workflow != 'prod'
         uses: cvch29/platform-actions/domains/mobile/distribute/firebase@main
         with:
           app-id: ${{ inputs.firebase-app-id }}
           file: .bin/app-release.apk
-          groups: ${{ inputs.job == 'dev' && 'dev-team' || 'qa-team' }}
+          groups: ${{ inputs.workflow == 'dev' && 'dev-team' || 'qa-team' }}
           release-notes: ${{ inputs.service-name }} ${{ inputs.version-name }} (${{ inputs.build-number }}) · ${{ github.ref_name }}
           workload-identity-provider: ${{ inputs.gcp-wif-provider }}
           service-account: ${{ inputs.gcp-service-account }}
@@ -228,7 +217,7 @@ jobs:
 
   kobiton:
     name: Kobiton
-    if: inputs.job == 'qa'
+    if: inputs.workflow == 'qa'
     continue-on-error: true
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -243,13 +232,13 @@ jobs:
     steps:
       - name: Validate inputs
         env:
-          JOB: ${{ inputs.job }}
+          WORKFLOW: ${{ inputs.workflow }}
           BIN: ${{ inputs.binaries-artifact }}
           HAS_USER: ${{ secrets.KOBITON_USERNAME != '' }}
           HAS_KEY: ${{ secrets.KOBITON_API_KEY != '' }}
         run: |
           set -euo pipefail
-          [[ -n "$BIN" ]] || { echo "::error::binaries-artifact requerido en $JOB"; exit 1; }
+          [[ -n "$BIN" ]] || { echo "::error::binaries-artifact requerido en $WORKFLOW"; exit 1; }
           [[ "$HAS_USER" == "true" && "$HAS_KEY" == "true" ]] || { echo "::error::Faltan los secretos KOBITON_USERNAME / KOBITON_API_KEY"; exit 1; }
       - name: Download binaries
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -288,35 +277,35 @@ jobs:
 
   store:
     name: Google Play
-    if: contains(fromJSON('["qa","prod","halt"]'), inputs.job)
-    continue-on-error: ${{ inputs.job == 'qa' }}
+    if: contains(fromJSON('["qa","prod","halt"]'), inputs.workflow)
+    continue-on-error: ${{ inputs.workflow == 'qa' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment:
-      name: ${{ inputs.job == 'halt' && 'prod' || inputs.job }}
+      name: ${{ inputs.workflow == 'halt' && 'prod' || inputs.workflow }}
     permissions:
       contents: read
       actions: read
     steps:
       - name: Validate inputs
         env:
-          JOB: ${{ inputs.job }}
+          WORKFLOW: ${{ inputs.workflow }}
           BIN: ${{ inputs.binaries-artifact }}
           BN: ${{ inputs.build-number }}
         run: |
           set -euo pipefail
-          if [[ "$JOB" =~ ^(qa|prod)$ ]]; then [[ -n "$BIN" ]] || { echo "::error::binaries-artifact requerido en $JOB"; exit 1; }; fi
-          if [[ "$JOB" == "halt" ]]; then [[ "$BN" =~ ^[0-9]+$ ]] || { echo "::error::build-number requerido"; exit 1; }; fi
+          if [[ "$WORKFLOW" =~ ^(qa|prod)$ ]]; then [[ -n "$BIN" ]] || { echo "::error::binaries-artifact requerido en $WORKFLOW"; exit 1; }; fi
+          if [[ "$WORKFLOW" == "halt" ]]; then [[ "$BN" =~ ^[0-9]+$ ]] || { echo "::error::build-number requerido"; exit 1; }; fi
 
       - name: Download binaries
-        if: inputs.job == 'qa' || inputs.job == 'prod'
+        if: inputs.workflow == 'qa' || inputs.workflow == 'prod'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ inputs.binaries-artifact }}
           path: .bin
 
       - name: Play · internal
-        if: inputs.job == 'qa'
+        if: inputs.workflow == 'qa'
         uses: cvch29/platform-actions/domains/mobile/distribute/google-play@main
         with:
           operation: upload
@@ -325,7 +314,7 @@ jobs:
           track: internal
           aab-path: .bin/app-release.aab
       - name: Play · production
-        if: inputs.job == 'prod'
+        if: inputs.workflow == 'prod'
         uses: cvch29/platform-actions/domains/mobile/distribute/google-play@main
         with:
           operation: upload
@@ -335,7 +324,7 @@ jobs:
           aab-path: .bin/app-release.aab
           rollout: ${{ inputs.play-rollout }}
       - name: Play · halt
-        if: inputs.job == 'halt'
+        if: inputs.workflow == 'halt'
         uses: cvch29/platform-actions/domains/mobile/distribute/google-play@main
         with:
           operation: halt

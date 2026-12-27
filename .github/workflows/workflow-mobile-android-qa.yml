@@ -3,11 +3,6 @@ name: workflow-mobile-android-qa
 on:
   workflow_call:
     inputs:
-      branching-strategy:
-        description: "Estrategia de ramas (tbd | gitflow). Vacío = custom property branching del repo."
-        type: string
-        required: false
-        default: ""
       service-name:
         description: "Nombre del servicio (vacío = nombre del repositorio)."
         type: string
@@ -85,10 +80,9 @@ jobs:
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
     with:
-      job: release
+      workflow: qa
       family: mobile
       stack: android
-      branching-strategy: ${{ inputs.branching-strategy }}
       service-name: ${{ inputs.service-name }}
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
@@ -139,8 +133,8 @@ jobs:
     secrets:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
 
-  qa-android:
-    name: Distribute qa android
+  deploy-android:
+    name: Deploy qa android
     needs: [validation, build-android, tag-rc]
     permissions:
       contents: read
@@ -148,7 +142,7 @@ jobs:
       actions: read
     uses: cvch29/platform-workflows/.github/workflows/mobile-android-distribute.yml@main
     with:
-      job: qa
+      workflow: qa
       service-name: ${{ needs.validation.outputs.service-name }}
       bundle-id: ${{ needs.build-android.outputs.bundle-id }}
       version-name: ${{ needs.validation.outputs.version }}
@@ -162,23 +156,20 @@ jobs:
       dynatrace-url: ${{ needs.validation.outputs.dynatrace-url }}
       crashlytics-app-id: ${{ needs.build-android.outputs.has-crashlytics == 'true' && (inputs.firebase-app-id-android || needs.validation.outputs.firebase-app-id-android) || '' }}
       chaos-artifact: ${{ needs.build-android.outputs.has-chaos == 'true' && 'chaos-android' || '' }}
-      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
       PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
       KOBITON_USERNAME: ${{ secrets.KOBITON_USERNAME }}
       KOBITON_API_KEY: ${{ secrets.KOBITON_API_KEY }}
       DYNATRACE_API_TOKEN: ${{ secrets.DYNATRACE_API_TOKEN }}
-      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
-      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
 
   e2e-android:
     name: E2E android
-    needs: [validation, qa-android]
+    needs: [validation, deploy-android]
     permissions:
       contents: read
     uses: cvch29/platform-workflows/.github/workflows/testing-mobile-android.yml@main
     with:
-      kobiton-app: ${{ needs.qa-android.outputs.kobiton-app }}
+      kobiton-app: ${{ needs.deploy-android.outputs.kobiton-app }}
       suite: ${{ inputs.kobiton-suite }}
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
       testing-ref: ${{ needs.validation.outputs.testing-ref }}
@@ -191,16 +182,16 @@ jobs:
 
   chaos-android:
     name: Chaos android
-    needs: [validation, qa-android, e2e-android]
-    if: always() && needs.qa-android.result == 'success' && inputs.chaos-experiments != '[]' && inputs.chaos-experiments != ''
+    needs: [validation, deploy-android, e2e-android]
+    if: always() && needs.deploy-android.result == 'success' && inputs.chaos-experiments != '[]' && inputs.chaos-experiments != ''
     permissions:
       contents: read
     uses: cvch29/platform-workflows/.github/workflows/chaos-mobile.yml@main
     with:
       platform: android
-      kobiton-app: ${{ needs.qa-android.outputs.kobiton-app }}
+      kobiton-app: ${{ needs.deploy-android.outputs.kobiton-app }}
       experiments: ${{ inputs.chaos-experiments }}
-      kobiton-app-chaos: ${{ needs.qa-android.outputs.kobiton-app-chaos }}
+      kobiton-app-chaos: ${{ needs.deploy-android.outputs.kobiton-app-chaos }}
       blocking: ${{ inputs.chaos-blocking }}
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
       chaos-ref: ${{ needs.validation.outputs.chaos-ref }}
@@ -214,7 +205,7 @@ jobs:
   gates:
     name: QA gates
     if: always() && needs.tag-rc.result == 'success'
-    needs: [validation, tag-rc, qa-android, e2e-android, chaos-android]
+    needs: [validation, tag-rc, deploy-android, e2e-android, chaos-android]
     runs-on: ${{ needs.validation.outputs.runner }}
     timeout-minutes: 5
     permissions:

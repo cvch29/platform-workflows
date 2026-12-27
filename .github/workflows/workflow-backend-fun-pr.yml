@@ -3,17 +3,8 @@ name: workflow-backend-fun-pr
 on:
   workflow_call:
     inputs:
-      stack:
-        description: "Stack de la Function (python)."
-        type: string
-        required: true
       build-task:
         description: "Comando de pruebas (pytest y sus argumentos), solo los que DevSecOps permite para el ambiente, la tribu y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista."
-        type: string
-        required: false
-        default: ""
-      branching-strategy:
-        description: "Estrategia de ramas (tbd | gitflow). Vacío = custom property branching del repo."
         type: string
         required: false
         default: ""
@@ -55,10 +46,8 @@ jobs:
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
     with:
-      job: pr
+      workflow: pr
       family: fn
-      stack: ${{ inputs.stack }}
-      branching-strategy: ${{ inputs.branching-strategy }}
       service-name: ${{ inputs.service-name }}
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 

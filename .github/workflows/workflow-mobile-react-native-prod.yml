@@ -96,7 +96,7 @@ jobs:
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
     with:
-      job: prod
+      workflow: prod
       family: mobile
       stack: react-native
       service-name: ${{ inputs.service-name }}
@@ -205,8 +205,8 @@ jobs:
       IVANTI_API_KEY: ${{ secrets.IVANTI_API_KEY }}
       TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
 
-  prod-android:
-    name: Distribute prod android
+  deploy-android:
+    name: Deploy prod android
     needs: [validation, change-open, build-android]
     permissions:
       contents: read
@@ -214,7 +214,7 @@ jobs:
       actions: read
     uses: cvch29/platform-workflows/.github/workflows/mobile-android-distribute.yml@main
     with:
-      job: prod
+      workflow: prod
       service-name: ${{ needs.validation.outputs.service-name }}
       bundle-id: ${{ needs.build-android.outputs.bundle-id }}
       version-name: ${{ needs.validation.outputs.version }}
@@ -227,15 +227,12 @@ jobs:
       dynatrace-url: ${{ needs.validation.outputs.dynatrace-url }}
       crashlytics-app-id: ${{ needs.build-android.outputs.has-crashlytics == 'true' && (inputs.firebase-app-id-android || needs.validation.outputs.firebase-app-id-android) || '' }}
       play-rollout: ${{ inputs.play-rollout }}
-      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
       PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
       DYNATRACE_API_TOKEN: ${{ secrets.DYNATRACE_API_TOKEN }}
-      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
-      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
 
-  prod-ios:
-    name: Distribute prod ios
+  deploy-ios:
+    name: Deploy prod ios
     needs: [validation, change-open, build-ios]
     permissions:
       contents: read
@@ -243,7 +240,7 @@ jobs:
       actions: read
     uses: cvch29/platform-workflows/.github/workflows/mobile-ios-distribute.yml@main
     with:
-      job: prod
+      workflow: prod
       service-name: ${{ needs.validation.outputs.service-name }}
       bundle-id: ${{ inputs.ios-bundle-id }}
       version-name: ${{ needs.validation.outputs.version }}
@@ -259,19 +256,16 @@ jobs:
       app-name: ${{ needs.validation.outputs.service-name }}
       dss-client-url: ${{ needs.validation.outputs.dynatrace-dssclient-url }}
       dss-client-sha256: ${{ needs.validation.outputs.dynatrace-dssclient-sha256 }}
-      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
       APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
       APPSTORE_API_ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
       APPSTORE_API_KEY_P8_BASE64: ${{ secrets.APPSTORE_API_KEY_P8_BASE64 }}
       DYNATRACE_API_TOKEN: ${{ secrets.DYNATRACE_API_TOKEN }}
-      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
-      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
 
   publish:
     name: Publish release
-    needs: [validation, prod-android, prod-ios]
-    if: always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.prod-android.result == 'success' || needs.prod-ios.result == 'success')
+    needs: [validation, deploy-android, deploy-ios]
+    if: always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.deploy-android.result == 'success' || needs.deploy-ios.result == 'success')
     permissions:
       contents: read
     uses: cvch29/platform-workflows/.github/workflows/platform-release-publish.yml@main
@@ -281,18 +275,15 @@ jobs:
       service-name: ${{ needs.validation.outputs.service-name }}
       artifact-kind: assets
       assets-artifact: mobile-*
-      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
     secrets:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
-      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
       JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
       TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
 
   change-close:
     name: Change close
-    needs: [validation, change-open, prod-android, prod-ios]
+    needs: [validation, change-open, deploy-android, deploy-ios]
     if: always() && needs.validation.result == 'success'
     permissions:
       contents: read
@@ -302,14 +293,14 @@ jobs:
       service-name: ${{ needs.validation.outputs.service-name }}
       version: ${{ needs.validation.outputs.final-tag }}
       change-id: ${{ needs.change-open.outputs.change-id }}
-      result: ${{ (needs.prod-android.result == 'failure' || needs.prod-ios.result == 'failure') && 'failure' || ((needs.prod-android.result == 'cancelled' || needs.prod-ios.result == 'cancelled') && 'cancelled' || ((needs.prod-android.result == 'success' || needs.prod-ios.result == 'success') && 'success' || 'skipped')) }}
+      result: ${{ (needs.deploy-android.result == 'failure' || needs.deploy-ios.result == 'failure') && 'failure' || ((needs.deploy-android.result == 'cancelled' || needs.deploy-ios.result == 'cancelled') && 'cancelled' || ((needs.deploy-android.result == 'success' || needs.deploy-ios.result == 'success') && 'success' || 'skipped')) }}
     secrets:
       IVANTI_API_KEY: ${{ secrets.IVANTI_API_KEY }}
       TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
 
   backmerge:
     name: Back-merge
-    needs: [validation, prod-android, prod-ios]
+    needs: [validation, deploy-android, deploy-ios]
     if: always() && inputs.backmerge-to != '' && !contains(needs.*.result, 'failure')
     runs-on: ${{ needs.validation.outputs.runner }}
     timeout-minutes: 5

@@ -3,21 +3,16 @@ name: shared-validation
 on:
   workflow_call:
     inputs:
-      job:
-        description: "Job del pipeline: pr | dev | release | prod | rollback."
+      workflow:
+        description: "Workflow que se valida: pr (PR / nightly, no despliega) | dev | qa (release candidate) | prod | rollback."
         type: string
         required: true
       family:
-        description: "Familia (define secretos obligatorios y stacks válidos): ms | fn | api | mobile | library | pr."
+        description: "Familia que atiende el orquestador (ms | fn | api | mobile | library). Debe coincidir con la custom property family del repo."
         type: string
         required: true
       stack:
-        description: "Stack del componente (obligatorio en pr, dev y release)."
-        type: string
-        required: false
-        default: ""
-      branching-strategy:
-        description: "tbd | gitflow. Vacío = custom property branching del repo (o topic branching-*). Solo pr, dev y release."
+        description: "Solo orquestadores de stack fijo (mobile, api): stack que atienden. Debe coincidir con la custom property stack del repo."
         type: string
         required: false
         default: ""
@@ -47,9 +42,18 @@ on:
         required: false
         default: ""
     outputs:
+      properties:
+        description: "Custom properties del repositorio como JSON {nombre: valor}."
+        value: ${{ jobs.validation.outputs.properties }}
       branching-strategy:
-        description: "Estrategia de ramas resuelta (tbd | gitflow; vacío en prod y rollback)."
+        description: "Estrategia de ramas (custom property branching: tbd | gitflow)."
         value: ${{ jobs.validation.outputs.branching-strategy }}
+      family:
+        description: "Familia del repo (custom property family) en el vocabulario de los workflows: ms | fn | api | mobile | library."
+        value: ${{ jobs.validation.outputs.family }}
+      stack:
+        description: "Stack del repo (custom property stack)."
+        value: ${{ jobs.validation.outputs.stack }}
       dynatrace-app-id:
         description: "Application ID de la app en Dynatrace (variable DYNATRACE_APP_ID del repo)."
         value: ${{ jobs.validation.outputs.dynatrace-app-id }}
@@ -93,7 +97,7 @@ on:
         description: "Versión X.Y.Z."
         value: ${{ jobs.validation.outputs.version }}
       tag:
-        description: "dev: vX.Y.Z-dev.N · release: vX.Y.Z-rc.N."
+        description: "dev: vX.Y.Z-dev.N · qa: vX.Y.Z-rc.N."
         value: ${{ jobs.validation.outputs.tag }}
       build-number:
         description: "Build number monótono (móvil)."
@@ -176,9 +180,6 @@ on:
       gcp-service-account:
         description: "Service account de GCP para Firebase."
         value: ${{ jobs.validation.outputs.gcp-service-account }}
-      port-enabled:
-        description: "Reportar a Port (true/false)."
-        value: ${{ jobs.validation.outputs.port-enabled }}
       platform-charts-ref:
         description: "Tag de platform-charts."
         value: ${{ jobs.validation.outputs.platform-charts-ref }}
@@ -194,7 +195,7 @@ permissions:
 
 jobs:
   validation:
-    name: Validate · ${{ inputs.job }}
+    name: Validate · ${{ inputs.workflow }}
     runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
     timeout-minutes: 15
     permissions:
@@ -202,7 +203,10 @@ jobs:
       actions: read
       pull-requests: read
     outputs:
-      branching-strategy: ${{ steps.branching.outputs.strategy }}
+      properties: ${{ steps.props.outputs.properties }}
+      branching-strategy: ${{ steps.props.outputs.branching }}
+      family: ${{ steps.ctx.outputs.family }}
+      stack: ${{ steps.ctx.outputs.stack }}
       dynatrace-app-id: ${{ vars.DYNATRACE_APP_ID }}
       firebase-app-id-android: ${{ vars.FIREBASE_APP_ID_ANDROID }}
       firebase-app-id-ios: ${{ vars.FIREBASE_APP_ID_IOS }}
@@ -245,7 +249,6 @@ jobs:
       dynatrace-dssclient-url: ${{ steps.cfg.outputs.dynatrace-dssclient-url }}
       dynatrace-dssclient-sha256: ${{ steps.cfg.outputs.dynatrace-dssclient-sha256 }}
       gcp-service-account: ${{ steps.cfg.outputs.gcp-service-account }}
-      port-enabled: ${{ steps.cfg.outputs.port-enabled }}
       platform-charts-ref: ${{ steps.cfg.outputs.platform-charts-ref }}
       testing-ref: ${{ steps.cfg.outputs.testing-ref }}
       chaos-ref: ${{ steps.cfg.outputs.chaos-ref }}
@@ -256,20 +259,20 @@ jobs:
       # runner-ncd-general: ${{ steps.resolve-runners.outputs.runner_ncd_general }}
       # vault-prefix: ${{ steps.resolve-vault.outputs.vault_prefix }}
     steps:
-      - name: Resolve branching
-        id: branching
-        if: contains(fromJSON('["pr","dev","release"]'), inputs.job)
-        uses: cvch29/platform-actions/shared/repo-branching@main
+      - name: Repo properties
+        id: props
+        uses: cvch29/platform-actions/shared/repo-properties@main
         with:
           github-token: ${{ github.token }}
-          branching-strategy: ${{ inputs.branching-strategy }}
       - name: Check context
         id: ctx
         env:
-          JOB: ${{ inputs.job }}
-          FAMILY: ${{ inputs.family }}
-          STACK: ${{ inputs.stack }}
-          STRATEGY: ${{ steps.branching.outputs.strategy }}
+          WORKFLOW: ${{ inputs.workflow }}
+          FAMILY_PROP: ${{ steps.props.outputs.family }}
+          STACK: ${{ steps.props.outputs.stack }}
+          STRATEGY: ${{ steps.props.outputs.branching }}
+          EXPECTED_FAMILY: ${{ inputs.family }}
+          EXPECTED_STACK: ${{ inputs.stack }}
           ENV_IN: ${{ inputs.environment }}
           REASON: ${{ inputs.reason }}
           EVENT: ${{ github.event_name }}
@@ -278,25 +281,24 @@ jobs:
           RUN: ${{ github.run_number }}
         run: |
           set -euo pipefail
-          [[ "$JOB" =~ ^(pr|dev|release|prod|rollback)$ ]] || { echo "::error::job debe ser pr|dev|release|prod|rollback"; exit 1; }
-          case "$FAMILY" in
-            ms)     STACKS='java|nodejs|golang' ;;
-            fn)     STACKS='python' ;;
-            mobile) STACKS='android|ios|react-native' ;;
-            library) STACKS='maven|gradle|npm|android|ios' ;;
-            api)    STACKS='openapi' ;;
-            pr)     STACKS='java|nodejs|golang|python|android|ios|react-native' ;;
-            *) echo "::error::family debe ser ms|fn|api|mobile|library|pr"; exit 1 ;;
+          [[ "$WORKFLOW" =~ ^(pr|dev|qa|prod|rollback)$ ]] || { echo "::error::workflow debe ser pr|dev|qa|prod|rollback"; exit 1; }
+          case "$FAMILY_PROP" in
+            backend-ms)  FAMILY=ms;      STACKS='java|nodejs|golang' ;;
+            backend-fun) FAMILY=fn;      STACKS='python' ;;
+            backend-api) FAMILY=api;     STACKS='openapi' ;;
+            mobile)      FAMILY=mobile;  STACKS='android|ios|react-native' ;;
+            library)     FAMILY=library; STACKS='maven|gradle|npm|android|ios' ;;
+            *) echo "::error::La custom property family del repo debe ser backend-ms|backend-fun|backend-api|mobile|library (valor: '${FAMILY_PROP}')"; exit 1 ;;
           esac
-          if [[ "$JOB" =~ ^(pr|dev|release)$ ]]; then
-            [[ "$STACK" =~ ^($STACKS)$ ]] || { echo "::error::stack '$STACK' no soportado por la familia $FAMILY ($STACKS)"; exit 1; }
-            [[ "$STRATEGY" =~ ^(tbd|gitflow)$ ]] || { echo "::error::branching-strategy debe ser tbd|gitflow"; exit 1; }
-            [[ "$FAMILY" != "library" || "$STRATEGY" == "tbd" ]] || { echo "::error::Las librerías solo soportan Trunk-Based Development (branching-strategy: tbd)"; exit 1; }
-          else
-            [[ -z "$STACK" || "$STACK" =~ ^($STACKS)$ ]] || { echo "::error::stack '$STACK' no soportado por la familia $FAMILY"; exit 1; }
+          [[ "$FAMILY" == "$EXPECTED_FAMILY" ]] || { echo "::error::El repo es family ${FAMILY_PROP} (custom property) y está llamando a un workflow de ${EXPECTED_FAMILY}"; exit 1; }
+          [[ "$STACK" =~ ^($STACKS)$ ]] || { echo "::error::La custom property stack del repo ('${STACK}') no es válida para family ${FAMILY_PROP} (${STACKS})"; exit 1; }
+          [[ -z "$EXPECTED_STACK" || "$STACK" == "$EXPECTED_STACK" ]] || { echo "::error::El repo es stack ${STACK} (custom property) y está llamando a un workflow de ${EXPECTED_STACK}"; exit 1; }
+          if [[ "$WORKFLOW" =~ ^(pr|dev|qa)$ ]]; then
+            [[ "$STRATEGY" =~ ^(tbd|gitflow)$ ]] || { echo "::error::La custom property branching del repo debe ser tbd|gitflow (valor: '${STRATEGY}')"; exit 1; }
+            [[ "$FAMILY" != "library" || "$STRATEGY" == "tbd" ]] || { echo "::error::Las librerías solo soportan Trunk-Based Development (custom property branching: tbd)"; exit 1; }
           fi
           ENVIRONMENT=""; LABEL=""; EXPECTED=""; HOTFIX=false
-          case "$JOB" in
+          case "$WORKFLOW" in
             pr)
               case "$EVENT" in
                 pull_request)      LABEL="pr-$PR" ;;
@@ -310,8 +312,8 @@ jobs:
               EXPECTED_BRANCH=main; [[ "$STRATEGY" == "tbd" ]] || EXPECTED_BRANCH=develop
               [[ "$REF" == "$EXPECTED_BRANCH" ]] || { echo "::error::$STRATEGY despliega a dev solo desde $EXPECTED_BRANCH (rama: $REF)"; exit 1; }
               ENVIRONMENT=dev ;;
-            release)
-              [[ "$EVENT" =~ ^(push|workflow_dispatch)$ ]] || { echo "::error::release: solo push / workflow_dispatch"; exit 1; }
+            qa)
+              [[ "$EVENT" =~ ^(push|workflow_dispatch)$ ]] || { echo "::error::qa: solo push / workflow_dispatch"; exit 1; }
               RE='^release/v?[0-9]+\.[0-9]+\.[0-9]+$'; [[ "$STRATEGY" == "tbd" ]] || RE='^(release|hotfix)/v?[0-9]+\.[0-9]+\.[0-9]+$'
               [[ "$REF" =~ $RE ]] || { echo "::error::Rama $REF no es de estabilización válida para $STRATEGY (release/X.Y.Z o release/vX.Y.Z)"; exit 1; }
               EXPECTED="${REF#*/}"; EXPECTED="${EXPECTED#v}"; [[ "$REF" != hotfix/* ]] || HOTFIX=true
@@ -325,12 +327,12 @@ jobs:
               (( ${#REASON} >= 10 )) || { echo "::error::reason obligatorio (mín. 10 caracteres, incluye ticket/incidente)"; exit 1; }
               ENVIRONMENT="$ENV_IN" ;;
           esac
-          SQUAD=false; [[ "$EVENT" == "workflow_dispatch" || "$JOB" =~ ^(prod|rollback)$ ]] && SQUAD=true
+          SQUAD=false; [[ "$EVENT" == "workflow_dispatch" || "$WORKFLOW" =~ ^(prod|rollback)$ ]] && SQUAD=true
           [[ "$EVENT" != "schedule" ]] || SQUAD=false
-          BOTS=true; [[ ! "$JOB" =~ ^(prod|rollback)$ ]] || BOTS=false
+          BOTS=true; [[ ! "$WORKFLOW" =~ ^(prod|rollback)$ ]] || BOTS=false
           {
             echo "environment=$ENVIRONMENT"; echo "label=$LABEL"; echo "expected-version=$EXPECTED"; echo "hotfix=$HOTFIX"
-            echo "require-squad=$SQUAD"; echo "allow-bots=$BOTS"
+            echo "require-squad=$SQUAD"; echo "allow-bots=$BOTS"; echo "family=$FAMILY"; echo "stack=$STACK"
           } >> "$GITHUB_OUTPUT"
 
       # - name: Resolve · environment
@@ -353,11 +355,11 @@ jobs:
       #   with:
       #     environment: ${{ steps.resolve-env.outputs.environment }}
 
-      - name: Check config
+      - name: Check secrets and vars
         id: cfg
         env:
-          FAMILY: ${{ inputs.family }}
-          JOB: ${{ inputs.job }}
+          FAMILY: ${{ steps.ctx.outputs.family }}
+          WORKFLOW: ${{ inputs.workflow }}
           ENVIRONMENT: ${{ steps.ctx.outputs.environment }}
           SERVICE: ${{ inputs.service-name || github.event.repository.name }}
           OWNER: ${{ github.repository_owner }}
@@ -383,7 +385,6 @@ jobs:
           DSSCLIENT_URL: ${{ vars.DYNATRACE_DSSCLIENT_URL || '' }}
           DSSCLIENT_SHA256: ${{ vars.DYNATRACE_DSSCLIENT_SHA256 || '' }}
           GCP_SERVICE_ACCOUNT: ${{ vars.GCP_FIREBASE_SERVICE_ACCOUNT || '' }}
-          PORT_ENABLED: ${{ vars.PORT_ENABLED || 'true' }}
           PLATFORM_CHARTS_REF: ${{ vars.PLATFORM_CHARTS_REF || 'v2.2.0' }}
           TESTING_REF: ${{ vars.PLATFORM_TESTING_REF || 'main' }}
           CHAOS_REF: ${{ vars.PLATFORM_CHAOS_REF || 'main' }}
@@ -394,7 +395,6 @@ jobs:
           HAS_CI: ${{ secrets.AZURE_CLIENT_ID_CI != '' }}
           HAS_DEV: ${{ secrets.AZURE_CLIENT_ID_DEV != '' }}
           HAS_QA: ${{ secrets.AZURE_CLIENT_ID_QA != '' }}
-          HAS_PORT: ${{ secrets.PORT_CLIENT_ID != '' && secrets.PORT_CLIENT_SECRET != '' }}
         run: |
           set -euo pipefail
           SERVICE="${SERVICE,,}"
@@ -406,8 +406,8 @@ jobs:
           need() { [[ "$2" == "true" ]] || MISSING+=("$1"); }
           MISSING=()
           need PLATFORM_APP_PRIVATE_KEY "$HAS_APP_KEY"
-          [[ "$JOB" != "pr" || "$FAMILY" == "api" ]] || need SONAR_TOKEN "$HAS_SONAR"
-          if [[ ! "$FAMILY" =~ ^(pr|library)$ && "$JOB" != "pr" ]]; then
+          [[ "$WORKFLOW" != "pr" || "$FAMILY" == "api" ]] || need SONAR_TOKEN "$HAS_SONAR"
+          if [[ "$FAMILY" != "library" && "$WORKFLOW" != "pr" ]]; then
             need AZURE_TENANT_ID "$HAS_TENANT"
             if [[ "$FAMILY" != "mobile" ]]; then
               need AZURE_SUBSCRIPTION_ID_NONPROD "$HAS_SUB"; [[ "$FAMILY" == "api" ]] || need AZURE_CLIENT_ID_CI "$HAS_CI"
@@ -415,7 +415,6 @@ jobs:
             fi
           fi
           (( ${#MISSING[@]} == 0 )) || { echo "::error::Secretos de organización no disponibles para este repo: ${MISSING[*]} (habilitar el repo en los secrets de la org)"; exit 1; }
-          PORT="$PORT_ENABLED"; [[ "$HAS_PORT" == "true" ]] || PORT=false
           REGISTRY="$ACR_LOGIN_SERVER"
           [[ "$ENVIRONMENT" != "prod" || -z "$ACR_LOGIN_SERVER_PROD" ]] || REGISTRY="$ACR_LOGIN_SERVER_PROD"
           case "$ENVIRONMENT" in
@@ -436,7 +435,6 @@ jobs:
             echo "apim-resource-group=$APIM_RG"; echo "apim-name-prefix=$APIM_PREFIX"
             echo "gcp-wif-provider=$GCP_WIF_PROVIDER"; echo "gcp-service-account=$GCP_SERVICE_ACCOUNT"
             echo "dynatrace-url=${DYNATRACE_URL%/}"; echo "dynatrace-dssclient-url=$DSSCLIENT_URL"; echo "dynatrace-dssclient-sha256=$DSSCLIENT_SHA256"
-            echo "port-enabled=$PORT"
             echo "platform-charts-ref=$PLATFORM_CHARTS_REF"; echo "testing-ref=$TESTING_REF"; echo "chaos-ref=$CHAOS_REF"
           } >> "$GITHUB_OUTPUT"
 
@@ -447,9 +445,9 @@ jobs:
           persist-credentials: false
 
       - name: Check branch base
-        if: inputs.job == 'release'
+        if: inputs.workflow == 'qa'
         env:
-          STRATEGY: ${{ steps.branching.outputs.strategy }}
+          STRATEGY: ${{ steps.props.outputs.branching }}
           REF: ${{ github.ref_name }}
         run: |
           set -euo pipefail
@@ -470,8 +468,8 @@ jobs:
           fi
           echo "Base OK: $REF parte de $BASE (o de una versión publicada); $N commit(s) propios, todos PRs fusionados o commits de App"
 
-      - name: Token · read
-        id: read-token
+      - name: Token
+        id: token
         if: steps.cfg.outputs.platform-client-id != ''
         continue-on-error: true
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -483,31 +481,20 @@ jobs:
           permission-contents: read
           permission-actions: read
           permission-pull-requests: read
-
-      - name: Token · org
-        id: app-token
-        if: steps.ctx.outputs.require-squad == 'true' && github.event.repository.owner.type == 'Organization'
-        continue-on-error: true
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ steps.cfg.outputs.platform-client-id }}
-          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-members: read
-          permission-repository-custom-properties: read
+          permission-members: ${{ steps.ctx.outputs.require-squad == 'true' && github.event.repository.owner.type == 'Organization' && 'read' || '' }}
 
       - name: Check actor
         id: actor
         uses: cvch29/platform-actions/shared/actor-validate@main
         with:
-          github-token: ${{ steps.read-token.outputs.token || github.token }}
-          app-token: ${{ steps.app-token.outputs.token }}
+          github-token: ${{ steps.token.outputs.token || github.token }}
+          app-token: ${{ steps.ctx.outputs.require-squad == 'true' && github.event.repository.owner.type == 'Organization' && steps.token.outputs.token || '' }}
+          tribu: ${{ steps.props.outputs.tribu }}
           actor: ${{ github.actor }}
           event: ${{ github.event_name }}
           require-squad: ${{ steps.ctx.outputs.require-squad }}
           allow-bots: ${{ steps.ctx.outputs.allow-bots }}
-          trusted-bots: ${{ format('{0}{1}', vars.PIPELINE_TRUSTED_BOTS || 'renovate[bot],dependabot[bot]', steps.read-token.outputs.app-slug && format(',{0}[bot]', steps.read-token.outputs.app-slug) || '') }}
+          trusted-bots: ${{ format('{0}{1}', vars.PIPELINE_TRUSTED_BOTS || 'renovate[bot],dependabot[bot]', steps.token.outputs.app-slug && format(',{0}[bot]', steps.token.outputs.app-slug) || '') }}
           admin-team: ${{ vars.PLATFORM_ADMIN_TEAM || 'devsecops-glb' }}
           operator-team: ${{ vars.PLATFORM_OPERATOR_TEAM || 'operator-glb' }}
 
@@ -515,18 +502,18 @@ jobs:
         if: steps.ctx.outputs.environment != ''
         uses: cvch29/platform-actions/shared/github-api@main
 
-      - name: Check environments
+      - name: Check GitHub Environments exist
         if: steps.ctx.outputs.environment != ''
         env:
-          GH_TOKEN: ${{ steps.read-token.outputs.token || github.token }}
+          GH_TOKEN: ${{ steps.token.outputs.token || github.token }}
           REPO: ${{ github.repository }}
-          JOB: ${{ inputs.job }}
-          FAMILY: ${{ inputs.family }}
+          WORKFLOW: ${{ inputs.workflow }}
+          FAMILY: ${{ steps.ctx.outputs.family }}
           ENVIRONMENT: ${{ steps.ctx.outputs.environment }}
         run: |
           set -euo pipefail
           github_api() { bash "$GITHUB_API_SH" "$@"; }
-          ENVS="$ENVIRONMENT"; [[ "$JOB" != "release" ]] || ENVS="qa release-approval"; [[ "$JOB" != "prod" ]] || ENVS="prod prod-approval"
+          ENVS="$ENVIRONMENT"; [[ "$WORKFLOW" != "qa" ]] || ENVS="qa release-approval"; [[ "$WORKFLOW" != "prod" ]] || ENVS="prod prod-approval"
           for e in $ENVS; do
             if OUT=$(github_api "repos/$REPO/environments/$e" --silent 2>&1); then
               echo "Environment $e: OK"
@@ -539,9 +526,9 @@ jobs:
 
       - name: Check cherry-pick label
         id: cherry
-        if: inputs.job == 'dev' && github.event_name == 'push' && steps.branching.outputs.strategy == 'tbd'
+        if: inputs.workflow == 'dev' && github.event_name == 'push' && steps.props.outputs.branching == 'tbd'
         env:
-          GH_TOKEN: ${{ steps.read-token.outputs.token || github.token }}
+          GH_TOKEN: ${{ steps.token.outputs.token || github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
         run: |
@@ -564,23 +551,23 @@ jobs:
 
       - name: Detect changes
         id: changes
-        if: contains(fromJSON('["pr","dev"]'), inputs.job)
+        if: contains(fromJSON('["pr","dev"]'), inputs.workflow)
         uses: cvch29/platform-actions/shared/changed-files@main
         with:
-          github-token: ${{ steps.read-token.outputs.token || github.token }}
+          github-token: ${{ steps.token.outputs.token || github.token }}
           app-pattern: '^(src/|app/|lib/|cmd/|internal/|tests?/|Sources/|Tests/|__tests__/|pom\.xml$|build\.gradle|settings\.gradle|gradle\.properties$|gradle/|package(-lock)?\.json$|go\.(mod|sum)$|requirements.*\.txt$|function_app\.py$|host\.json$|project\.yml$|app\.json$|Dockerfile$|\.dockerignore$|helm/|api/|apim/|openapi|CHANGELOG\.md$)'
 
-      - name: Version · ${{ inputs.job == 'dev' && 'dev' || 'rc' }}
+      - name: Version · ${{ inputs.workflow == 'dev' && 'dev' || 'rc' }}
         id: version
-        if: contains(fromJSON('["dev","release"]'), inputs.job)
+        if: contains(fromJSON('["dev","qa"]'), inputs.workflow)
         uses: cvch29/platform-actions/shared/version-resolve@main
         with:
-          mode: ${{ inputs.job == 'dev' && 'dev' || 'rc' }}
+          mode: ${{ inputs.workflow == 'dev' && 'dev' || 'rc' }}
           expected-version: ${{ steps.ctx.outputs.expected-version }}
 
       - name: Find release
         id: release
-        if: inputs.job == 'prod'
+        if: inputs.workflow == 'prod'
         env:
           INPUT_TAG: ${{ inputs.release-tag }}
           REF_TYPE: ${{ github.ref_type }}
@@ -595,36 +582,35 @@ jobs:
 
       - name: Check release readiness
         id: readiness
-        if: inputs.job == 'prod'
+        if: inputs.workflow == 'prod'
         uses: cvch29/platform-actions/platform-engineering/release-readiness@main
         with:
           release-tag: ${{ steps.release.outputs.tag }}
-          github-token: ${{ steps.read-token.outputs.token || github.token }}
+          github-token: ${{ steps.token.outputs.token || github.token }}
           require-merged-to: ${{ inputs.require-merged-to }}
-          app-slug: ${{ steps.read-token.outputs.app-slug }}
+          app-slug: ${{ steps.token.outputs.app-slug }}
 
       - name: Secret scan
-        if: inputs.job == 'pr'
+        if: inputs.workflow == 'pr'
         uses: cvch29/platform-actions/security/secrets-scan@main
 
       - name: Lint workflows
-        if: contains(fromJSON('["pr","dev"]'), inputs.job) && steps.changes.outputs.workflows == 'true'
+        if: contains(fromJSON('["pr","dev"]'), inputs.workflow) && steps.changes.outputs.workflows == 'true'
         uses: cvch29/platform-actions/quality/workflow-lint@main
 
       - name: Summary
         env:
-          JOB: ${{ inputs.job }}
+          WORKFLOW: ${{ inputs.workflow }}
           SERVICE: ${{ steps.cfg.outputs.service-name }}
           ENVIRONMENT: ${{ steps.ctx.outputs.environment }}
           REQUESTER: ${{ steps.actor.outputs.requester }}
           VERSION: ${{ steps.version.outputs.tag || steps.readiness.outputs.final-tag || steps.ctx.outputs.label }}
           RUNNER: ${{ steps.cfg.outputs.runner }}
-          PORT: ${{ steps.cfg.outputs.port-enabled }}
           REASON: ${{ inputs.reason }}
         run: |
           {
-            echo "### Validación · $SERVICE · $JOB"
-            echo "| Ambiente | Versión | Ejecutor | Runner | Port |"; echo "|---|---|---|---|---|"
-            echo "| ${ENVIRONMENT:-—} | ${VERSION:-—} | $REQUESTER | $RUNNER | $PORT |"
+            echo "### Validación · $SERVICE · $WORKFLOW"
+            echo "| Ambiente | Versión | Ejecutor | Runner |"; echo "|---|---|---|---|"
+            echo "| ${ENVIRONMENT:-—} | ${VERSION:-—} | $REQUESTER | $RUNNER |"
             [[ -z "$REASON" ]] || { echo; echo "> Motivo: $REASON"; }
           } >> "$GITHUB_STEP_SUMMARY"

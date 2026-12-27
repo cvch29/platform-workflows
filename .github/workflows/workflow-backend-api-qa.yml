@@ -3,11 +3,6 @@ name: workflow-backend-api-qa
 on:
   workflow_call:
     inputs:
-      branching-strategy:
-        description: "Estrategia de ramas (tbd | gitflow). Vacío = custom property branching del repo."
-        type: string
-        required: false
-        default: ""
       service-name:
         description: "Nombre del servicio (vacío = nombre del repositorio)."
         type: string
@@ -41,10 +36,9 @@ jobs:
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
     with:
-      job: release
+      workflow: qa
       family: api
       stack: openapi
-      branching-strategy: ${{ inputs.branching-strategy }}
       service-name: ${{ inputs.service-name }}
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 

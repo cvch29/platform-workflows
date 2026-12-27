@@ -3,11 +3,6 @@ name: workflow-mobile-android-dev
 on:
   workflow_call:
     inputs:
-      branching-strategy:
-        description: "Estrategia de ramas (tbd | gitflow). Vacío = custom property branching del repo."
-        type: string
-        required: false
-        default: ""
       service-name:
         description: "Nombre del servicio (vacío = nombre del repositorio)."
         type: string
@@ -61,10 +56,9 @@ jobs:
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
     with:
-      job: dev
+      workflow: dev
       family: mobile
       stack: android
-      branching-strategy: ${{ inputs.branching-strategy }}
       service-name: ${{ inputs.service-name }}
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
@@ -100,8 +94,8 @@ jobs:
       ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
       ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
 
-  dev-android:
-    name: Distribute dev android
+  deploy-android:
+    name: Deploy dev android
     needs: [validation, build-android]
     permissions:
       contents: read
@@ -109,7 +103,7 @@ jobs:
       actions: read
     uses: cvch29/platform-workflows/.github/workflows/mobile-android-distribute.yml@main
     with:
-      job: dev
+      workflow: dev
       service-name: ${{ needs.validation.outputs.service-name }}
       bundle-id: ${{ needs.build-android.outputs.bundle-id }}
       version-name: ${{ needs.validation.outputs.version }}
@@ -118,11 +112,8 @@ jobs:
       firebase-app-id: ${{ inputs.firebase-app-id-android || needs.validation.outputs.firebase-app-id-android }}
       gcp-wif-provider: ${{ needs.validation.outputs.gcp-wif-provider }}
       gcp-service-account: ${{ needs.validation.outputs.gcp-service-account }}
-      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
       PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
-      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
 
   cherry-pick:
     name: Cherry-pick

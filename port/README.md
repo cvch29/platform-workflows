@@ -1,5 +1,7 @@
 # Port · modelo del portal
 
+> **Desactivado.** Los workflows ya no reportan a Port: se quitaron los inputs `port-enabled`, los secretos `PORT_CLIENT_ID` / `PORT_CLIENT_SECRET` y los steps. La action `platform-engineering/port-report`, los blueprints y el scorecard se conservan como referencia para retomarlo.
+
 Port es el portal interno de desarrolladores: catálogo de servicios, versiones, despliegues por ambiente y scorecards de preparación para producción alimentados por el pipeline.
 
 ```mermaid

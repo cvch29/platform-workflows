@@ -3,17 +3,8 @@ name: workflow-backend-ms-aks-qa
 on:
   workflow_call:
     inputs:
-      stack:
-        description: "Stack del microservicio (java | nodejs | golang)."
-        type: string
-        required: true
       build-task:
         description: "Task de build (java: goals y perfiles de Maven · nodejs: scripts npm · golang: build …), solo los que DevSecOps permite para el ambiente, la tribu y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista. Usa el mismo en dev, release y prod."
-        type: string
-        required: false
-        default: ""
-      branching-strategy:
-        description: "Estrategia de ramas (tbd | gitflow). Vacío = custom property branching del repo."
         type: string
         required: false
         default: ""
@@ -97,10 +88,8 @@ jobs:
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
     with:
-      job: release
+      workflow: qa
       family: ms
-      stack: ${{ inputs.stack }}
-      branching-strategy: ${{ inputs.branching-strategy }}
       service-name: ${{ inputs.service-name }}
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
@@ -113,7 +102,7 @@ jobs:
       id-token: write
     uses: cvch29/platform-workflows/.github/workflows/backend-ms-aks-build.yml@main
     with:
-      stack: ${{ inputs.stack }}
+      stack: ${{ needs.validation.outputs.stack }}
       build-task: ${{ inputs.build-task }}
       service-name: ${{ needs.validation.outputs.service-name }}
       version: ${{ needs.validation.outputs.tag }}
@@ -123,7 +112,6 @@ jobs:
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
       platform-charts-ref: ${{ needs.validation.outputs.platform-charts-ref }}
       registry: ${{ needs.validation.outputs.registry }}
-      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
       app-config: ${{ inputs.app-config || github.event.repository.name }}
       config-environment: calidad
       secrets-provider: ${{ inputs.secrets-provider }}
@@ -137,8 +125,6 @@ jobs:
       AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
       VAULT_ROLE_ID: ${{ secrets.QA_VAULT_ROLE_ID }}
       VAULT_SECRET_ID: ${{ secrets.QA_VAULT_SECRET_ID }}
-      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
-      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
 
   tag-rc:
     name: Tag RC
@@ -172,15 +158,12 @@ jobs:
       aks-cluster-name: ${{ needs.validation.outputs.aks-cluster-name-qa }}
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
       testing-ref: ${{ needs.validation.outputs.testing-ref }}
-      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_QA }}
       AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET_QA }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
-      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
       DYNATRACE_API_TOKEN: ${{ secrets.DYNATRACE_API_TOKEN }}
 
   regression-qa:

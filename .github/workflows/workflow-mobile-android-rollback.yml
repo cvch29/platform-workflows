@@ -34,7 +34,7 @@ jobs:
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
     with:
-      job: rollback
+      workflow: rollback
       family: mobile
       service-name: ${{ inputs.service-name }}
       environment: prod
@@ -94,8 +94,8 @@ jobs:
           WHAT: halt android v${{ inputs.version }}
         run: echo "### Aprobado · $WHAT" >> "$GITHUB_STEP_SUMMARY"
 
-  halt-android:
-    name: Halt rollout android
+  rollback-android:
+    name: Rollback android (halt rollout)
     needs: [validation, resolve, approval]
     permissions:
       contents: read
@@ -103,13 +103,10 @@ jobs:
       actions: read
     uses: cvch29/platform-workflows/.github/workflows/mobile-android-distribute.yml@main
     with:
-      job: halt
+      workflow: halt
       service-name: ${{ needs.validation.outputs.service-name }}
       bundle-id: ${{ inputs.android-package || needs.resolve.outputs.bundle-id }}
       version-name: ${{ inputs.version }}
       build-number: ${{ needs.resolve.outputs.build-number }}
-      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
       PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
-      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}

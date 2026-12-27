@@ -3,11 +3,6 @@ name: workflow-mobile-ios-qa
 on:
   workflow_call:
     inputs:
-      branching-strategy:
-        description: "Estrategia de ramas (tbd | gitflow). Vacío = custom property branching del repo."
-        type: string
-        required: false
-        default: ""
       service-name:
         description: "Nombre del servicio (vacío = nombre del repositorio)."
         type: string
@@ -85,10 +80,9 @@ jobs:
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
     with:
-      job: release
+      workflow: qa
       family: mobile
       stack: ios
-      branching-strategy: ${{ inputs.branching-strategy }}
       service-name: ${{ inputs.service-name }}
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
@@ -145,8 +139,8 @@ jobs:
     secrets:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
 
-  qa-ios:
-    name: Distribute qa ios
+  deploy-ios:
+    name: Deploy qa ios
     needs: [validation, build-ios, tag-rc]
     permissions:
       contents: read
@@ -154,7 +148,7 @@ jobs:
       actions: read
     uses: cvch29/platform-workflows/.github/workflows/mobile-ios-distribute.yml@main
     with:
-      job: qa
+      workflow: qa
       service-name: ${{ needs.validation.outputs.service-name }}
       bundle-id: ${{ inputs.ios-bundle-id }}
       version-name: ${{ needs.validation.outputs.version }}
@@ -172,7 +166,6 @@ jobs:
       dss-client-url: ${{ needs.validation.outputs.dynatrace-dssclient-url }}
       dss-client-sha256: ${{ needs.validation.outputs.dynatrace-dssclient-sha256 }}
       chaos-artifact: ${{ needs.build-ios.outputs.has-chaos == 'true' && 'chaos-ios' || '' }}
-      port-enabled: ${{ needs.validation.outputs.port-enabled == 'true' }}
     secrets:
       APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
       APPSTORE_API_ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
@@ -180,17 +173,15 @@ jobs:
       KOBITON_USERNAME: ${{ secrets.KOBITON_USERNAME }}
       KOBITON_API_KEY: ${{ secrets.KOBITON_API_KEY }}
       DYNATRACE_API_TOKEN: ${{ secrets.DYNATRACE_API_TOKEN }}
-      PORT_CLIENT_ID: ${{ secrets.PORT_CLIENT_ID }}
-      PORT_CLIENT_SECRET: ${{ secrets.PORT_CLIENT_SECRET }}
 
   e2e-ios:
     name: E2E ios
-    needs: [validation, qa-ios]
+    needs: [validation, deploy-ios]
     permissions:
       contents: read
     uses: cvch29/platform-workflows/.github/workflows/testing-mobile-ios.yml@main
     with:
-      kobiton-app: ${{ needs.qa-ios.outputs.kobiton-app }}
+      kobiton-app: ${{ needs.deploy-ios.outputs.kobiton-app }}
       suite: ${{ inputs.kobiton-suite }}
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
       testing-ref: ${{ needs.validation.outputs.testing-ref }}
@@ -203,16 +194,16 @@ jobs:
 
   chaos-ios:
     name: Chaos ios
-    needs: [validation, qa-ios, e2e-ios]
-    if: always() && needs.qa-ios.result == 'success' && inputs.chaos-experiments != '[]' && inputs.chaos-experiments != ''
+    needs: [validation, deploy-ios, e2e-ios]
+    if: always() && needs.deploy-ios.result == 'success' && inputs.chaos-experiments != '[]' && inputs.chaos-experiments != ''
     permissions:
       contents: read
     uses: cvch29/platform-workflows/.github/workflows/chaos-mobile.yml@main
     with:
       platform: ios
-      kobiton-app: ${{ needs.qa-ios.outputs.kobiton-app }}
+      kobiton-app: ${{ needs.deploy-ios.outputs.kobiton-app }}
       experiments: ${{ inputs.chaos-experiments }}
-      kobiton-app-chaos: ${{ needs.qa-ios.outputs.kobiton-app-chaos }}
+      kobiton-app-chaos: ${{ needs.deploy-ios.outputs.kobiton-app-chaos }}
       blocking: ${{ inputs.chaos-blocking }}
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
       chaos-ref: ${{ needs.validation.outputs.chaos-ref }}
@@ -226,7 +217,7 @@ jobs:
   gates:
     name: QA gates
     if: always() && needs.tag-rc.result == 'success'
-    needs: [validation, tag-rc, qa-ios, e2e-ios, chaos-ios]
+    needs: [validation, tag-rc, deploy-ios, e2e-ios, chaos-ios]
     runs-on: ${{ needs.validation.outputs.runner }}
     timeout-minutes: 5
     permissions:
