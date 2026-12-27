@@ -15,16 +15,6 @@ on:
         description: "Nombre del servicio / imagen."
         type: string
         required: true
-      registry:
-        description: "Login server de ACR (solo si artifact-kind es image)."
-        type: string
-        required: false
-        default: ""
-      artifact-kind:
-        description: "image | assets | package."
-        type: string
-        required: false
-        default: "image"
       assets-artifact:
         description: "Patrón de artifacts del run (ej. mobile-*) cuyos archivos reemplazan a los del Release final (prod compila: binarios y build-info de prod). Vacío = no toca los assets."
         type: string

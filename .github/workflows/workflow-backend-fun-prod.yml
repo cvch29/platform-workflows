@@ -120,7 +120,6 @@ jobs:
       tag: ${{ needs.validation.outputs.final-tag }}
       source-rc-tag: ${{ needs.validation.outputs.rc-tag }}
       service-name: ${{ needs.validation.outputs.service-name }}
-      artifact-kind: assets
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
     secrets:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}

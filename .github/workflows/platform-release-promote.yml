@@ -15,13 +15,8 @@ on:
         description: "Nombre del servicio / imagen."
         type: string
         required: true
-      registry:
-        description: "Login server de ACR (solo si artifact-kind es image)."
-        type: string
-        required: false
-        default: ""
       artifact-kind:
-        description: "image (ACR, microservicios) | assets (Function / móvil: assets del rc al Release final) | package (librería)."
+        description: "image (microservicios) | assets (Function / móvil: assets del rc al Release final) | package (librería)."
         type: string
         required: false
         default: "image"
@@ -30,18 +25,6 @@ on:
         type: string
         required: true
     secrets:
-      AZURE_CLIENT_ID:
-        description: "Client ID con permisos de import en ACR (artifact-kind image)."
-        required: false
-      AZURE_CLIENT_SECRET:
-        description: "Client secret del service principal de AZURE_CLIENT_ID (solo con la variable AZURE_AUTH_TYPE = service-principal; si existe en el environment, prevalece)."
-        required: false
-      AZURE_TENANT_ID:
-        description: "Tenant ID."
-        required: false
-      AZURE_SUBSCRIPTION_ID:
-        description: "Subscription ID."
-        required: false
       PLATFORM_APP_PRIVATE_KEY:
         description: "Llave privada de la GitHub App de plataforma."
         required: true
@@ -69,7 +52,6 @@ jobs:
       deployment: false
     permissions:
       contents: read
-      id-token: write
     outputs:
       tag: ${{ inputs.tag }}
     steps:
@@ -78,12 +60,10 @@ jobs:
           TAG: ${{ inputs.tag }}
           RC: ${{ inputs.source-rc-tag }}
           KIND: ${{ inputs.artifact-kind }}
-          REGISTRY: ${{ inputs.registry }}
           CLIENT_ID: ${{ inputs.platform-client-id }}
         run: |
           set -euo pipefail
           [[ "$KIND" =~ ^(image|assets|package)$ ]] || { echo "::error::artifact-kind debe ser image|assets|package"; exit 1; }
-          [[ "$KIND" != "image" || -n "$REGISTRY" ]] || { echo "::error::registry requerido para artifact-kind image"; exit 1; }
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$RC" =~ ^${TAG//./\\.}-rc\.[0-9]+$ ]] || { echo "::error::tag final o source-rc-tag inválido"; exit 1; }
           [[ "$CLIENT_ID" =~ ^([0-9]{1,12}|Iv[0-9A-Za-z.]{6,40})$ ]] || { echo "::error::platform-client-id requerido (variable PLATFORM_APP_CLIENT_ID)"; exit 1; }
 

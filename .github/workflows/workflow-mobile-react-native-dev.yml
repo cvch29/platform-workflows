@@ -18,16 +18,6 @@ on:
         type: string
         required: false
         default: "hv"
-      dynatrace-app-id:
-        description: "Application ID de la app en Dynatrace. Vacío = variable DYNATRACE_APP_ID del repo; sin ninguna no sube símbolos."
-        type: string
-        required: false
-        default: ""
-      crashlytics:
-        description: "false = no subir símbolos (mapping / dSYM) a Firebase Crashlytics. Vacío = se suben si la app incluye Crashlytics."
-        type: string
-        required: false
-        default: ""
       android-package:
         description: "applicationId Android esperado. Vacío = el del APK compilado."
         type: string

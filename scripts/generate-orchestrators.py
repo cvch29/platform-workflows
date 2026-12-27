@@ -375,21 +375,19 @@ def qa_signoff_job(kind, needs='[validation, gates]', cond="needs.gates.outputs.
     sobre el commit del rc (Function / móvil: con los assets del rc) y Release en pre-release (App de plataforma).
     El tag final es la versión certificada: workflow-*-prod solo despliega esos tags."""
     c = f'\n    if: {cond}' if cond else ''
-    reg = f"\n      registry: {C('registry')}" if kind == 'image' else ''
-    sec = (AZ_NONPROD('AZURE_CLIENT_ID_CI') if kind == 'image' else []) + PLAT + NOTIFY
+    sec = PLAT + NOTIFY
     return f"""
   qa-signoff:
     name: QA sign-off
     needs: {needs}{c}
     permissions:
       contents: read
-      id-token: write
     uses: {wf('platform-release-promote')}
     with:
       tag: {E("format('v{0}', needs.validation.outputs.version)")}
       source-rc-tag: {E('needs.validation.outputs.tag')}
       service-name: {C('service-name')}
-      artifact-kind: {kind}{reg}
+      artifact-kind: {kind}
       platform-client-id: {CLIENT_ID}
 {secrets_block(sec)}"""
 
@@ -603,8 +601,7 @@ def rollback_validation(dominio, env_expr=None):
 
 def publish_job(kind, needs, cond, assets=''):
     """Publica el GitHub Release (pre-release -> Latest) SOLO si prod quedó verificado."""
-    reg = f"\n      registry: {C('registry')}" if kind == 'image' else ''
-    reg += f"\n      assets-artifact: {assets}" if assets else ''
+    extra = f"\n      assets-artifact: {assets}" if assets else ''
     return f"""
   publish:
     name: Publish release
@@ -616,8 +613,7 @@ def publish_job(kind, needs, cond, assets=''):
     with:
       tag: {E('needs.validation.outputs.final-tag')}
       source-rc-tag: {E('needs.validation.outputs.rc-tag')}
-      service-name: {C('service-name')}
-      artifact-kind: {kind}{reg}
+      service-name: {C('service-name')}{extra}
       platform-client-id: {CLIENT_ID}
 {secrets_block(PLAT + NOTIFY)}"""
 
@@ -1318,7 +1314,8 @@ def gen_mobile(stack):
         + pr_gate_job(['validation', 'pr-lint', 'quality', 'security'])
     open(f'{OUT}/{N}-pr.yml', 'w').write(pr_after_lint(pr))
 
-    dev_in = IN.replace(SECRETS_PROVIDER_IN('hv'), SECRETS_PROVIDER_IN('kv')) if stack == 'android' else IN
+    dev_in = IN.replace(MOBILE_SYMBOLS_IN, '')
+    dev_in = dev_in.replace(SECRETS_PROVIDER_IN('hv'), SECRETS_PROVIDER_IN('kv')) if stack == 'android' else dev_in
     dev = header(f'{N}-dev', dev_in) \
         + validation_job('dev', 'mobile', stack=stack) \
         + ''.join(mobile_build_job(p, framework, 'dev', APP_CHANGED, symbols=False) for p in plats) \
@@ -1329,8 +1326,7 @@ def gen_mobile(stack):
     rel_in = IN + inp('kobiton-suite', 'Suite E2E en platform-testing-automation/mobile.') \
         + inp('chaos-experiments', 'Lista JSON de experimentos de platform-chaos-engineering/mobile-experiments (vacío = sin chaos).', req=False, default='[]') \
         + inp('chaos-blocking', 'true = un experimento de chaos en Fail o Error bloquea los gates de qa. false = solo informa.', req=False, default='false') \
-        + (inp('chaos-sdk', 'Compilar el build chaos (mobile-chaos-sdk) y subirlo a Kobiton para los experimentos whitebox: true | false. No bloquea el release.', req=False, default='false') if framework == 'native' else '') \
-        + (inp('play-rollout', 'Fracción inicial del rollout en Google Play (0.01-1.0).', req=False, default='0.1') if has_android else '')
+        + (inp('chaos-sdk', 'Compilar el build chaos (mobile-chaos-sdk) y subirlo a Kobiton para los experimentos whitebox: true | false. No bloquea el release.', req=False, default='false') if framework == 'native' else '')
     builds = ', '.join(f'build-{p}' for p in plats)
     gate_needs = ', '.join(['validation', 'tag-rc'] + [f'deploy-{p}' for p in plats] + [f'e2e-{p}' for p in plats] + [f'chaos-{p}' for p in plats])
     rel = header(f'{N}-qa', rel_in) \

@@ -114,7 +114,7 @@ permissions:
 jobs:
   build:
     name: Build · ${{ inputs.stack }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 45
     environment:
       name: ${{ inputs.config-environment == 'produccion' && 'prod' || (inputs.config-environment == 'calidad' && 'qa' || (inputs.config-environment == 'desarrollo' && 'dev' || '')) }}

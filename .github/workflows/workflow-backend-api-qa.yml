@@ -83,7 +83,6 @@ jobs:
     needs: [validation, deploy-qa]
     permissions:
       contents: read
-      id-token: write
     uses: cvch29/platform-workflows/.github/workflows/platform-release-promote.yml@main
     with:
       tag: ${{ format('v{0}', needs.validation.outputs.version) }}
