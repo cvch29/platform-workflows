@@ -89,17 +89,17 @@ jobs:
     timeout-minutes: 30
     environment:
       name: ${{ inputs.workflow }}
-      url: ${{ steps.build.outputs.url || steps.mobile.outputs.url }}
+      url: ${{ steps.build.outputs.url || steps.mobile-android.outputs.url || steps.mobile-ios.outputs.url }}
     permissions:
       contents: read
       packages: write
       id-token: write
       attestations: write
     outputs:
-      package: ${{ steps.build.outputs.package || steps.mobile.outputs.package }}
+      package: ${{ steps.build.outputs.package || steps.mobile-android.outputs.package || steps.mobile-ios.outputs.package }}
       version: ${{ steps.v.outputs.version }}
-      published: ${{ steps.build.outputs.published || steps.mobile.outputs.published }}
-      url: ${{ steps.build.outputs.url || steps.mobile.outputs.url }}
+      published: ${{ steps.build.outputs.published || steps.mobile-android.outputs.published || steps.mobile-ios.outputs.published }}
+      url: ${{ steps.build.outputs.url || steps.mobile-android.outputs.url || steps.mobile-ios.outputs.url }}
     steps:
       - name: Validate inputs
         id: v
@@ -176,31 +176,43 @@ jobs:
           repositories: ${{ steps.v.outputs.distribution-repos }}
           permission-contents: write
 
-      - name: Publish to artifact registry
-        id: mobile
-        if: contains(fromJSON('["android","ios"]'), inputs.stack)
-        uses: cvch29/platform-actions/domains/mobile/library-publish@main
+      - name: Publish to artifact registry · android
+        id: mobile-android
+        if: inputs.stack == 'android'
+        uses: cvch29/platform-actions/domains/mobile/android/distribute/library-publish@main
         env:
           ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
           ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
         with:
-          stack: ${{ inputs.stack }}
           version: ${{ steps.v.outputs.version }}
           registry-url: ${{ vars.ARTIFACT_URL }}
           allow-http: ${{ vars.ARTIFACT_ALLOW_HTTP == 'true' }}
           maven-repository: ${{ vars.ARTIFACT_PUBLISH_REPOSITORY }}
-          raw-repository: ${{ vars.ARTIFACT_RAW_REPOSITORY }}
           working-directory: ${{ inputs.working-directory }}
           java-version: ${{ inputs.java-version }}
           cache: ${{ inputs.workflow == 'dev' && 'write' || inputs.workflow == 'prod' && 'none' || 'read' }}
-          ios-scheme: ${{ inputs.ios-scheme }}
-          ios-deployment-target: ${{ inputs.ios-deployment-target }}
+
+      - name: Publish to artifact registry · ios
+        id: mobile-ios
+        if: inputs.stack == 'ios'
+        uses: cvch29/platform-actions/domains/mobile/ios/distribute/library-publish@main
+        env:
+          ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
+          ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
+        with:
+          version: ${{ steps.v.outputs.version }}
+          registry-url: ${{ vars.ARTIFACT_URL }}
+          allow-http: ${{ vars.ARTIFACT_ALLOW_HTTP == 'true' }}
+          raw-repository: ${{ vars.ARTIFACT_RAW_REPOSITORY }}
+          working-directory: ${{ inputs.working-directory }}
+          scheme: ${{ inputs.ios-scheme }}
+          deployment-target: ${{ inputs.ios-deployment-target }}
           specs-repository: ${{ steps.v.outputs.specs-repository }}
           spm-repository: ${{ steps.v.outputs.spm-repository }}
           github-token: ${{ steps.dist-token.outputs.token }}
       - name: Provenance subjects
         id: subjects
-        if: vars.ARTIFACT_ATTESTATION == 'true' && (steps.build.outputs.published == 'true' || steps.mobile.outputs.published == 'true')
+        if: vars.ARTIFACT_ATTESTATION == 'true' && (steps.build.outputs.published == 'true' || steps.mobile-android.outputs.published == 'true' || steps.mobile-ios.outputs.published == 'true')
         working-directory: ${{ inputs.working-directory }}
         env:
           STACK: ${{ inputs.stack }}

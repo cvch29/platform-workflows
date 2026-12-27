@@ -63,7 +63,7 @@ jobs:
 
       - name: Setup Android
         id: android
-        uses: cvch29/platform-actions/domains/mobile/android/setup@main
+        uses: cvch29/platform-actions/domains/mobile/android/config/setup@main
         with:
           java-version: ${{ inputs.java-version }}
           working-directory: .
@@ -131,7 +131,7 @@ jobs:
 
       - name: Setup Android
         id: android
-        uses: cvch29/platform-actions/domains/mobile/android/setup@main
+        uses: cvch29/platform-actions/domains/mobile/android/config/setup@main
         with:
           java-version: ${{ inputs.java-version }}
           working-directory: .

@@ -89,10 +89,9 @@ jobs:
 
       - name: Test and Sonar
         id: sonar
-        uses: cvch29/platform-actions/domains/mobile/test@main
+        uses: cvch29/platform-actions/domains/mobile/android/package/test@main
         with:
           build-task: ${{ steps.task.outputs.task }}
-          stack: android
           sonar-host-url: ${{ inputs.sonar-host-url }}
           sonar-allow-http: ${{ vars.SONAR_ALLOW_HTTP == 'true' }}
           sonar-token: ${{ secrets.SONAR_TOKEN }}

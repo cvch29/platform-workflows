@@ -206,19 +206,19 @@ jobs:
           technology: npm gradle
 
       - name: RN prebuild
-        uses: cvch29/platform-actions/domains/mobile/react-native/setup@main
+        uses: cvch29/platform-actions/domains/mobile/react-native/config/setup@main
         with:
           prebuild-platform: android
           cache: ${{ inputs.config-environment == 'desarrollo' && 'write' || inputs.config-environment == 'produccion' && 'none' || 'read' }}
       - name: Setup Android
         id: android
-        uses: cvch29/platform-actions/domains/mobile/android/setup@main
+        uses: cvch29/platform-actions/domains/mobile/android/config/setup@main
         with:
           working-directory: android
           cache: ${{ inputs.config-environment == 'desarrollo' && 'write' || inputs.config-environment == 'produccion' && 'none' || 'read' }}
       - name: Build AAB and APK
         id: aab
-        uses: cvch29/platform-actions/domains/mobile/android/build-release@main
+        uses: cvch29/platform-actions/domains/mobile/android/package/build-release@main
         with:
           build-task: ${{ steps.task.outputs.task }}
           gradle: ${{ steps.android.outputs.gradle }}
@@ -264,13 +264,12 @@ jobs:
           done
           echo "Chaos SDK guard: el build release no contiene mobile-chaos-sdk" >> "$GITHUB_STEP_SUMMARY"
       - name: App size
-        uses: cvch29/platform-actions/domains/mobile/app-size@main
+        uses: cvch29/platform-actions/domains/mobile/android/package/app-size@main
         with:
           files: mobile-dist/app-release.aab mobile-dist/app-release.apk
       - name: Store compliance
-        uses: cvch29/platform-actions/domains/mobile/store-compliance@main
+        uses: cvch29/platform-actions/domains/mobile/android/package/store-compliance@main
         with:
-          platform: android
           artifact-path: mobile-dist/app-release.aab
           min-target-sdk: ${{ vars.ANDROID_MIN_TARGET_SDK || '35' }}
       - name: Check symbols config

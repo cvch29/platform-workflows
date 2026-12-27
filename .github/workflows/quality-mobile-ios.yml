@@ -104,12 +104,11 @@ jobs:
 
       - name: Test and Sonar
         id: sonar
-        uses: cvch29/platform-actions/domains/mobile/test@main
+        uses: cvch29/platform-actions/domains/mobile/ios/package/test@main
         with:
-          stack: ios
-          ios-scheme: ${{ inputs.ios-scheme }}
-          ios-sources: ${{ inputs.ios-sources }}
-          ios-tests: ${{ inputs.ios-tests }}
+          scheme: ${{ inputs.ios-scheme }}
+          sources: ${{ inputs.ios-sources }}
+          tests: ${{ inputs.ios-tests }}
           sonar-host-url: ${{ inputs.sonar-host-url }}
           sonar-allow-http: ${{ vars.SONAR_ALLOW_HTTP == 'true' }}
           sonar-token: ${{ secrets.SONAR_TOKEN }}

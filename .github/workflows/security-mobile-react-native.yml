@@ -100,12 +100,12 @@ jobs:
           technology: npm gradle
 
       - name: RN prebuild
-        uses: cvch29/platform-actions/domains/mobile/react-native/setup@main
+        uses: cvch29/platform-actions/domains/mobile/react-native/config/setup@main
         with:
           prebuild-platform: android
       - name: Setup Android
         id: android
-        uses: cvch29/platform-actions/domains/mobile/android/setup@main
+        uses: cvch29/platform-actions/domains/mobile/android/config/setup@main
         with:
           java-version: ${{ inputs.java-version }}
           working-directory: android

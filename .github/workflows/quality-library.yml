@@ -88,9 +88,9 @@ jobs:
   quality:
     name: Quality · ${{ inputs.stack }}
     outputs:
-      sonar-quality-gate: ${{ steps.sonar.outputs.sonar-quality-gate || steps.sonar-mobile.outputs.sonar-quality-gate }}
-      sonar-dashboard-url: ${{ steps.sonar.outputs.sonar-dashboard-url || steps.sonar-mobile.outputs.sonar-dashboard-url }}
-      sonar-summary: ${{ steps.sonar.outputs.sonar-summary || steps.sonar-mobile.outputs.sonar-summary }}
+      sonar-quality-gate: ${{ steps.sonar.outputs.sonar-quality-gate || steps.sonar-android.outputs.sonar-quality-gate || steps.sonar-ios.outputs.sonar-quality-gate }}
+      sonar-dashboard-url: ${{ steps.sonar.outputs.sonar-dashboard-url || steps.sonar-android.outputs.sonar-dashboard-url || steps.sonar-ios.outputs.sonar-dashboard-url }}
+      sonar-summary: ${{ steps.sonar.outputs.sonar-summary || steps.sonar-android.outputs.sonar-summary || steps.sonar-ios.outputs.sonar-summary }}
     runs-on: ${{ inputs.stack == 'ios' && inputs.macos-runner || inputs.runner }}
     timeout-minutes: 45
     permissions:
@@ -153,16 +153,25 @@ jobs:
           sonar-token: ${{ secrets.SONAR_TOKEN }}
           sonar-project-key: ${{ inputs.sonar-project-key }}
 
-      - name: Build, test and Sonar · mobile
-        id: sonar-mobile
-        if: contains(fromJSON('["android","ios"]'), inputs.stack)
-        uses: cvch29/platform-actions/domains/mobile/test@main
+      - name: Build, test and Sonar · android
+        id: sonar-android
+        if: inputs.stack == 'android'
+        uses: cvch29/platform-actions/domains/mobile/android/package/test@main
         with:
-          stack: ${{ inputs.stack }}
-          build-task: ${{ inputs.stack == 'android' && steps.task.outputs.task || '' }}
-          ios-scheme: ${{ inputs.ios-scheme }}
-          ios-sources: ${{ inputs.ios-sources }}
-          ios-tests: ${{ inputs.ios-tests }}
+          build-task: ${{ steps.task.outputs.task }}
+          sonar-host-url: ${{ inputs.sonar-host-url }}
+          sonar-allow-http: ${{ vars.SONAR_ALLOW_HTTP == 'true' }}
+          sonar-token: ${{ secrets.SONAR_TOKEN }}
+          sonar-project-key: ${{ inputs.sonar-project-key }}
+
+      - name: Build, test and Sonar · ios
+        id: sonar-ios
+        if: inputs.stack == 'ios'
+        uses: cvch29/platform-actions/domains/mobile/ios/package/test@main
+        with:
+          scheme: ${{ inputs.ios-scheme }}
+          sources: ${{ inputs.ios-sources }}
+          tests: ${{ inputs.ios-tests }}
           sonar-host-url: ${{ inputs.sonar-host-url }}
           sonar-allow-http: ${{ vars.SONAR_ALLOW_HTTP == 'true' }}
           sonar-token: ${{ secrets.SONAR_TOKEN }}

@@ -240,10 +240,10 @@ jobs:
           technology: spm
 
       - name: Setup iOS
-        uses: cvch29/platform-actions/domains/mobile/ios/setup@main
+        uses: cvch29/platform-actions/domains/mobile/ios/config/setup@main
       - name: Build IPA (App Store)
         id: ipa
-        uses: cvch29/platform-actions/domains/mobile/ios/build-release@main
+        uses: cvch29/platform-actions/domains/mobile/ios/package/build-release@main
         with:
           scheme: ${{ inputs.ios-scheme }}
           bundle-id: ${{ inputs.bundle-id }}
@@ -258,7 +258,7 @@ jobs:
       - name: Build IPA (Ad Hoc)
         id: adhoc
         if: env.HAS_ADHOC == 'true'
-        uses: cvch29/platform-actions/domains/mobile/ios/build-release@main
+        uses: cvch29/platform-actions/domains/mobile/ios/package/build-release@main
         with:
           scheme: ${{ inputs.ios-scheme }}
           bundle-id: ${{ inputs.bundle-id }}
@@ -306,13 +306,12 @@ jobs:
           done
           echo "Chaos SDK guard: los IPA de tienda y Ad Hoc no contienen mobile-chaos-sdk" >> "$GITHUB_STEP_SUMMARY"
       - name: App size
-        uses: cvch29/platform-actions/domains/mobile/app-size@main
+        uses: cvch29/platform-actions/domains/mobile/ios/package/app-size@main
         with:
           files: mobile-dist/app-appstore.ipa
       - name: Store compliance
-        uses: cvch29/platform-actions/domains/mobile/store-compliance@main
+        uses: cvch29/platform-actions/domains/mobile/ios/package/store-compliance@main
         with:
-          platform: ios
           artifact-path: mobile-dist/app-appstore.ipa
       - name: Upload binaries
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -391,7 +390,7 @@ jobs:
         id: chaos
         if: steps.chaos-project.outcome == 'success'
         continue-on-error: true
-        uses: cvch29/platform-actions/domains/mobile/ios/build-release@main
+        uses: cvch29/platform-actions/domains/mobile/ios/package/build-release@main
         with:
           scheme: ${{ inputs.ios-scheme }}
           bundle-id: ${{ inputs.bundle-id }}

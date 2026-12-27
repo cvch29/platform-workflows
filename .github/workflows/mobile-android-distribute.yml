@@ -157,7 +157,7 @@ jobs:
           path: .bin
       - name: Firebase App Distribution
         if: inputs.workflow != 'prod'
-        uses: cvch29/platform-actions/domains/mobile/distribute/firebase@main
+        uses: cvch29/platform-actions/domains/mobile/android/distribute/firebase-distribute@main
         with:
           app-id: ${{ inputs.firebase-app-id }}
           file: .bin/app-release.apk
@@ -178,7 +178,7 @@ jobs:
           if [[ -d .symbols/native ]]; then echo "path=.symbols/native" >> "$GITHUB_OUTPUT"; fi
       - name: Firebase Crashlytics
         if: inputs.crashlytics-app-id != '' && inputs.symbols-artifact != ''
-        uses: cvch29/platform-actions/domains/mobile/android/crashlytics-symbols@main
+        uses: cvch29/platform-actions/domains/mobile/android/distribute/crashlytics-symbols@main
         with:
           app-id: ${{ inputs.crashlytics-app-id }}
           mapping-path: .symbols/mapping.txt
@@ -213,7 +213,7 @@ jobs:
           name: ${{ inputs.symbols-artifact }}
           path: .symbols
       - name: Upload symbols
-        uses: cvch29/platform-actions/domains/mobile/android/dynatrace-symbols@main
+        uses: cvch29/platform-actions/domains/mobile/android/distribute/dynatrace-symbols@main
         with:
           environment-url: ${{ inputs.dynatrace-url }}
           api-token: ${{ secrets.DYNATRACE_API_TOKEN }}
@@ -255,7 +255,7 @@ jobs:
           path: .bin
       - name: Upload to Kobiton
         id: kobiton
-        uses: cvch29/platform-actions/domains/mobile/distribute/kobiton@main
+        uses: cvch29/platform-actions/domains/mobile/android/distribute/kobiton-upload@main
         with:
           file: .bin/app-release.apk
           kobiton-username: ${{ secrets.KOBITON_USERNAME }}
@@ -277,7 +277,7 @@ jobs:
       - name: Upload chaos build to Kobiton
         id: kobiton-chaos
         if: inputs.chaos-artifact != ''
-        uses: cvch29/platform-actions/domains/mobile/distribute/kobiton@main
+        uses: cvch29/platform-actions/domains/mobile/android/distribute/kobiton-upload@main
         with:
           file: ${{ steps.chaos-apk.outputs.path }}
           kobiton-username: ${{ secrets.KOBITON_USERNAME }}
@@ -314,7 +314,7 @@ jobs:
 
       - name: Play · internal
         if: inputs.workflow == 'qa'
-        uses: cvch29/platform-actions/domains/mobile/distribute/google-play@main
+        uses: cvch29/platform-actions/domains/mobile/android/distribute/google-play@main
         with:
           operation: upload
           package-name: ${{ inputs.bundle-id }}
@@ -323,7 +323,7 @@ jobs:
           aab-path: .bin/app-release.aab
       - name: Play · production
         if: inputs.workflow == 'prod'
-        uses: cvch29/platform-actions/domains/mobile/distribute/google-play@main
+        uses: cvch29/platform-actions/domains/mobile/android/distribute/google-play@main
         with:
           operation: upload
           package-name: ${{ inputs.bundle-id }}
@@ -333,7 +333,7 @@ jobs:
           rollout: ${{ inputs.play-rollout }}
       - name: Play · halt
         if: inputs.workflow == 'halt'
-        uses: cvch29/platform-actions/domains/mobile/distribute/google-play@main
+        uses: cvch29/platform-actions/domains/mobile/android/distribute/google-play@main
         with:
           operation: halt
           package-name: ${{ inputs.bundle-id }}

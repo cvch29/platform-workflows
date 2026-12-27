@@ -166,7 +166,7 @@ jobs:
           echo "::warning::Sin Firebase en iOS: falta firebase-app-id iOS o el IPA ad hoc (secret IOS_ADHOC_PROFILE_BASE64)"
       - name: Firebase App Distribution
         if: inputs.workflow != 'prod' && inputs.firebase-app-id != '' && hashFiles('.bin/app-adhoc.ipa') != ''
-        uses: cvch29/platform-actions/domains/mobile/distribute/firebase@main
+        uses: cvch29/platform-actions/domains/mobile/ios/distribute/firebase-distribute@main
         with:
           app-id: ${{ inputs.firebase-app-id }}
           file: .bin/app-adhoc.ipa
@@ -182,7 +182,7 @@ jobs:
           path: .symbols
       - name: Firebase Crashlytics
         if: inputs.crashlytics-app-id != '' && inputs.symbols-artifact != ''
-        uses: cvch29/platform-actions/domains/mobile/ios/crashlytics-symbols@main
+        uses: cvch29/platform-actions/domains/mobile/ios/distribute/crashlytics-symbols@main
         with:
           app-id: ${{ inputs.crashlytics-app-id }}
           dsyms-path: .symbols/dsyms
@@ -215,7 +215,7 @@ jobs:
           name: ${{ inputs.symbols-artifact }}
           path: .symbols
       - name: Upload symbols
-        uses: cvch29/platform-actions/domains/mobile/ios/dynatrace-symbols@main
+        uses: cvch29/platform-actions/domains/mobile/ios/distribute/dynatrace-symbols@main
         with:
           environment-url: ${{ inputs.dynatrace-url }}
           api-token: ${{ secrets.DYNATRACE_API_TOKEN }}
@@ -263,7 +263,7 @@ jobs:
           [[ -f .bin/app-adhoc.ipa ]] || { echo "::error::No existe .bin/app-adhoc.ipa: Kobiton necesita el IPA ad hoc (secret IOS_ADHOC_PROFILE_BASE64)"; exit 1; }
       - name: Upload to Kobiton
         id: kobiton
-        uses: cvch29/platform-actions/domains/mobile/distribute/kobiton@main
+        uses: cvch29/platform-actions/domains/mobile/ios/distribute/kobiton-upload@main
         with:
           file: .bin/app-adhoc.ipa
           kobiton-username: ${{ secrets.KOBITON_USERNAME }}
@@ -285,7 +285,7 @@ jobs:
       - name: Upload chaos build to Kobiton
         id: kobiton-chaos
         if: inputs.chaos-artifact != ''
-        uses: cvch29/platform-actions/domains/mobile/distribute/kobiton@main
+        uses: cvch29/platform-actions/domains/mobile/ios/distribute/kobiton-upload@main
         with:
           file: ${{ steps.chaos-ipa.outputs.path }}
           kobiton-username: ${{ secrets.KOBITON_USERNAME }}
@@ -324,7 +324,7 @@ jobs:
 
       - name: TestFlight
         if: inputs.workflow == 'qa' || inputs.workflow == 'prod' || inputs.only == 'testflight'
-        uses: cvch29/platform-actions/domains/mobile/distribute/app-store@main
+        uses: cvch29/platform-actions/domains/mobile/ios/distribute/app-store@main
         with:
           operation: testflight
           bundle-id: ${{ inputs.bundle-id }}
@@ -334,7 +334,7 @@ jobs:
           ipa-path: .bin/app-appstore.ipa
       - name: App Store release
         if: inputs.workflow == 'prod'
-        uses: cvch29/platform-actions/domains/mobile/distribute/app-store@main
+        uses: cvch29/platform-actions/domains/mobile/ios/distribute/app-store@main
         with:
           operation: submit
           bundle-id: ${{ inputs.bundle-id }}
@@ -345,7 +345,7 @@ jobs:
           build-number: ${{ inputs.build-number }}
       - name: App Store pause
         if: inputs.workflow == 'halt'
-        uses: cvch29/platform-actions/domains/mobile/distribute/app-store@main
+        uses: cvch29/platform-actions/domains/mobile/ios/distribute/app-store@main
         with:
           operation: pause
           bundle-id: ${{ inputs.bundle-id }}
