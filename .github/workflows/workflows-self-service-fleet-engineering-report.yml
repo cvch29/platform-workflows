@@ -49,8 +49,8 @@ jobs:
         run: |
           set -euo pipefail
           LIST=$(bash "$GITHUB_API_SH" --paginate "orgs/$ORG/properties/values?per_page=100" \
-            --jq '.[] | select(any(.properties[]; .property_name == "family" and (.value == "backend-ms" or .value == "backend-fun" or .value == "mobile" or .value == "library"))) | .repository_name' | sort -u | paste -sd, -)
-          [[ -n "$LIST" ]] || { echo "::error::Ningún repositorio tiene la custom property family"; exit 1; }
+            --jq '.[] | select(any(.properties[]; .property_name == "dominio" and (.value == "backend-ms" or .value == "backend-fun" or .value == "backend-api" or .value == "mobile" or .value == "library"))) | .repository_name' | sort -u | paste -sd, -)
+          [[ -n "$LIST" ]] || { echo "::error::Ningún repositorio tiene la custom property dominio"; exit 1; }
           echo "list=$LIST" >> "$GITHUB_OUTPUT"
       - name: DORA
         id: dora

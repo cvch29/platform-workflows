@@ -48,7 +48,7 @@ jobs:
 """
 
 
-def validation_job(job, family, stack=None, extra=''):
+def validation_job(job, dominio, stack=None, extra=''):
     """Job ÚNICO de validación: contexto + configuración + ejecutor + environments + versión (+ readiness en prod)."""
     s = f"\n      stack: {stack}" if isinstance(stack, str) else ''
     return f"""  validation:
@@ -60,7 +60,7 @@ def validation_job(job, family, stack=None, extra=''):
     uses: {wf('shared-validation')}
     with:
       workflow: {job}
-      family: {family}{s}
+      dominio: {dominio}{s}
       service-name: {E('inputs.service-name')}
 {extra}    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 """
@@ -506,7 +506,7 @@ def pr_gate_job(needs):
 
 
 ms_pr = header(f"{NAMES['aks']}-pr", MS_PR_TASK_IN + PR_COMMON_IN + OPENAPI_IN) \
-    + validation_job('pr', 'ms') + PR_LINT_JOB \
+    + validation_job('pr', 'backend-ms') + PR_LINT_JOB \
     + ms_quality_job(cond=APP_CHANGED) \
     + security_job('security-backend-ms', f"      stack: {C('stack')}\n") + API_CONTRACT_JOB \
     + pr_gate_job(['validation', 'pr-lint', 'quality', 'security'])
@@ -530,13 +530,13 @@ FN_PR_BUILD = f"""
       sonar-project-key: {C('sonar-project-key')}
 {secrets_block(SONAR + ARTIFACT)}"""
 fn_pr = header(f"{NAMES['fn']}-pr", FN_PR_TASK_IN + PR_COMMON_IN + OPENAPI_IN) \
-    + validation_job('pr', 'fn') + PR_LINT_JOB + FN_PR_BUILD \
+    + validation_job('pr', 'backend-fun') + PR_LINT_JOB + FN_PR_BUILD \
     + security_job('security-backend-fun') + API_CONTRACT_JOB \
     + pr_gate_job(['validation', 'pr-lint', 'quality', 'security'])
 open(f"{OUT}/{NAMES['fn']}-pr.yml", 'w').write(pr_after_lint(fn_pr))
 
 
-ms_dev = header(f"{NAMES['aks']}-dev", MS_IN) + validation_job('dev', 'ms') \
+ms_dev = header(f"{NAMES['aks']}-dev", MS_IN) + validation_job('dev', 'backend-ms') \
     + ms_build_job(E('needs.validation.outputs.tag'), environments='dev', cond=APP_CHANGED) \
     + ms_deploy_job('deploy-dev', 'Deploy dev', 'dev', '[validation, build]', E('needs.validation.outputs.tag'), 'AZURE_CLIENT_ID_DEV') \
     + api_publish_job('api-dev', 'dev', '[validation, deploy-dev]', f"http://{C('service-name')}.{E('inputs.namespace')}.svc.cluster.local:{E('inputs.service-port')}", E('needs.validation.outputs.tag'), 'AZURE_CLIENT_ID_DEV') \
@@ -551,7 +551,7 @@ ms_rel_in = MS_IN + REL_EXTRA + inp('qa-base-url', 'URL https del servicio en qa
     + inp('chaos-probe-path', 'Endpoint de negocio a mantener durante el caos.', req=False, default='/actuator/health/readiness') \
     + inp('chaos-experiments', 'Lista JSON de plantillas Litmus.', req=False, default='["experiments/web-api/pod-delete.yaml","experiments/web-api/pod-cpu-hog.yaml","experiments/web-api/pod-network-latency.yaml"]')
 ms_rel = header(f"{NAMES['aks']}-qa", ms_rel_in) \
-    + validation_job('qa', 'ms') \
+    + validation_job('qa', 'backend-ms') \
     + ms_build_job(E('needs.validation.outputs.tag'), environments='qa prod', job='release') \
     + tag_rc_job('[validation, build]', 'build-info-ms', 'assets') \
     + ms_deploy_job('deploy-qa', 'Deploy qa', 'qa', '[validation, tag-rc]', E('needs.validation.outputs.tag'), 'AZURE_CLIENT_ID_QA') \
@@ -587,16 +587,16 @@ PROD_RELEASE_IN = (inp('release-tag', 'Versión certificada por QA a desplegar (
 PROD_COMMON_IN = PROD_RELEASE_IN + inp('backmerge-to', 'Rama destino del back-merge tras liberar (GitFlow: develop).', req=False, default='')
 
 
-def prod_validation(family, stack=None):
+def prod_validation(dominio, stack=None):
     """prod: la validación incluye el release readiness de vX.Y.Z (certificada por QA, Release en pre-release de la App,
     rc de origen y, en GitFlow, integrada en main) → final-tag y rc-tag."""
-    return validation_job('prod', family, stack=stack, extra=f"""      release-tag: {E('inputs.release-tag')}
+    return validation_job('prod', dominio, stack=stack, extra=f"""      release-tag: {E('inputs.release-tag')}
       require-merged-to: {E('inputs.require-merged-to')}
 """)
 
 
-def rollback_validation(family, env_expr=None):
-    return validation_job('rollback', family, stack=False, extra=f"""      environment: {env_expr or E('inputs.environment')}
+def rollback_validation(dominio, env_expr=None):
+    return validation_job('rollback', dominio, stack=False, extra=f"""      environment: {env_expr or E('inputs.environment')}
       reason: {E('inputs.reason')}
 """)
 
@@ -738,7 +738,7 @@ def backmerge_job(needs):
 ms_prod_in = MS_BUILD_TASK_IN + PROD_COMMON_IN + APP_CONFIG_IN + inp('namespace', 'Namespace del servicio en AKS.') \
     + inp('service-port', 'Puerto del Service.', 'number', False, '8080') + inp('test-suite', 'Suite Karate (vacío = service-name).', req=False, default='') \
     + inp('openapi-path', 'Contrato OpenAPI (vacío = sin APIM).', req=False, default='') + inp('api-path', 'Sufijo público en APIM.', req=False, default='')
-ms_prod = header(f"{NAMES['aks']}-prod", ms_prod_in) + prod_validation('ms') + contracts_job('check') \
+ms_prod = header(f"{NAMES['aks']}-prod", ms_prod_in) + prod_validation('backend-ms') + contracts_job('check') \
     + ms_build_job(E('needs.validation.outputs.final-tag'), environments='prod', ref=E('needs.validation.outputs.final-tag'), job='prod') \
     + approval_job('[validation, contracts-check, build]', f"prod {C('service-name')} {C('final-tag')}") \
     + change_open_job('[validation, approval]') \
@@ -752,7 +752,7 @@ ms_rb_in = (inp('environment', 'Ambiente a revertir (dev | qa | prod).') + inp('
             + inp('reason', 'Motivo del rollback (incidente / ticket).') + inp('service-name', 'Nombre del servicio (vacío = repositorio).', req=False, default='')
             + inp('namespace', 'Namespace en AKS.') + inp('service-port', 'Puerto del Service.', 'number', False, '8080')
             + inp('test-suite', 'Suite Karate (vacío = service-name).', req=False, default=''))
-ms_rb = header(f"{NAMES['aks']}-rollback", ms_rb_in) + rollback_validation('ms') + f"""
+ms_rb = header(f"{NAMES['aks']}-rollback", ms_rb_in) + rollback_validation('backend-ms') + f"""
   resolve:
     name: Resolve version
     needs: validation
@@ -846,7 +846,7 @@ def ocp_deploy_job(jid, env, needs, tag_expr, change='deploy', cond=None):
 
 OCP_IN = MS_IN.replace('Namespace del servicio en AKS.', 'Proyecto (namespace) del servicio en OCP.')
 ocp_dev = header(f"{NAMES['ocp']}-dev", OCP_IN) \
-    + validation_job('dev', 'ms') \
+    + validation_job('dev', 'backend-ms') \
     + ms_build_job(E('needs.validation.outputs.tag'), environments='dev', cond=APP_CHANGED, target='ocp') \
     + ocp_deploy_job('deploy-dev', 'dev', '[validation, build]', E('needs.validation.outputs.tag')) \
     + CHERRY_PICK_JOB
@@ -854,7 +854,7 @@ open(f"{OUT}/{NAMES['ocp']}-dev.yml", 'w').write(ocp_dev)
 
 ocp_rel_in = OCP_IN + inp('qa-base-url', 'URL https del servicio en qa (DAST).')
 ocp_rel = header(f"{NAMES['ocp']}-qa", ocp_rel_in) \
-    + validation_job('qa', 'ms') \
+    + validation_job('qa', 'backend-ms') \
     + ms_build_job(E('needs.validation.outputs.tag'), environments='qa prod', target='ocp', job='release') \
     + tag_rc_job('[validation, build]', 'build-info-ms', 'assets') \
     + ocp_deploy_job('deploy-qa', 'qa', '[validation, tag-rc]', E('needs.validation.outputs.tag')) \
@@ -865,7 +865,7 @@ open(f"{OUT}/{NAMES['ocp']}-qa.yml", 'w').write(ocp_rel)
 
 ocp_prod_in = MS_BUILD_TASK_IN + PROD_COMMON_IN + APP_CONFIG_IN + inp('namespace', 'Proyecto (namespace) del servicio en OCP.') \
     + inp('service-port', 'Puerto del Service.', 'number', False, '8080') + inp('test-suite', 'Suite Karate (vacío = service-name).', req=False, default='')
-ocp_prod = header(f"{NAMES['ocp']}-prod", ocp_prod_in) + prod_validation('ms') + contracts_job('check') \
+ocp_prod = header(f"{NAMES['ocp']}-prod", ocp_prod_in) + prod_validation('backend-ms') + contracts_job('check') \
     + ms_build_job(E('needs.validation.outputs.final-tag'), environments='prod', target='ocp', ref=E('needs.validation.outputs.final-tag'), job='prod') \
     + approval_job('[validation, contracts-check, build]', f"prod {C('service-name')} {C('final-tag')}") \
     + change_open_job('[validation, approval]') \
@@ -878,7 +878,7 @@ ocp_rb_in = (inp('environment', 'Ambiente a revertir (dev | qa | prod).') + inp(
              + inp('reason', 'Motivo del rollback (incidente / ticket).') + inp('service-name', 'Nombre del servicio (vacío = repositorio).', req=False, default='')
              + inp('namespace', 'Proyecto (namespace) en OCP.') + inp('service-port', 'Puerto del Service.', 'number', False, '8080')
              + inp('test-suite', 'Suite Karate (vacío = service-name).', req=False, default=''))
-ocp_rb = header(f"{NAMES['ocp']}-rollback", ocp_rb_in) + rollback_validation('ms') \
+ocp_rb = header(f"{NAMES['ocp']}-rollback", ocp_rb_in) + rollback_validation('backend-ms') \
     + approval_job('validation', f"rollback {E('inputs.environment')} {C('service-name')} {E('inputs.target-version')}", E("inputs.environment == 'prod' && 'prod-approval' || ''")) \
     + ocp_deploy_job('rollback', E('inputs.environment'), '[validation, approval]', E('inputs.target-version'), change='rollback')
 open(f"{OUT}/{NAMES['ocp']}-rollback.yml", 'w').write(ocp_rb)
@@ -941,7 +941,7 @@ def fn_build_job(version_expr, cond=None, job='dev'):
 
 
 fn_dev = header(f"{NAMES['fn']}-dev", FN_IN) \
-    + validation_job('dev', 'fn') \
+    + validation_job('dev', 'backend-fun') \
     + fn_build_job(E('needs.validation.outputs.tag'), cond=APP_CHANGED) \
     + fn_deploy_job('deploy-dev', 'dev', '[validation, build]', E('needs.validation.outputs.tag'), 'artifact', 'AZURE_CLIENT_ID_DEV') \
     + api_publish_job('api-dev', 'dev', '[validation, deploy-dev]', E('needs.deploy-dev.outputs.url'), E('needs.validation.outputs.tag'), 'AZURE_CLIENT_ID_DEV') \
@@ -951,7 +951,7 @@ open(f"{OUT}/{NAMES['fn']}-dev.yml", 'w').write(fn_dev)
 
 fn_rel_in = FN_IN + REL_EXTRA
 fn_rel = header(f"{NAMES['fn']}-qa", fn_rel_in) \
-    + validation_job('qa', 'fn') \
+    + validation_job('qa', 'backend-fun') \
     + fn_build_job(E('needs.validation.outputs.tag'), job='release') \
     + tag_rc_job('[validation, build]', 'function-package', 'assets') \
     + fn_deploy_job('deploy-qa', 'qa', '[validation, tag-rc]', E('needs.validation.outputs.tag'), 'artifact', 'AZURE_CLIENT_ID_QA') \
@@ -965,7 +965,7 @@ open(f"{OUT}/{NAMES['fn']}-qa.yml", 'w').write(fn_rel)
 
 fn_prod_in = PROD_COMMON_IN + inp('test-suite', 'Suite Karate (vacío = service-name).', req=False, default='') \
     + inp('openapi-path', 'Contrato OpenAPI (vacío = sin APIM).', req=False, default='') + inp('api-path', 'Sufijo público en APIM.', req=False, default='')
-fn_prod = header(f"{NAMES['fn']}-prod", fn_prod_in) + prod_validation('fn', stack=False) \
+fn_prod = header(f"{NAMES['fn']}-prod", fn_prod_in) + prod_validation('backend-fun', stack=False) \
     + approval_job('validation', f"prod {C('service-name')} {C('final-tag')}") + change_open_job('[validation, approval]') \
     + fn_deploy_job('deploy-prod', 'prod', '[validation, change-open]', E('needs.validation.outputs.final-tag'), 'release', None) \
     + api_publish_job('api-prod', 'prod', '[validation, deploy-prod]', E('needs.deploy-prod.outputs.url'), E('needs.validation.outputs.final-tag'), None) \
@@ -976,7 +976,7 @@ open(f"{OUT}/{NAMES['fn']}-prod.yml", 'w').write(fn_prod)
 fn_rb_in = (inp('environment', 'Ambiente a revertir (dev | qa | prod).') + inp('target-version', 'Tag liberado a redesplegar (vacío en prod = swap inmediato a la versión anterior).', req=False, default='')
             + inp('reason', 'Motivo del rollback (incidente / ticket).') + inp('service-name', 'Nombre del servicio (vacío = repositorio).', req=False, default='')
             + inp('test-suite', 'Suite Karate (vacío = service-name).', req=False, default=''))
-fn_rb = header(f"{NAMES['fn']}-rollback", fn_rb_in) + rollback_validation('fn') + f"""
+fn_rb = header(f"{NAMES['fn']}-rollback", fn_rb_in) + rollback_validation('backend-fun') + f"""
   resolve:
     name: Resolve mode
     needs: validation
@@ -1067,7 +1067,7 @@ def api_deploy_job(jid, env, needs, version_expr, client, ref='', change='deploy
 api_pr = header(f"{NAMES['api']}-pr", API_DIR_IN
                 + inp('allow-breaking', 'Permitir breaking changes en el contrato (solo con versión MAJOR planificada).', 'boolean', False, 'false')
                 + PR_COMMON_IN) \
-    + validation_job('pr', 'api', stack=API_STACK) + PR_LINT_JOB + f"""
+    + validation_job('pr', 'backend-api', stack=API_STACK) + PR_LINT_JOB + f"""
   quality:
     name: Quality
     needs: [validation, pr-lint]
@@ -1084,19 +1084,19 @@ api_pr = header(f"{NAMES['api']}-pr", API_DIR_IN
 open(f"{OUT}/{NAMES['api']}-pr.yml", 'w').write(api_pr)
 
 api_dev = header(f"{NAMES['api']}-dev", API_IN) \
-    + validation_job('dev', 'api', stack=API_STACK) \
+    + validation_job('dev', 'backend-api', stack=API_STACK) \
     + api_deploy_job('deploy-dev', 'dev', 'validation', C('tag'), 'AZURE_CLIENT_ID_DEV', cond=APP_CHANGED) \
     + CHERRY_PICK_JOB
 open(f"{OUT}/{NAMES['api']}-dev.yml", 'w').write(api_dev)
 
 api_rel = header(f"{NAMES['api']}-qa", API_IN) \
-    + validation_job('qa', 'api', stack=API_STACK) \
+    + validation_job('qa', 'backend-api', stack=API_STACK) \
     + tag_rc_job('validation') \
     + api_deploy_job('deploy-qa', 'qa', '[validation, tag-rc]', C('tag'), 'AZURE_CLIENT_ID_QA') \
     + qa_signoff_job('package', '[validation, deploy-qa]', None)
 open(f"{OUT}/{NAMES['api']}-qa.yml", 'w').write(api_rel)
 
-api_prod = header(f"{NAMES['api']}-prod", PROD_COMMON_IN + API_DIR_IN + API_KEEP_IN) + prod_validation('api', stack=False) \
+api_prod = header(f"{NAMES['api']}-prod", PROD_COMMON_IN + API_DIR_IN + API_KEEP_IN) + prod_validation('backend-api', stack=False) \
     + approval_job('validation', f"prod {C('service-name')} {C('final-tag')}") + change_open_job('[validation, approval]') \
     + api_deploy_job('deploy-prod', 'prod', '[validation, change-open]', C('final-tag'), None, ref=C('final-tag')) \
     + publish_job('package', '[validation, deploy-prod]', "needs.deploy-prod.result == 'success'") + change_close_job(['deploy-prod']) \
@@ -1107,7 +1107,7 @@ api_rb_in = (inp('environment', 'Ambiente a revertir (dev | qa | prod).')
              + inp('target-version', 'Versión a volver a publicar (prod: vX.Y.Z liberada; qa: vX.Y.Z o rc; dev: también dev). Si su revisión sigue en APIM solo se marca como actual.')
              + inp('reason', 'Motivo del rollback (incidente / ticket).') + inp('service-name', 'Nombre del servicio (vacío = repositorio).', req=False, default='')
              + API_DIR_IN + API_KEEP_IN)
-api_rb = header(f"{NAMES['api']}-rollback", api_rb_in) + rollback_validation('api') \
+api_rb = header(f"{NAMES['api']}-rollback", api_rb_in) + rollback_validation('backend-api') \
     + approval_job('validation', f"rollback {E('inputs.environment')} {C('service-name')} {E('inputs.target-version')}", E("inputs.environment == 'prod' && 'prod-approval' || ''")) \
     + api_deploy_job('rollback', E('inputs.environment'), '[validation, approval]', E('inputs.target-version'), None,
                      ref=E('inputs.target-version'), change='rollback').replace(

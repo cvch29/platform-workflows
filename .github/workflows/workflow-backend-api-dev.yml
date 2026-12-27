@@ -37,7 +37,7 @@ jobs:
     uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
     with:
       workflow: dev
-      family: api
+      dominio: backend-api
       stack: openapi
       service-name: ${{ inputs.service-name }}
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)

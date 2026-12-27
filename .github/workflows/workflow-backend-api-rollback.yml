@@ -49,7 +49,7 @@ jobs:
     uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
     with:
       workflow: rollback
-      family: api
+      dominio: backend-api
       service-name: ${{ inputs.service-name }}
       environment: ${{ inputs.environment }}
       reason: ${{ inputs.reason }}

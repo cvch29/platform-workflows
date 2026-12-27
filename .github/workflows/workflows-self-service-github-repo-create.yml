@@ -11,12 +11,12 @@ on:
         description: "Squad dueño (kebab-case)."
         type: string
         required: true
-      family:
-        description: "Familia del componente. Valores: backend-ms | backend-fun | mobile | library | infra."
+      dominio:
+        description: "Dominio del componente. Valores: backend-ms | backend-fun | backend-api | mobile | library | infra."
         type: string
         required: true
       stack:
-        description: "Stack (backend-ms: java|nodejs|golang · backend-fun: python · mobile: android|ios|react-native · library: java|nodejs|golang|python · infra: terraform). Valores: java | nodejs | golang | python | android | ios | react-native | terraform."
+        description: "Stack del dominio (backend-ms: java|nodejs|golang · backend-fun: python · backend-api: openapi · mobile: android|ios|react-native · library: maven|gradle|npm|android|ios · infra: terraform|none)."
         type: string
         required: true
       name:
@@ -97,7 +97,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           ORG: ${{ needs.config.outputs.organization }}
-          FAMILY: ${{ inputs.family }}
+          DOMINIO: ${{ inputs.dominio }}
           STACK: ${{ inputs.stack }}
           NAME: ${{ inputs.name }}
           USE_TEMPLATE: ${{ inputs.use-template }}
@@ -105,20 +105,21 @@ jobs:
         run: |
           set -euo pipefail
           github_api() { bash "$GITHUB_API_SH" "$@"; }
-          case "$FAMILY" in
+          case "$DOMINIO" in
             backend-ms)  PREFIX=ms;  STACKS='java|nodejs|golang' ;;
             backend-fun) PREFIX=fn;  STACKS='python' ;;
+            backend-api) PREFIX=api; STACKS='openapi' ;;
             mobile)      PREFIX=app; STACKS='android|ios|react-native' ;;
-            library)     PREFIX=lib; STACKS='java|nodejs|golang|python' ;;
-            infra)       PREFIX=iac; STACKS='terraform' ;;
-            *) echo "::error::family inválida"; exit 1 ;;
+            library)     PREFIX=lib; STACKS='maven|gradle|npm|android|ios' ;;
+            infra)       PREFIX=iac; STACKS='terraform|none' ;;
+            *) echo "::error::dominio inválido"; exit 1 ;;
           esac
-          [[ "$STACK" =~ ^($STACKS)$ ]] || { echo "::error::$STACK no es un stack válido para $FAMILY ($STACKS)"; exit 1; }
+          [[ "$STACK" =~ ^($STACKS)$ ]] || { echo "::error::$STACK no es un stack válido para $DOMINIO ($STACKS)"; exit 1; }
           [[ "$NAME" =~ ^[a-z][a-z0-9-]{1,40}[a-z0-9]$ ]] || { echo "::error::name inválido (kebab-case, 3-42)"; exit 1; }
           [[ "$NAME" != "$PREFIX"-* ]] || { echo "::error::No incluyas el prefijo $PREFIX- en name: se agrega solo"; exit 1; }
           REPO="$PREFIX-$NAME"; TEMPLATE=""
           if [[ "$USE_TEMPLATE" == "true" ]]; then
-            CANDIDATE="$ORG/${TEMPLATE_PREFIX}${FAMILY}-${STACK}"
+            CANDIDATE="$ORG/${TEMPLATE_PREFIX}${DOMINIO}-${STACK}"
             if [[ "$(github_api "repos/$CANDIDATE" --jq '.is_template' 2>/dev/null || true)" == "true" ]]; then TEMPLATE="$CANDIDATE"
             else echo "::warning::No hay template $CANDIDATE: se crea un repositorio vacío"; fi
           fi
@@ -213,7 +214,7 @@ jobs:
           template-repository: ${{ needs.authorize.outputs.template }}
           tribu: ${{ needs.authorize.outputs.tribu }}
           squad: ${{ needs.authorize.outputs.squad }}
-          family: ${{ inputs.family }}
+          dominio: ${{ inputs.dominio }}
           stack: ${{ inputs.stack }}
           branching-strategy: ${{ inputs.branching-strategy }}
           admin-team: ${{ needs.config.outputs.admin-team }}
@@ -241,7 +242,7 @@ jobs:
         if: ${{ !inputs.dry-run }}
         env:
           URL: ${{ steps.repo.outputs.url }}
-          FAMILY: ${{ inputs.family }}
+          DOMINIO: ${{ inputs.dominio }}
           BRANCHING: ${{ inputs.branching-strategy }}
           REQUESTER: ${{ needs.authorize.outputs.requester }}
         run: |
@@ -251,7 +252,7 @@ jobs:
             echo
             [[ "$BRANCHING" == "tbd" ]] || echo "- Crear la rama \`develop\` desde \`main\` (GitFlow) — ya está protegida por el ruleset."
             echo "- Habilitar el repo en los secrets/vars de organización de la plataforma (\"selected repositories\")."
-            case "$FAMILY" in
+            case "$DOMINIO" in
               backend-ms)  echo "- Registrar el servicio en platform-gitops-aks: \`envs/<env>/<servicio>/{app.yaml,values.yaml}\` y su namespace en el AppProject." ;;
               backend-fun) echo "- Crear las Function Apps \`func-<servicio>-{dev,qa,prod}\` (slot \`staging\` en prod) y sus federated credentials." ;;
               mobile)      echo "- Registrar la app en Firebase / Play Console / App Store Connect y cargar los secretos de firma." ;;

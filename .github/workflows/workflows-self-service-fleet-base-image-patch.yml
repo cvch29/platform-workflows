@@ -15,18 +15,18 @@ on:
         description: "Motivo: CVE / ticket (queda en CHANGELOG y commit)."
         type: string
         required: true
-      family:
-        description: "Selector: familia. Valores: cualquiera | backend-ms | backend-fun | mobile | library | infra."
+      dominio:
+        description: "Selector: dominio. Valores: cualquiera | backend-ms | backend-fun | backend-api | mobile | library | infra."
         type: string
         required: false
         default: "backend-ms"
       stack:
-        description: "Selector: stack. Valores: cualquiera | java | nodejs | golang | python | android | ios | react-native | terraform."
+        description: "Selector: stack. Valores: cualquiera | java | nodejs | golang | python | android | ios | react-native | maven | gradle | npm | openapi | terraform."
         type: string
         required: false
         default: "java"
       repositories:
-        description: "Lista explícita de repos (coma). Reemplaza a family/stack (ola piloto)."
+        description: "Lista explícita de repos (coma). Reemplaza a dominio/stack (ola piloto)."
         type: string
         required: false
         default: ""
@@ -99,7 +99,7 @@ jobs:
           image: ${{ inputs.image }}
           digest: ${{ inputs.digest }}
           reason: ${{ inputs.reason }}
-          family: ${{ inputs.family != 'cualquiera' && inputs.family || '' }}
+          dominio: ${{ inputs.dominio != 'cualquiera' && inputs.dominio || '' }}
           stack: ${{ inputs.stack != 'cualquiera' && inputs.stack || '' }}
           repositories: ${{ inputs.repositories }}
           exclude: ${{ inputs.exclude }}

@@ -15,12 +15,12 @@ on:
         description: "Squad dueño (kebab-case)."
         type: string
         required: true
-      family:
-        description: "Familia del componente. Valores: backend-ms | backend-fun | mobile | library | infra."
+      dominio:
+        description: "Dominio del componente. Valores: backend-ms | backend-fun | backend-api | mobile | library | infra."
         type: string
         required: true
       stack:
-        description: "Stack (backend-ms: java|nodejs|golang · backend-fun: python · mobile: android|ios|react-native · library: java|nodejs|golang|python · infra: terraform). Valores: java | nodejs | golang | python | android | ios | react-native | terraform."
+        description: "Stack del dominio (backend-ms: java|nodejs|golang · backend-fun: python · backend-api: openapi · mobile: android|ios|react-native · library: maven|gradle|npm|android|ios · infra: terraform|none)."
         type: string
         required: true
       branching-strategy:
@@ -67,22 +67,23 @@ jobs:
       - name: Validate inputs
         env:
           REPO: ${{ inputs.repository }}
-          FAMILY: ${{ inputs.family }}
+          DOMINIO: ${{ inputs.dominio }}
           STACK: ${{ inputs.stack }}
           BRANCHING: ${{ inputs.branching-strategy }}
         run: |
           set -euo pipefail
           [[ "$REPO" =~ ^[A-Za-z0-9_.-]{1,100}$ ]] || { echo "::error::repository inválido"; exit 1; }
-          case "$FAMILY" in
+          case "$DOMINIO" in
             backend-ms)  STACKS='java|nodejs|golang' ;;
             backend-fun) STACKS='python' ;;
+            backend-api) STACKS='openapi' ;;
             mobile)      STACKS='android|ios|react-native' ;;
-            library)     STACKS='java|nodejs|golang|python' ;;
-            infra)       STACKS='terraform' ;;
-            *) echo "::error::family inválida"; exit 1 ;;
+            library)     STACKS='maven|gradle|npm|android|ios' ;;
+            infra)       STACKS='terraform|none' ;;
+            *) echo "::error::dominio inválido"; exit 1 ;;
           esac
-          [[ "$STACK" =~ ^($STACKS)$ ]] || { echo "::error::$STACK no es un stack válido para $FAMILY ($STACKS)"; exit 1; }
-          [[ "$FAMILY" != "library" || "$BRANCHING" == "tbd" ]] || { echo "::error::Las librerías solo soportan tbd"; exit 1; }
+          [[ "$STACK" =~ ^($STACKS)$ ]] || { echo "::error::$STACK no es un stack válido para $DOMINIO ($STACKS)"; exit 1; }
+          [[ "$DOMINIO" != "library" || "$BRANCHING" == "tbd" ]] || { echo "::error::Las librerías solo soportan tbd"; exit 1; }
 
       - name: Token (administración del repo y equipos)
         id: token
@@ -133,7 +134,7 @@ jobs:
           visibility: ""
           tribu: ${{ steps.owner.outputs.tribu }}
           squad: ${{ steps.owner.outputs.squad }}
-          family: ${{ inputs.family }}
+          dominio: ${{ inputs.dominio }}
           stack: ${{ inputs.stack }}
           branching-strategy: ${{ inputs.branching-strategy }}
           admin-team: ${{ needs.config.outputs.admin-team }}

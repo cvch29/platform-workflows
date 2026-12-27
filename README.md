@@ -21,7 +21,7 @@ GitHub no admite subcarpetas en `.github/workflows`; el dominio va como prefijo 
 
 Nombre: `workflow-<familia>-<etapa>.yml`, etapa = `pr | dev | qa | prod | rollback` (39 orquestadores; library tiene pr, dev, qa y prod, sin rollback):
 
-| Familia | Stacks | Destino | Seguridad (PR) |
+| Orquestador | Stacks | Destino | Seguridad (PR) |
 |---|---|---|---|
 | `workflow-backend-ms-aks-*` | java · nodejs · golang (custom property `stack`) | AKS (Helm + Argo) | `security-backend-ms` |
 | `workflow-backend-ms-ocp-*` | java · nodejs · golang (custom property `stack`) | OpenShift · **esqueleto**: el deploy (`backend-ms-ocp-deploy`) falla con un aviso hasta definirlo | `security-backend-ms` |
@@ -59,12 +59,12 @@ workflow-prod.yml     manual, release-tag vX.Y.Z (o "Use workflow from" = el tag
 
 ### `validation` (`shared-validation.yml`)
 
-Un solo job, el único que lee `vars.*` y comprueba secretos. Recibe `workflow` (`pr | dev | qa | prod | rollback`; `qa` es el release candidate), la `family` que atiende el orquestador (`ms | fn | api | mobile | library`), el `stack` solo en orquestadores de stack fijo (mobile, api), `service-name` y, según la etapa, `environment`/`reason` (rollback) o `release-tag`/`require-merged-to` (prod).
+Un solo job, el único que lee `vars.*` y comprueba secretos. Recibe `workflow` (`pr | dev | qa | prod | rollback`; `qa` es el release candidate), el `dominio` que atiende el orquestador (`backend-ms | backend-fun | backend-api | mobile | library`), `service-name` y, según la etapa, `environment`/`reason` (rollback) o `release-tag`/`require-merged-to` (prod).
 
 | Paso | Qué valida / resuelve |
 |---|---|
-| Custom properties | Primer paso, en todos los jobs: `shared/repo-properties` lee las custom properties del repo, las muestra en el summary y las expone como outputs (`properties` en JSON). `family` (`backend-ms | backend-fun | backend-api | mobile | library`) debe coincidir con el orquestador llamado y `stack` debe ser válido para esa familia; los jobs usan `needs.validation.outputs.stack`. PR, dev y release toman la estrategia de ramas de la propiedad `branching` (`tbd \| gitflow`; librerías solo `tbd`) |
-| Contexto | Evento y rama por etapa y estrategia (TBD `main` · GitFlow `develop`; `release/*`, `hotfix/*`), stack válido para la familia → **ambiente** (`dev`, `qa`, `prod` o el del rollback), etiqueta `pr-N \| nightly-N \| manual-N`, versión esperada y hotfix |
+| Custom properties | Primer paso, en todos los jobs: `shared/repo-properties` lee las custom properties del repo, las muestra en el summary y las expone como outputs (`properties` en JSON). `dominio` (`backend-ms | backend-fun | backend-api | mobile | library`) debe coincidir con el orquestador llamado y `stack` debe ser válido para ese dominio; los jobs usan `needs.validation.outputs.stack`. PR, dev y release toman la estrategia de ramas de la propiedad `branching` (`tbd \| gitflow`; librerías solo `tbd`) |
+| Contexto | Evento y rama por etapa y estrategia (TBD `main` · GitFlow `develop`; `release/*`, `hotfix/*`), stack válido para el dominio → **ambiente** (`dev`, `qa`, `prod` o el del rollback), etiqueta `pr-N \| nightly-N \| manual-N`, versión esperada y hotfix |
 | Configuración | Sonar, ACR, AKS y Functions **del ambiente destino** (y de los tres), APIM, Firebase, **runner** (`RUNNER_LINUX`, `MACOS_RUNNER`), refs de repos de plataforma; falla si falta un secreto requerido por la familia |
 | Ejecutor | `shared/actor-validate`: push → permiso write/maintain/admin; `workflow_dispatch`, prod y rollback → miembro de un equipo de la tribu dueña (`<tribu>-dev`, `-dev-lt` o `-qa`, desde la custom property o topic `tribu`), de `PLATFORM_OPERATOR_TEAM` (`operator-glb`) o de `PLATFORM_ADMIN_TEAM` (`devsecops-glb`); bots solo de `PIPELINE_TRUSTED_BOTS` o el de la App de pipelines (cherry-pick directo, merges automáticos), y nunca en prod/rollback; `schedule` = sistema |
 | Environments | Existe el GitHub Environment destino (release: `qa` y `release-approval`; prod: `prod` y `prod-approval`) |

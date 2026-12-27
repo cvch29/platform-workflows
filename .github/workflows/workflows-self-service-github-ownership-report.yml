@@ -51,15 +51,15 @@ jobs:
           PROPS=$(github_api --paginate "orgs/$ORG/properties/values?per_page=100" --jq '.[] | {repo: .repository_name,
                   tribu: ([.properties[] | select(.property_name == "tribu") | .value][0] // ""),
                   squad: ([.properties[] | select(.property_name == "squad") | .value][0] // ""),
-                  family: ([.properties[] | select(.property_name == "family") | .value][0] // ""),
+                  dominio: ([.properties[] | select(.property_name == "dominio") | .value][0] // ""),
                   stack: ([.properties[] | select(.property_name == "stack") | .value][0] // "")}' | jq -s .)
           has_team() { jq -e --arg s "$1" 'any(.[]; .slug == $s)' <<<"$TEAMS" >/dev/null; }
           echo "tipo,objeto,hallazgo" > report/findings.csv
-          echo "repositorio,tribu,squad,familia,stack" > report/ownership.csv
+          echo "repositorio,tribu,squad,dominio,stack" > report/ownership.csv
           TRIBUS=()
           while read -r repo; do
             [[ -n "$repo" && "$repo" != platform-* && "$repo" != template-* && "$repo" != .github ]] || continue
-            read -r T S F K <<<"$(jq -r --arg r "$repo" '(map(select(.repo == $r))[0] // {}) | [.tribu, .squad, .family, .stack] | map(if (. // "") == "" then "-" else . end) | join(" ")' <<<"$PROPS")"
+            read -r T S F K <<<"$(jq -r --arg r "$repo" '(map(select(.repo == $r))[0] // {}) | [.tribu, .squad, .dominio, .stack] | map(if (. // "") == "" then "-" else . end) | join(" ")' <<<"$PROPS")"
             echo "$repo,${T/#-/},${S/#-/},${F/#-/},${K/#-/}" >> report/ownership.csv
             if [[ "$T" == "-" || "$S" == "-" ]]; then echo "repo,$repo,sin tribu/squad (custom properties)" >> report/findings.csv; continue; fi
             TRIBUS+=("$T")

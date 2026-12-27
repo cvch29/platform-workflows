@@ -97,7 +97,7 @@ jobs:
     uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
     with:
       workflow: prod
-      family: mobile
+      dominio: mobile
       stack: react-native
       service-name: ${{ inputs.service-name }}
       release-tag: ${{ inputs.release-tag }}
