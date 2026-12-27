@@ -222,7 +222,7 @@ jobs:
       requester: ${{ steps.actor.outputs.requester }}
       version: ${{ steps.version.outputs.version || steps.readiness.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
-      build-number: ${{ steps.version.outputs.build-number }}
+      build-number: ${{ steps.build-number.outputs.build-number }}
       rc-tag: ${{ steps.readiness.outputs.rc-tag }}
       final-tag: ${{ steps.readiness.outputs.final-tag }}
       service-name: ${{ steps.cfg.outputs.service-name }}
@@ -571,6 +571,27 @@ jobs:
         with:
           mode: ${{ inputs.workflow == 'qa' && 'rc' || inputs.workflow }}
           expected-version: ${{ steps.ctx.outputs.expected-version }}
+
+      - name: Token · build number
+        id: build-token
+        if: inputs.dominio == 'mobile' && (contains(fromJSON('["qa","prod"]'), inputs.workflow) || (inputs.workflow == 'feat' && contains(fromJSON('["ios","react-native"]'), inputs.stack))) && steps.cfg.outputs.platform-client-id != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ steps.cfg.outputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+
+      - name: Build number
+        id: build-number
+        if: inputs.dominio == 'mobile' && contains(fromJSON('["feat","dev","qa","prod"]'), inputs.workflow)
+        uses: cvch29/platform-actions/release/build-number@main
+        with:
+          github-token: ${{ steps.build-token.outputs.token || steps.token.outputs.token || github.token }}
+          reserve: ${{ (contains(fromJSON('["qa","prod"]'), inputs.workflow) || (inputs.workflow == 'feat' && contains(fromJSON('["ios","react-native"]'), inputs.stack))) }}
+          workflow: ${{ inputs.workflow }}
+          stack: ${{ inputs.stack }}
 
       - name: Find release
         id: release
