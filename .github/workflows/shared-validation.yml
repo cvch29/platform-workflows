@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       workflow:
-        description: "Workflow que se valida: pr (PR / nightly, no despliega) | dev | qa (release candidate) | prod | rollback."
+        description: "Workflow que se valida: pr (PR / nightly, no despliega) | dev | qa (release candidate) | prod | rollback | feat (build de una rama feat/feature/fix, solo mobile)."
         type: string
         required: true
       dominio:
@@ -22,7 +22,7 @@ on:
         required: false
         default: ""
       environment:
-        description: "Solo rollback: ambiente a revertir (dev | qa | prod)."
+        description: "rollback: ambiente a revertir (dev | qa | prod) · feat: destino del build (dev | qa)."
         type: string
         required: false
         default: ""
@@ -281,7 +281,7 @@ jobs:
           RUN: ${{ github.run_number }}
         run: |
           set -euo pipefail
-          [[ "$WORKFLOW" =~ ^(pr|dev|qa|prod|rollback)$ ]] || { echo "::error::workflow debe ser pr|dev|qa|prod|rollback"; exit 1; }
+          [[ "$WORKFLOW" =~ ^(pr|dev|qa|prod|rollback|feat)$ ]] || { echo "::error::workflow debe ser pr|dev|qa|prod|rollback|feat"; exit 1; }
           case "$DOMINIO" in
             backend-ms)  STACKS='java|nodejs|golang' ;;
             backend-fun) STACKS='python' ;;
@@ -293,7 +293,7 @@ jobs:
           [[ "$DOMINIO" == "$EXPECTED_DOMINIO" ]] || { echo "::error::El repo es dominio ${DOMINIO} (custom property) y está llamando a un workflow de ${EXPECTED_DOMINIO}"; exit 1; }
           [[ "$STACK" =~ ^($STACKS)$ ]] || { echo "::error::La custom property stack del repo ('${STACK}') no es válida para el dominio ${DOMINIO} (${STACKS})"; exit 1; }
           [[ -z "$EXPECTED_STACK" || "$STACK" == "$EXPECTED_STACK" ]] || { echo "::error::El repo es stack ${STACK} (custom property) y está llamando a un workflow de ${EXPECTED_STACK}"; exit 1; }
-          if [[ "$WORKFLOW" =~ ^(pr|dev|qa)$ ]]; then
+          if [[ "$WORKFLOW" =~ ^(pr|dev|qa|feat)$ ]]; then
             [[ "$STRATEGY" =~ ^(tbd|gitflow)$ ]] || { echo "::error::La custom property branching del repo debe ser tbd|gitflow (valor: '${STRATEGY}')"; exit 1; }
             [[ "$DOMINIO" != "library" || "$STRATEGY" == "tbd" ]] || { echo "::error::Las librerías solo soportan Trunk-Based Development (custom property branching: tbd)"; exit 1; }
           fi
@@ -325,6 +325,12 @@ jobs:
               [[ "$EVENT" == "workflow_dispatch" ]] || { echo "::error::rollback: solo workflow_dispatch"; exit 1; }
               [[ "$ENV_IN" =~ ^(dev|qa|prod)$ ]] || { echo "::error::environment debe ser dev|qa|prod"; exit 1; }
               (( ${#REASON} >= 10 )) || { echo "::error::reason obligatorio (mín. 10 caracteres, incluye ticket/incidente)"; exit 1; }
+              ENVIRONMENT="$ENV_IN" ;;
+            feat)
+              [[ "$EVENT" == "workflow_dispatch" ]] || { echo "::error::feat: solo workflow_dispatch"; exit 1; }
+              [[ "$DOMINIO" == "mobile" ]] || { echo "::error::feat solo está disponible para apps móviles (dominio mobile)"; exit 1; }
+              [[ "$REF" =~ ^(feat|feature|fix)/[A-Za-z0-9._/-]+$ ]] || { echo "::error::feat se ejecuta desde una rama feat/*, feature/* o fix/* (rama: $REF)"; exit 1; }
+              [[ "$ENV_IN" =~ ^(dev|qa)$ ]] || { echo "::error::environment debe ser dev|qa"; exit 1; }
               ENVIRONMENT="$ENV_IN" ;;
           esac
           OWNER=false; [[ "$EVENT" == "workflow_dispatch" || "$WORKFLOW" =~ ^(prod|rollback)$ ]] && OWNER=true
@@ -557,12 +563,12 @@ jobs:
           github-token: ${{ steps.token.outputs.token || github.token }}
           app-pattern: '^(src/|app/|lib/|cmd/|internal/|tests?/|Sources/|Tests/|__tests__/|pom\.xml$|build\.gradle|settings\.gradle|gradle\.properties$|gradle/|package(-lock)?\.json$|go\.(mod|sum)$|requirements.*\.txt$|function_app\.py$|host\.json$|project\.yml$|app\.json$|Dockerfile$|\.dockerignore$|helm/|api/|apim/|openapi|CHANGELOG\.md$)'
 
-      - name: Version · ${{ inputs.workflow == 'dev' && 'dev' || 'rc' }}
+      - name: Version · ${{ inputs.workflow == 'qa' && 'rc' || inputs.workflow }}
         id: version
-        if: contains(fromJSON('["dev","qa"]'), inputs.workflow)
+        if: contains(fromJSON('["dev","qa","feat"]'), inputs.workflow)
         uses: cvch29/platform-actions/release/version-resolve@main
         with:
-          mode: ${{ inputs.workflow == 'dev' && 'dev' || 'rc' }}
+          mode: ${{ inputs.workflow == 'qa' && 'rc' || inputs.workflow }}
           expected-version: ${{ steps.ctx.outputs.expected-version }}
 
       - name: Find release

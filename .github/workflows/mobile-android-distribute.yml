@@ -7,6 +7,11 @@ on:
         description: "dev | qa | prod | halt."
         type: string
         required: true
+      only:
+        description: "firebase = solo Firebase App Distribution del ambiente (dev | qa), sin Kobiton ni Google Play: builds de ramas feat/feature/fix. Vacío = todo lo del ambiente."
+        type: string
+        required: false
+        default: ""
       bundle-id:
         description: "applicationId."
         type: string
@@ -108,7 +113,7 @@ jobs:
   firebase:
     name: Firebase
     if: contains(fromJSON('["dev","qa"]'), inputs.workflow) || (inputs.workflow == 'prod' && inputs.crashlytics-app-id != '' && inputs.symbols-artifact != '')
-    continue-on-error: true
+    continue-on-error: ${{ inputs.only != 'firebase' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment:
@@ -122,6 +127,7 @@ jobs:
       - name: Validate inputs
         env:
           WORKFLOW: ${{ inputs.workflow }}
+          ONLY: ${{ inputs.only }}
           BIN: ${{ inputs.binaries-artifact }}
           VN: ${{ inputs.version-name }}
           FB_APP: ${{ inputs.firebase-app-id }}
@@ -131,6 +137,8 @@ jobs:
           GSA: ${{ inputs.gcp-service-account }}
         run: |
           set -euo pipefail
+          [[ "$ONLY" =~ ^(|firebase)$ ]] || { echo "::error::only debe ser firebase o vacío"; exit 1; }
+          [[ "$ONLY" != "firebase" || "$WORKFLOW" =~ ^(dev|qa)$ ]] || { echo "::error::only=firebase solo en dev o qa"; exit 1; }
           [[ "$VN" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version-name debe ser X.Y.Z"; exit 1; }
           if [[ "$WORKFLOW" =~ ^(dev|qa)$ ]]; then
             [[ -n "$BIN" ]] || { echo "::error::binaries-artifact requerido en $WORKFLOW"; exit 1; }
@@ -217,7 +225,7 @@ jobs:
 
   kobiton:
     name: Kobiton
-    if: inputs.workflow == 'qa'
+    if: inputs.workflow == 'qa' && inputs.only == ''
     continue-on-error: true
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -277,7 +285,7 @@ jobs:
 
   store:
     name: Google Play
-    if: contains(fromJSON('["qa","prod","halt"]'), inputs.workflow)
+    if: contains(fromJSON('["qa","prod","halt"]'), inputs.workflow) && inputs.only == ''
     continue-on-error: ${{ inputs.workflow == 'qa' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45

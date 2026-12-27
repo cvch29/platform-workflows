@@ -7,6 +7,11 @@ on:
         description: "dev | qa | prod | halt."
         type: string
         required: true
+      only:
+        description: "testflight = solo TestFlight con las credenciales del environment (dev | qa), sin Firebase ni Kobiton: builds de ramas feat/feature/fix. Vacío = todo lo del ambiente."
+        type: string
+        required: false
+        default: ""
       bundle-id:
         description: "Bundle identifier."
         type: string
@@ -128,7 +133,7 @@ permissions:
 jobs:
   firebase:
     name: Firebase
-    if: contains(fromJSON('["dev","qa"]'), inputs.workflow) || (inputs.workflow == 'prod' && inputs.crashlytics-app-id != '' && inputs.symbols-artifact != '')
+    if: inputs.only == '' && (contains(fromJSON('["dev","qa"]'), inputs.workflow) || (inputs.workflow == 'prod' && inputs.crashlytics-app-id != '' && inputs.symbols-artifact != ''))
     continue-on-error: true
     runs-on: ${{ inputs.crashlytics-app-id != '' && inputs.symbols-artifact != '' && inputs.macos-runner || 'ubuntu-24.04' }}
     timeout-minutes: 20
@@ -225,7 +230,7 @@ jobs:
 
   kobiton:
     name: Kobiton
-    if: inputs.workflow == 'qa'
+    if: inputs.workflow == 'qa' && inputs.only == ''
     continue-on-error: true
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -288,8 +293,8 @@ jobs:
 
   store:
     name: App Store
-    if: contains(fromJSON('["qa","prod","halt"]'), inputs.workflow)
-    continue-on-error: ${{ inputs.workflow == 'qa' }}
+    if: (contains(fromJSON('["qa","prod","halt"]'), inputs.workflow) && inputs.only == '') || (inputs.only == 'testflight' && contains(fromJSON('["dev","qa"]'), inputs.workflow))
+    continue-on-error: ${{ inputs.workflow == 'qa' && inputs.only == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment:
@@ -301,22 +306,24 @@ jobs:
       - name: Validate inputs
         env:
           WORKFLOW: ${{ inputs.workflow }}
+          ONLY: ${{ inputs.only }}
           BIN: ${{ inputs.binaries-artifact }}
           BN: ${{ inputs.build-number }}
         run: |
           set -euo pipefail
-          if [[ "$WORKFLOW" =~ ^(qa|prod)$ ]]; then [[ -n "$BIN" ]] || { echo "::error::binaries-artifact requerido en $WORKFLOW"; exit 1; }; fi
+          [[ "$ONLY" =~ ^(|testflight)$ ]] || { echo "::error::only debe ser testflight o vacío"; exit 1; }
+          if [[ "$WORKFLOW" =~ ^(qa|prod)$ || -n "$ONLY" ]]; then [[ -n "$BIN" ]] || { echo "::error::binaries-artifact requerido en $WORKFLOW"; exit 1; }; fi
           if [[ "$WORKFLOW" == "prod" ]]; then [[ "$BN" =~ ^[0-9]+$ ]] || { echo "::error::build-number requerido en prod"; exit 1; }; fi
 
       - name: Download binaries
-        if: inputs.workflow == 'qa' || inputs.workflow == 'prod'
+        if: inputs.workflow == 'qa' || inputs.workflow == 'prod' || inputs.only == 'testflight'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ inputs.binaries-artifact }}
           path: .bin
 
       - name: TestFlight
-        if: inputs.workflow == 'qa' || inputs.workflow == 'prod'
+        if: inputs.workflow == 'qa' || inputs.workflow == 'prod' || inputs.only == 'testflight'
         uses: cvch29/platform-actions/domains/mobile/distribute/app-store@main
         with:
           operation: testflight

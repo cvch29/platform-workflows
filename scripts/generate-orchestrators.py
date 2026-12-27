@@ -1323,6 +1323,25 @@ def gen_mobile(stack):
         + CHERRY_PICK_JOB
     open(f'{OUT}/{N}-dev.yml', 'w').write(dev)
 
+    feat_env = E('inputs.environment')
+    feat_in = inp('environment', 'Destino del build de la rama feat/feature/fix: dev | qa (Firebase App Distribution en Android, TestFlight en iOS).') + dev_in.replace(FIREBASE_IN['ios'], '')
+    feat_jobs = ''
+    for p in plats:
+        b = mobile_build_job(p, framework, 'dev', symbols=False)
+        b = b.replace('config-environment: desarrollo', 'config-environment: ' + E("inputs.environment == 'qa' && 'calidad' || 'desarrollo'"))
+        for s in ('VAULT_ROLE_ID', 'VAULT_SECRET_ID'):
+            b = b.replace(f"{s}: {E('secrets.DEV_' + s)}", f"{s}: " + E(f"inputs.environment == 'qa' && secrets.QA_{s} || secrets.DEV_{s}"))
+        only = 'firebase' if p == 'android' else 'testflight'
+        d = mobile_distribute_job(p, 'dev', f'[validation, build-{p}]', firebase=(p == 'android'), extra=f'\n      only: {only}')
+        d = d.replace(f'    name: Deploy dev {p}', f"    name: {'Firebase' if p == 'android' else 'TestFlight'} {feat_env} {p}")
+        d = d.replace('      workflow: dev\n', f'      workflow: {feat_env}\n')
+        if p == 'android':
+            d = d.replace('    secrets:\n      PLAY_SERVICE_ACCOUNT_JSON: ' + E('secrets.PLAY_SERVICE_ACCOUNT_JSON') + '\n', '')
+        feat_jobs += b + d
+    feat = header(f'{N}-feat', feat_in) \
+        + validation_job('feat', 'mobile', stack=stack, extra=f'      environment: {feat_env}\n') + feat_jobs
+    open(f'{OUT}/{N}-feat.yml', 'w').write(feat)
+
     rel_in = IN + inp('kobiton-suite', 'Suite E2E en platform-testing-automation/mobile.') \
         + inp('chaos-experiments', 'Lista JSON de experimentos de platform-chaos-engineering/mobile-experiments (vacío = sin chaos).', req=False, default='[]') \
         + inp('chaos-blocking', 'true = un experimento de chaos en Fail o Error bloquea los gates de qa. false = solo informa.', req=False, default='false') \

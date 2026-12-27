@@ -1,0 +1,182 @@
+name: workflow-mobile-react-native-feat
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: "Destino del build de la rama feat/feature/fix: dev | qa (Firebase App Distribution en Android, TestFlight en iOS)."
+        type: string
+        required: true
+      service-name:
+        description: "Nombre del servicio (vacío = nombre del repositorio)."
+        type: string
+        required: false
+        default: ""
+      app-config:
+        description: "Configuración de plataforma de la app en platform-workflows (env-vars/apps/<app-config>.yml, secrets-<proveedor>/apps/<app-config>.yml). Vacío = el nombre del repo."
+        type: string
+        required: false
+        default: ""
+      secrets-provider:
+        description: "Origen de los secretos de la app: hv (HashiCorp Vault) | kv (Azure Key Vault) | none."
+        type: string
+        required: false
+        default: "hv"
+      android-package:
+        description: "applicationId Android esperado. Vacío = el del APK compilado."
+        type: string
+        required: false
+        default: ""
+      firebase-app-id-android:
+        description: "Firebase App ID Android. Vacío = variable FIREBASE_APP_ID_ANDROID del repo."
+        type: string
+        required: false
+        default: ""
+      ios-bundle-id:
+        description: "Bundle identifier iOS."
+        type: string
+        required: false
+        default: ""
+      apple-team-id:
+        description: "Apple Team ID."
+        type: string
+        required: false
+        default: ""
+      ios-scheme:
+        description: "Scheme de Xcode."
+        type: string
+        required: false
+        default: "App"
+      build-task:
+        description: "Tasks de Gradle que generan el AAB y el APK release de Android, solo los que DevSecOps permite para el ambiente, la unidad y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista. Usa el mismo en dev, release y prod."
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  validation:
+    name: Validate
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
+    with:
+      workflow: feat
+      dominio: mobile
+      stack: react-native
+      service-name: ${{ inputs.service-name }}
+      environment: ${{ inputs.environment }}
+    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
+
+  build-android:
+    name: Build android
+    needs: validation
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
+    uses: cvch29/platform-workflows/.github/workflows/mobile-react-native-android-package.yml@main
+    with:
+      version-name: ${{ needs.validation.outputs.version }}
+      build-number: ${{ needs.validation.outputs.build-number }}
+      bundle-id: ${{ inputs.android-package }}
+      dynatrace-app-id: ""
+      crashlytics-app-id: ""
+      build-task: ${{ inputs.build-task }}
+      app-config: ${{ inputs.app-config || github.event.repository.name }}
+      config-environment: ${{ inputs.environment == 'qa' && 'calidad' || 'desarrollo' }}
+      secrets-provider: ${{ inputs.secrets-provider }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+    secrets:
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      VAULT_ROLE_ID: ${{ inputs.environment == 'qa' && secrets.QA_VAULT_ROLE_ID || secrets.DEV_VAULT_ROLE_ID }}
+      VAULT_SECRET_ID: ${{ inputs.environment == 'qa' && secrets.QA_VAULT_SECRET_ID || secrets.DEV_VAULT_SECRET_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
+      ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
+
+  deploy-android:
+    name: Firebase ${{ inputs.environment }} android
+    needs: [validation, build-android]
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    uses: cvch29/platform-workflows/.github/workflows/mobile-android-distribute.yml@main
+    with:
+      workflow: ${{ inputs.environment }}
+      service-name: ${{ needs.validation.outputs.service-name }}
+      bundle-id: ${{ needs.build-android.outputs.bundle-id }}
+      version-name: ${{ needs.validation.outputs.version }}
+      build-number: ${{ needs.validation.outputs.build-number }}
+      binaries-artifact: mobile-android
+      firebase-app-id: ${{ inputs.firebase-app-id-android || needs.validation.outputs.firebase-app-id-android }}
+      gcp-wif-provider: ${{ needs.validation.outputs.gcp-wif-provider }}
+      gcp-service-account: ${{ needs.validation.outputs.gcp-service-account }}
+      only: firebase
+
+  build-ios:
+    name: Build ios
+    needs: validation
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
+    uses: cvch29/platform-workflows/.github/workflows/mobile-react-native-ios-package.yml@main
+    with:
+      version-name: ${{ needs.validation.outputs.version }}
+      build-number: ${{ needs.validation.outputs.build-number }}
+      bundle-id: ${{ inputs.ios-bundle-id }}
+      dynatrace-app-id: ""
+      crashlytics-app-id: ""
+      apple-team-id: ${{ inputs.apple-team-id }}
+      ios-scheme: ${{ inputs.ios-scheme }}
+      macos-runner: ${{ needs.validation.outputs.macos-runner }}
+      app-config: ${{ inputs.app-config || github.event.repository.name }}
+      config-environment: ${{ inputs.environment == 'qa' && 'calidad' || 'desarrollo' }}
+      secrets-provider: ${{ inputs.secrets-provider }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+    secrets:
+      IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+      IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+      IOS_APPSTORE_PROFILE_BASE64: ${{ secrets.IOS_APPSTORE_PROFILE_BASE64 }}
+      IOS_ADHOC_PROFILE_BASE64: ${{ secrets.IOS_ADHOC_PROFILE_BASE64 }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      VAULT_ROLE_ID: ${{ inputs.environment == 'qa' && secrets.QA_VAULT_ROLE_ID || secrets.DEV_VAULT_ROLE_ID }}
+      VAULT_SECRET_ID: ${{ inputs.environment == 'qa' && secrets.QA_VAULT_SECRET_ID || secrets.DEV_VAULT_SECRET_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
+      ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
+
+  deploy-ios:
+    name: TestFlight ${{ inputs.environment }} ios
+    needs: [validation, build-ios]
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    uses: cvch29/platform-workflows/.github/workflows/mobile-ios-distribute.yml@main
+    with:
+      workflow: ${{ inputs.environment }}
+      service-name: ${{ needs.validation.outputs.service-name }}
+      bundle-id: ${{ inputs.ios-bundle-id }}
+      version-name: ${{ needs.validation.outputs.version }}
+      build-number: ${{ needs.validation.outputs.build-number }}
+      binaries-artifact: mobile-ios
+      only: testflight
+    secrets:
+      APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
+      APPSTORE_API_ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+      APPSTORE_API_KEY_P8_BASE64: ${{ secrets.APPSTORE_API_KEY_P8_BASE64 }}
