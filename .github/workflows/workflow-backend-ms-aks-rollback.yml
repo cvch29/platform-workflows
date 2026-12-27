@@ -85,7 +85,7 @@ jobs:
           persist-credentials: false
       - name: Resolve version
         id: history
-        uses: cvch29/platform-actions/platform-engineering/gitops-history@main
+        uses: cvch29/platform-actions/delivery/gitops-history@main
         with:
           gitops-path: platform-gitops-aks
           environment: ${{ inputs.environment }}

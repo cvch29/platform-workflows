@@ -491,7 +491,7 @@ def pr_gate_job(needs):
       pull-requests: write
     steps:
       - name: Check results
-        uses: {act('shared/pr-gate')}
+        uses: {act('quality/pr-gate')}
         with:
           needs: {E('toJSON(needs)')}
           app-changed: {E('needs.validation.outputs.app')}
@@ -722,7 +722,7 @@ def backmerge_job(needs):
           permission-contents: read
           permission-pull-requests: write
       - name: Open back-merge PR
-        uses: {act('shared/gitflow-backmerge')}
+        uses: {act('release/gitflow-backmerge')}
         with:
           github-token: {E('steps.token.outputs.token')}
           release-tag: {E('needs.validation.outputs.final-tag')}
@@ -779,7 +779,7 @@ ms_rb = header(f"{NAMES['aks']}-rollback", ms_rb_in) + rollback_validation('back
           persist-credentials: false
       - name: Resolve version
         id: history
-        uses: {act('platform-engineering/gitops-history')}
+        uses: {act('delivery/gitops-history')}
         with:
           gitops-path: platform-gitops-aks
           environment: {E('inputs.environment')}

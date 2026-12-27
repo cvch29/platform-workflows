@@ -124,7 +124,7 @@ jobs:
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       - name: Terragrunt plan
         id: tf
-        uses: cvch29/platform-actions/platform-engineering/terragrunt@main
+        uses: cvch29/platform-actions/iac/terragrunt@main
         env:
           INFRA_MOCKS: ${{ inputs.mock-dependencies && 'missing' || '' }}
         with:
@@ -134,7 +134,7 @@ jobs:
           lock: "false"
       - name: Policies
         if: steps.tf.outputs.has-changes == 'true'
-        uses: cvch29/platform-actions/platform-engineering/terraform-policy@main
+        uses: cvch29/platform-actions/iac/terraform-policy@main
         with:
           working-directory: ${{ steps.tf.outputs.module-dir }}
       - name: Checkov
@@ -145,7 +145,7 @@ jobs:
       - name: Cost
         id: cost
         if: steps.tf.outputs.has-changes == 'true' && env.HAS_INFRACOST == 'true'
-        uses: cvch29/platform-actions/platform-engineering/terraform-cost@main
+        uses: cvch29/platform-actions/iac/terraform-cost@main
         with:
           working-directory: ${{ steps.tf.outputs.module-dir }}
           project-name: ${{ inputs.environment }}/${{ inputs.stack }}
@@ -223,7 +223,7 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       - name: Terragrunt apply
-        uses: cvch29/platform-actions/platform-engineering/terragrunt@main
+        uses: cvch29/platform-actions/iac/terragrunt@main
         with:
           working-directory: environments/${{ inputs.environment }}/${{ inputs.stack }}
           modules-token: ${{ steps.token.outputs.token }}

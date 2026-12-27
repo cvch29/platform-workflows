@@ -83,7 +83,7 @@ Cambiar Sonar o el registro de artefactos (`ARTIFACT_*`) para toda la organizaci
 | Código, manifiestos, `CHANGELOG.md` | ✓ | ✓ | si también tocó `.github/` | ✓ |
 | Nocturno (`schedule`) o manual (`workflow_dispatch`) | — | ✓ historial completo | ✓ | ✓ |
 
-El job `gate` (`PR / PR gate`, action `shared/pr-gate`) es el único check requerido: exige `validation` en verde y acepta `skipped` en el resto solo cuando el cambio no aplicaba. Su resumen detalla cada job (resultado, duración, enlace, pasos que fallaron o avisaron, motivo si se omitió), el Quality Gate de SonarQube con enlace al análisis y qué revisar, y se publica también como comentario del PR (uno solo, actualizado en cada run). Necesita `actions: read` y `pull-requests: write`, que ya dan los `workflow-pr.yml` de los repos. Los `quality-*.yml` exponen `sonar-quality-gate`, `sonar-dashboard-url` y `sonar-summary` (condiciones y métricas que se muestran en el comentario) para el gate.
+El job `gate` (`PR / PR gate`, action `quality/pr-gate`) es el único check requerido: exige `validation` en verde y acepta `skipped` en el resto solo cuando el cambio no aplicaba. Su resumen detalla cada job (resultado, duración, enlace, pasos que fallaron o avisaron, motivo si se omitió), el Quality Gate de SonarQube con enlace al análisis y qué revisar, y se publica también como comentario del PR (uno solo, actualizado en cada run). Necesita `actions: read` y `pull-requests: write`, que ya dan los `workflow-pr.yml` de los repos. Los `quality-*.yml` exponen `sonar-quality-gate`, `sonar-dashboard-url` y `sonar-summary` (condiciones y métricas que se muestran en el comentario) para el gate.
 
 ### Dónde se verifica el código
 
@@ -245,10 +245,10 @@ Requisitos: **hv** → variables `VAULT_URL`, `VAULT_PREFIX` y un AppRole por am
 El tag `vX.Y.Z` se crea en el pipeline de **release**, después de los gates y de la **aprobación de QA**; el Release se marca **Latest** solo **después de verificar prod**:
 
 1. `gates` (release): regresión, k6, chaos y DAST en verde (según la familia). Si fallan, el sign-off ni se ofrece.
-2. `qa-signoff` (`platform-release-promote`, environment **`release-approval`**, reviewers: `<unidad>-qa`): comprueba que el rc sea el último de su versión y, con el token de la App de plataforma, `shared/release-tag` crea el tag sobre el commit del rc y el Release como **pre-release** (Functions y mobile: con los assets del rc, sha256 verificado).
+2. `qa-signoff` (`platform-release-promote`, environment **`release-approval`**, reviewers: `<unidad>-qa`): comprueba que el rc sea el último de su versión y, con el token de la App de plataforma, `release/release-tag` crea el tag sobre el commit del rc y el Release como **pre-release** (Functions y mobile: con los assets del rc, sha256 verificado).
 3. `workflow-prod.yml` → `validation`: `release-readiness` exige que el tag exista, que su Release siga en pre-release y lo haya creado la App (un tag creado a mano no se despliega), resuelve el rc de origen y, en GitFlow, que el commit esté en `main`.
 4. Job `approval` con el environment **prod-approval** (reviewers de prod) y después deploy de prod (`backend-ms-aks-deploy` · `backend-fun-deploy` · `mobile-<plataforma>-distribute` · `library-publish`), verificación y smoke. Rollback y halt piden la misma aprobación cuando el ambiente es prod.
-5. `publish` (`platform-release-publish`): solo si prod pasó, `shared/release-publish` marca el Release como **Latest**.
+5. `publish` (`platform-release-publish`): solo si prod pasó, `release/release-publish` marca el Release como **Latest**.
 
 Integraciones (cada una se activa al definir su variable; sin ella el flujo no cambia):
 

@@ -91,7 +91,7 @@ jobs:
 
       - name: Jira
         if: vars.JIRA_BASE_URL != ''
-        uses: cvch29/platform-actions/shared/jira-sync@main
+        uses: cvch29/platform-actions/change-management/jira-sync@main
         with:
           base-url: ${{ vars.JIRA_BASE_URL }}
           user-email: ${{ vars.JIRA_USER_EMAIL }}
@@ -107,7 +107,7 @@ jobs:
 
       - name: Publish GitHub release
         id: publish
-        uses: cvch29/platform-actions/shared/release-publish@main
+        uses: cvch29/platform-actions/release/release-publish@main
         with:
           github-token: ${{ steps.token.outputs.token }}
           tag: ${{ inputs.tag }}

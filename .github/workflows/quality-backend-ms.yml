@@ -235,7 +235,7 @@ jobs:
           persist-credentials: false
 
       - name: Helm checks
-        uses: cvch29/platform-actions/platform-engineering/helm-validate@main
+        uses: cvch29/platform-actions/delivery/helm-validate@main
         with:
           service-name: ${{ inputs.service-name }}
           service-values: helm/values.yaml

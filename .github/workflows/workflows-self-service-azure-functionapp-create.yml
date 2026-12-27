@@ -140,7 +140,7 @@ jobs:
             '{subscription_id: $sub, service: $svc, environment: $env, python_version: $py, resource_group_name: $rg, service_plan_name: $plan, tags: {team: $team}}' > "$FILE"
           echo "file=$FILE" >> "$GITHUB_OUTPUT"
       - name: Terraform
-        uses: cvch29/platform-actions/platform-engineering/terraform@main
+        uses: cvch29/platform-actions/iac/terraform@main
         with:
           working-directory: terraform/azure/function-app
           backend-key: selfservice/azure/functionapps/${{ inputs.service }}-${{ inputs.environment }}.tfstate

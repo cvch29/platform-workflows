@@ -54,7 +54,7 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
       - name: Tag RC
-        uses: cvch29/platform-actions/shared/release-tag@main
+        uses: cvch29/platform-actions/release/release-tag@main
         with:
           github-token: ${{ steps.token.outputs.token }}
           tag: ${{ inputs.tag }}

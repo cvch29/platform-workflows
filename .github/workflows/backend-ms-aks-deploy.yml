@@ -141,7 +141,7 @@ jobs:
 
       - name: Update image tag
         id: gitops
-        uses: cvch29/platform-actions/platform-engineering/gitops-promote@main
+        uses: cvch29/platform-actions/delivery/gitops-promote@main
         with:
           gitops-repository: ${{ github.repository_owner }}/platform-gitops-aks
           gitops-token: ${{ steps.gitops-token.outputs.token }}
@@ -186,7 +186,7 @@ jobs:
 
       - name: Helm deploy
         if: steps.deployer.outputs.deployer == 'helm'
-        uses: cvch29/platform-actions/platform-engineering/helm-deploy@main
+        uses: cvch29/platform-actions/delivery/helm-deploy@main
         with:
           gitops-path: .platform-gitops-aks
           environment: ${{ inputs.environment }}
@@ -195,7 +195,7 @@ jobs:
 
       - name: Argo CD sync
         if: steps.deployer.outputs.deployer == 'argocd'
-        uses: cvch29/platform-actions/platform-engineering/deploy-verify@main
+        uses: cvch29/platform-actions/delivery/deploy-verify@main
         with:
           application: ${{ inputs.service-name }}-${{ inputs.environment }}
           namespace: ${{ inputs.namespace }}
@@ -231,7 +231,7 @@ jobs:
 
       - name: Dynatrace · deployment
         if: success() && env.HAS_DYNATRACE == 'true' && vars.DYNATRACE_URL != ''
-        uses: cvch29/platform-actions/platform-engineering/dynatrace-deployment@main
+        uses: cvch29/platform-actions/observability/dynatrace-deployment@main
         with:
           url: ${{ vars.DYNATRACE_URL }}
           api-token: ${{ secrets.DYNATRACE_API_TOKEN }}

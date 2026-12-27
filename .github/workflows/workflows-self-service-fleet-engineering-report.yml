@@ -54,7 +54,7 @@ jobs:
           echo "list=$LIST" >> "$GITHUB_OUTPUT"
       - name: DORA
         id: dora
-        uses: cvch29/platform-actions/platform-engineering/dora-metrics@main
+        uses: cvch29/platform-actions/observability/dora-metrics@main
         with:
           token: ${{ steps.token.outputs.token }}
           organization: ${{ needs.config.outputs.organization }}

@@ -107,7 +107,7 @@ jobs:
           persist-credentials: false
 
       - name: Cherry-pick
-        uses: cvch29/platform-actions/shared/tbd-cherry-pick@main
+        uses: cvch29/platform-actions/release/tbd-cherry-pick@main
         with:
           github-token: ${{ steps.token.outputs.token }}
           repository: ${{ needs.config.outputs.organization }}/${{ inputs.repository }}

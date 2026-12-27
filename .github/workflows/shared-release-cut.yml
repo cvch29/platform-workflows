@@ -85,7 +85,7 @@ jobs:
 
       - name: Cut branch
         id: cut
-        uses: cvch29/platform-actions/shared/release-cut@main
+        uses: cvch29/platform-actions/release/release-cut@main
         with:
           github-token: ${{ steps.token.outputs.token }}
           type: ${{ inputs.type }}

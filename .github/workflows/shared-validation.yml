@@ -560,7 +560,7 @@ jobs:
       - name: Version · ${{ inputs.workflow == 'dev' && 'dev' || 'rc' }}
         id: version
         if: contains(fromJSON('["dev","qa"]'), inputs.workflow)
-        uses: cvch29/platform-actions/shared/version-resolve@main
+        uses: cvch29/platform-actions/release/version-resolve@main
         with:
           mode: ${{ inputs.workflow == 'dev' && 'dev' || 'rc' }}
           expected-version: ${{ steps.ctx.outputs.expected-version }}
@@ -583,7 +583,7 @@ jobs:
       - name: Check release readiness
         id: readiness
         if: inputs.workflow == 'prod'
-        uses: cvch29/platform-actions/platform-engineering/release-readiness@main
+        uses: cvch29/platform-actions/release/release-readiness@main
         with:
           release-tag: ${{ steps.release.outputs.tag }}
           github-token: ${{ steps.token.outputs.token || github.token }}

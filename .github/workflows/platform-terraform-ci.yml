@@ -83,7 +83,7 @@ jobs:
           repositories: ${{ inputs.modules-repository }}
           permission-contents: read
       - name: Validate
-        uses: cvch29/platform-actions/platform-engineering/terraform-validate@main
+        uses: cvch29/platform-actions/iac/terraform-validate@main
         with:
           root: ${{ inputs.root }}
           require-lockfile: ${{ inputs.require-lockfile }}
@@ -120,7 +120,7 @@ jobs:
           repositories: ${{ inputs.modules-repository }}
           permission-contents: read
       - name: Validate
-        uses: cvch29/platform-actions/platform-engineering/terragrunt-validate@main
+        uses: cvch29/platform-actions/iac/terragrunt-validate@main
         with:
           working-directory: ${{ inputs.terragrunt-directory }}
           modules-token: ${{ steps.token.outputs.token }}

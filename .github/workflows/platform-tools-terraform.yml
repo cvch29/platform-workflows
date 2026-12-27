@@ -178,7 +178,7 @@ jobs:
 
       - name: Terraform ${{ inputs.command }}
         id: tf
-        uses: cvch29/platform-actions/platform-engineering/terraform@main
+        uses: cvch29/platform-actions/iac/terraform@main
         with:
           working-directory: platform-charts/terraform/platform-tools
           backend-key: platform-tools/${{ inputs.environment }}/${{ inputs.tool }}.tfstate

@@ -227,7 +227,7 @@ jobs:
           permission-contents: read
           permission-pull-requests: write
       - name: Open back-merge PR
-        uses: cvch29/platform-actions/shared/gitflow-backmerge@main
+        uses: cvch29/platform-actions/release/gitflow-backmerge@main
         with:
           github-token: ${{ steps.token.outputs.token }}
           release-tag: ${{ needs.validation.outputs.final-tag }}

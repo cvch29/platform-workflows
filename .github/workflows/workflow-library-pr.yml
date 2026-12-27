@@ -149,7 +149,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Check results
-        uses: cvch29/platform-actions/shared/pr-gate@main
+        uses: cvch29/platform-actions/quality/pr-gate@main
         with:
           needs: ${{ toJSON(needs) }}
           app-changed: ${{ needs.validation.outputs.app }}

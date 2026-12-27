@@ -97,7 +97,7 @@ jobs:
           fi
 
       - name: Tag ${{ inputs.tag }}
-        uses: cvch29/platform-actions/shared/release-tag@main
+        uses: cvch29/platform-actions/release/release-tag@main
         with:
           github-token: ${{ steps.token.outputs.token }}
           tag: ${{ inputs.tag }}
@@ -107,7 +107,7 @@ jobs:
 
       - name: Jira
         if: vars.JIRA_BASE_URL != ''
-        uses: cvch29/platform-actions/shared/jira-sync@main
+        uses: cvch29/platform-actions/change-management/jira-sync@main
         with:
           base-url: ${{ vars.JIRA_BASE_URL }}
           user-email: ${{ vars.JIRA_USER_EMAIL }}
