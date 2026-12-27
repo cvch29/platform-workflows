@@ -70,8 +70,10 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
           permission-contents: read
+
       - name: GitHub API client
         uses: cvch29/platform-actions/shared/github-api@main
+
       - name: Read prod build info
         id: r
         env:

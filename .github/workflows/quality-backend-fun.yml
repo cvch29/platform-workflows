@@ -73,6 +73,7 @@ jobs:
           [[ -n "$SONAR_KEY" ]] || { echo "::error::sonar-project-key es obligatorio"; exit 1; }
           [[ "$SONAR_URL" =~ ^https:// || ( "$SONAR_URL" =~ ^http:// && "$ALLOW_HTTP" == "true" ) ]] \
             || { echo "::error::sonar-host-url debe ser https (http solo con la variable SONAR_ALLOW_HTTP=true)"; exit 1; }
+
       - name: Check build task
         id: task
         uses: cvch29/platform-actions/shared/build-task@main
@@ -81,11 +82,13 @@ jobs:
           stack: python
           environment: pr
           task: ${{ inputs.build-task }}
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+
       - name: Artifact registry
         id: artifacts
         uses: cvch29/platform-actions/shared/artifact-registry@main
@@ -103,11 +106,13 @@ jobs:
         uses: cvch29/platform-actions/domains/backend-fun/python/setup@main
         with:
           python-version: ${{ inputs.python-version }}
+
       - name: Test
         uses: cvch29/platform-actions/domains/backend-fun/python/build-test@main
         with:
           build-task: ${{ steps.task.outputs.task }}
           source-package: src
+
       - name: Test report
         id: tests
         if: always()
@@ -116,6 +121,7 @@ jobs:
           title: Pruebas (Python)
           junit: test-results.xml
           coverage: coverage.xml
+
       - name: Upload test results
         if: always() && steps.tests.outputs.results-path != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -123,6 +129,7 @@ jobs:
           name: test-results-${{ github.run_attempt }}
           path: ${{ steps.tests.outputs.results-path }}
           retention-days: 30
+
       - name: Sonar
         id: sonar
         uses: cvch29/platform-actions/quality/sonar-scan@main

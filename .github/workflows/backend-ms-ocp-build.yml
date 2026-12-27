@@ -149,16 +149,19 @@ jobs:
           task: ${{ inputs.build-task }}
           certified-tag: ${{ inputs.certified-tag }}
           certified-file: build-info-ms.json
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
+
       - name: Validate secrets-provider
         shell: bash
         env:
           PROVIDER: ${{ inputs.secrets-provider }}
         run: '[[ "$PROVIDER" =~ ^(hv|kv|none)$ ]] || { echo "::error::secrets-provider debe ser hv | kv | none"; exit 1; }'
+
       - name: Platform config
         uses: cvch29/platform-actions/shared/platform-config@main
         with:
@@ -168,6 +171,7 @@ jobs:
           platform-client-id: ${{ inputs.platform-client-id }}
           private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
           config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+
       - name: Platform secrets · HashiCorp Vault
         if: inputs.secrets-provider == 'hv'
         uses: cvch29/platform-actions/shared/platform-secrets-hv@main
@@ -182,6 +186,7 @@ jobs:
           vault-prefix: ${{ vars.VAULT_PREFIX }}
           vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
           vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+
       - name: Platform secrets · Key Vault
         if: inputs.secrets-provider == 'kv'
         uses: cvch29/platform-actions/shared/platform-secrets-kv@main
@@ -199,6 +204,7 @@ jobs:
           azure-subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
           identities: ${{ vars.AZURE_GH_IDENTITIES }}
           fail-on-missing: ${{ vars.KV_FAIL_ON_MISSING || 'true' }}
+
       - name: Artifact registry
         id: artifacts
         uses: cvch29/platform-actions/shared/artifact-registry@main
@@ -231,6 +237,7 @@ jobs:
           set -euo pipefail
           jq -n --arg s "$STACK" --arg v "$VERSION" --arg sha "$GITHUB_SHA" --arg task "$TASK" \
             '{stack:$s, version:$v, commit:$sha, buildTask:$task}' > "$RUNNER_TEMP/build-info-ms.json"
+
       - name: Upload build info
         if: inputs.config-environment == 'calidad'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

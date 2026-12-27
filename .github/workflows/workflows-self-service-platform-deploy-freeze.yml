@@ -65,6 +65,7 @@ jobs:
           private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
           owner: ${{ needs.config.outputs.organization }}
           permission-members: read
+
       - name: Autorizar (equipo admin de plataforma)
         id: authz
         uses: cvch29/platform-actions/self-service/authorize@main
@@ -92,6 +93,7 @@ jobs:
           client-id: ${{ needs.config.outputs.client-id }}
           private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
           owner: ${{ needs.config.outputs.organization }}
+
       - name: Freeze
         id: freeze
         uses: cvch29/platform-actions/delivery/deploy-freeze-window@main
@@ -105,6 +107,7 @@ jobs:
           reason: ${{ inputs.reason }}
           repository: ${{ inputs.repository }}
           by: ${{ needs.authorize.outputs.requester }}
+
       - name: Teams
         uses: cvch29/platform-actions/shared/notify-teams@main
         with:

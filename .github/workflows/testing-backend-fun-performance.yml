@@ -83,6 +83,7 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: platform-testing-automation
           permission-contents: read
+
       - name: Azure login
         uses: cvch29/platform-actions/shared/azure-login@main
         with:
@@ -91,11 +92,13 @@ jobs:
           client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
       - name: AKS credentials
         uses: cvch29/platform-actions/shared/aks-connect@main
         with:
           resource-group: ${{ inputs.aks-resource-group }}
           cluster-name: ${{ inputs.aks-cluster-name }}
+
       - name: Run k6
         uses: cvch29/platform-actions/testing-automation/k6-performance@main
         with:

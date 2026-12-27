@@ -35,20 +35,24 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
       - name: DAST disabled
         if: vars.DAST_ENGINE == ''
         run: echo "::notice::DAST deshabilitado en este repo (variable DAST_ENGINE = zap | fortify-sc-dast | fortify-fod)"
+
       - name: Validate DAST_ENGINE
         if: vars.DAST_ENGINE != ''
         env:
           ENGINE: ${{ vars.DAST_ENGINE }}
         run: '[[ "$ENGINE" =~ ^(zap|fortify-sc-dast|fortify-fod)$ ]] || { echo "::error::DAST_ENGINE debe ser zap | fortify-sc-dast | fortify-fod"; exit 1; }'
+
       - name: DAST · ZAP
         if: vars.DAST_ENGINE == 'zap'
         uses: cvch29/platform-actions/security/dast-zap@main
         with:
           target-url: ${{ inputs.target-url }}
           scan-type: ${{ inputs.scan-type }}
+
       - name: DAST · Fortify ScanCentral
         if: vars.DAST_ENGINE == 'fortify-sc-dast'
         uses: cvch29/platform-actions/security/dast-fortify-sc@main
@@ -58,6 +62,7 @@ jobs:
           ssc-token: ${{ secrets.FORTIFY_SSC_TOKEN }}
           settings: ${{ vars.FORTIFY_SCDAST_SETTINGS }}
           policy: ${{ vars.FORTIFY_SCDAST_POLICY }}
+
       - name: DAST · Fortify on Demand
         if: vars.DAST_ENGINE == 'fortify-fod'
         uses: cvch29/platform-actions/security/dast-fortify-fod@main

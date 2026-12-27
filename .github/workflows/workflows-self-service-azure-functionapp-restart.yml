@@ -77,6 +77,7 @@ jobs:
           [[ "$SVC" =~ ^fn-[a-z0-9-]{1,40}[a-z0-9]$ ]] || { echo "::error::service debe ser un repositorio fn-*"; exit 1; }
           [[ "$SLOT" == "production" || "$ENVIRONMENT" == "prod" ]] || { echo "::error::El slot staging solo existe en prod"; exit 1; }
           (( ${#REASON} >= 10 && ${#REASON} <= 200 )) || { echo "::error::reason entre 10 y 200 caracteres"; exit 1; }
+
       - name: Token (lectura)
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -87,6 +88,7 @@ jobs:
           repositories: ${{ inputs.service }}
           permission-members: read
           permission-repository-custom-properties: read
+
       - name: Dueño del servicio
         id: owner
         uses: cvch29/platform-actions/self-service/ownership-resolve@main
@@ -94,6 +96,7 @@ jobs:
           token: ${{ steps.token.outputs.token }}
           organization: ${{ needs.config.outputs.organization }}
           repository: ${{ inputs.service }}
+
       - name: Autorizar (miembro del equipo dueño)
         id: authz
         uses: cvch29/platform-actions/self-service/authorize@main
@@ -126,6 +129,7 @@ jobs:
           client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
       - name: Reiniciar
         uses: cvch29/platform-actions/self-service/functionapp-restart@main
         with:
@@ -133,6 +137,7 @@ jobs:
           app-name: func-${{ inputs.service }}-${{ inputs.environment }}
           slot: ${{ inputs.slot == 'staging' && 'staging' || '' }}
           health-path: ${{ inputs.health-path }}
+
       - name: Auditoría
         env:
           REQUESTER: ${{ needs.authorize.outputs.requester }}

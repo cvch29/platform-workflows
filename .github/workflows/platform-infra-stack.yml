@@ -101,10 +101,12 @@ jobs:
           [[ "$STACK" =~ ^[a-z][a-z0-9-]{1,40}$ ]] || { echo "::error::stack inválido"; exit 1; }
           [[ "$CMD" =~ ^(plan|apply)$ ]] || { echo "::error::command debe ser plan|apply"; exit 1; }
           [[ -n "$ARM_CLIENT_ID" && -n "$ARM_SUBSCRIPTION_ID" ]] || { echo "::error::Faltan los secrets de Azure en el environment (scripts/bootstrap.sh)"; exit 1; }
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
       - name: Token · modules
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -114,6 +116,7 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: ${{ inputs.modules-repository }}
           permission-contents: read
+
       - name: Azure login
         uses: cvch29/platform-actions/shared/azure-login@main
         with:
@@ -122,6 +125,7 @@ jobs:
           client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
       - name: Terragrunt plan
         id: tf
         uses: cvch29/platform-actions/iac/terragrunt@main
@@ -132,16 +136,19 @@ jobs:
           modules-token: ${{ steps.token.outputs.token }}
           command: plan
           lock: "false"
+
       - name: Policies
         if: steps.tf.outputs.has-changes == 'true'
         uses: cvch29/platform-actions/iac/terraform-policy@main
         with:
           working-directory: ${{ steps.tf.outputs.module-dir }}
+
       - name: Checkov
         if: ${{ !cancelled() && steps.tf.outputs.has-changes == 'true' }}
         uses: cvch29/platform-actions/security/checkov-scan@main
         with:
           plan-directory: ${{ steps.tf.outputs.module-dir }}
+
       - name: Cost
         id: cost
         if: steps.tf.outputs.has-changes == 'true' && env.HAS_INFRACOST == 'true'
@@ -151,6 +158,7 @@ jobs:
           project-name: ${{ inputs.environment }}/${{ inputs.stack }}
           api-key: ${{ secrets.INFRACOST_API_KEY }}
           max-monthly-increase: ${{ inputs.max-monthly-increase }}
+
       - name: Upload cost report
         if: ${{ !cancelled() && steps.cost.outputs.report != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -158,6 +166,7 @@ jobs:
           name: infracost-${{ inputs.environment }}-${{ inputs.stack }}
           path: ${{ steps.cost.outputs.report }}
           retention-days: 3
+
       - name: Notify drift
         if: ${{ !cancelled() && inputs.notify-drift && (steps.tf.outputs.has-changes == 'true' || failure()) }}
         uses: cvch29/platform-actions/shared/notify-teams@main
@@ -201,10 +210,12 @@ jobs:
           [[ "$STACK" =~ ^[a-z][a-z0-9-]{1,40}$ ]] || { echo "::error::stack inválido"; exit 1; }
           [[ "$CMD" =~ ^(plan|apply)$ ]] || { echo "::error::command debe ser plan|apply"; exit 1; }
           [[ -n "$ARM_CLIENT_ID" && -n "$ARM_SUBSCRIPTION_ID" ]] || { echo "::error::Faltan los secrets de Azure en el environment (scripts/bootstrap.sh)"; exit 1; }
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
       - name: Token · modules
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -214,6 +225,7 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: ${{ inputs.modules-repository }}
           permission-contents: read
+
       - name: Azure login
         uses: cvch29/platform-actions/shared/azure-login@main
         with:
@@ -222,6 +234,7 @@ jobs:
           client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
       - name: Terragrunt apply
         uses: cvch29/platform-actions/iac/terragrunt@main
         with:

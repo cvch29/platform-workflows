@@ -52,6 +52,7 @@ jobs:
           owner: ${{ needs.config.outputs.organization }}
           repositories: ${{ needs.config.outputs.gitops-repository-name }}
           permission-contents: read
+
       - name: Checkout GitOps
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -60,6 +61,7 @@ jobs:
           token: ${{ steps.token.outputs.token }}
           path: gitops
           persist-credentials: false
+
       - name: Imágenes
         id: images
         working-directory: gitops
@@ -73,6 +75,7 @@ jobs:
             [[ "$TAG" == v0.0.0 ]] || echo "$REGISTRY/$(basename "$(dirname "$f")"):$TAG" >> "$RUNNER_TEMP/images"
           done
           { echo "registry=${REGISTRY%%.*}"; echo "list<<EOF_IMAGES"; cat "$RUNNER_TEMP/images"; echo "EOF_IMAGES"; } >> "$GITHUB_OUTPUT"
+
       - name: Azure login (OIDC)
         uses: cvch29/platform-actions/shared/azure-login@main
         with:
@@ -81,15 +84,18 @@ jobs:
           client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
       - name: Login ACR
         env:
           ACR: ${{ steps.images.outputs.registry }}
         run: az acr login -n "$ACR" --only-show-errors
+
       - name: SBOM
         id: sbom
         uses: cvch29/platform-actions/security/sbom-monitor@main
         with:
           images: ${{ steps.images.outputs.list }}
+
       - name: Teams
         if: steps.sbom.outputs.vulnerable != '0' || steps.sbom.outputs.failed != '0'
         uses: cvch29/platform-actions/shared/notify-teams@main

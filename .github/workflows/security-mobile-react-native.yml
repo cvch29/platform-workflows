@@ -48,6 +48,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
       - name: Artifact registry
         id: artifacts
         uses: cvch29/platform-actions/shared/artifact-registry@main
@@ -82,10 +83,12 @@ jobs:
           TASK: ${{ inputs.gradle-task }}
         run: |
           [[ "$TASK" =~ ^[A-Za-z0-9:_-]{1,80}$ ]] || { echo "::error::gradle-task inválido"; exit 1; }
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
       - name: Artifact registry
         id: artifacts
         uses: cvch29/platform-actions/shared/artifact-registry@main
@@ -103,12 +106,14 @@ jobs:
         uses: cvch29/platform-actions/domains/mobile/react-native/config/setup@main
         with:
           prebuild-platform: android
+
       - name: Setup Android
         id: android
         uses: cvch29/platform-actions/domains/mobile/android/config/setup@main
         with:
           java-version: ${{ inputs.java-version }}
           working-directory: android
+
       - name: CodeQL
         uses: cvch29/platform-actions/security/codeql-scan@main
         with:
@@ -129,6 +134,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
       - name: Artifact registry
         id: artifacts
         uses: cvch29/platform-actions/shared/artifact-registry@main
@@ -158,6 +164,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
       - name: Artifact registry
         id: artifacts
         uses: cvch29/platform-actions/shared/artifact-registry@main
@@ -178,10 +185,12 @@ jobs:
           fail-on-severity: high
           deny-licenses: AGPL-1.0, AGPL-3.0, GPL-2.0, GPL-3.0, SSPL-1.0
           comment-summary-in-pr: on-failure
+
       - name: Licenses
         uses: cvch29/platform-actions/security/license-check@main
         with:
           mode: ${{ vars.LICENSE_GATE == 'true' && 'block' || 'report' }}
+
       - name: Trivy
         uses: cvch29/platform-actions/security/sca-scan@main
         with:

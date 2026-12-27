@@ -39,8 +39,10 @@ jobs:
           permission-contents: read
           permission-deployments: read
           permission-repository-custom-properties: read
+
       - name: GitHub API client
         uses: cvch29/platform-actions/shared/github-api@main
+
       - name: Repositorios
         id: repos
         env:
@@ -52,6 +54,7 @@ jobs:
             --jq '.[] | select(any(.properties[]; .property_name == "dominio" and (.value == "backend-ms" or .value == "backend-fun" or .value == "backend-api" or .value == "mobile" or .value == "library"))) | .repository_name' | sort -u | paste -sd, -)
           [[ -n "$LIST" ]] || { echo "::error::Ningún repositorio tiene la custom property dominio"; exit 1; }
           echo "list=$LIST" >> "$GITHUB_OUTPUT"
+
       - name: DORA
         id: dora
         uses: cvch29/platform-actions/observability/dora-metrics@main
@@ -59,6 +62,7 @@ jobs:
           token: ${{ steps.token.outputs.token }}
           organization: ${{ needs.config.outputs.organization }}
           repositories: ${{ steps.repos.outputs.list }}
+
       - name: Pruebas intermitentes
         id: flaky
         uses: cvch29/platform-actions/quality/flaky-tests@main
@@ -66,6 +70,7 @@ jobs:
           token: ${{ steps.token.outputs.token }}
           organization: ${{ needs.config.outputs.organization }}
           repositories: ${{ steps.repos.outputs.list }}
+
       - name: Teams
         uses: cvch29/platform-actions/shared/notify-teams@main
         with:

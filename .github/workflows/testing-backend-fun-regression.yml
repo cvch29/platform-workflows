@@ -73,6 +73,7 @@ jobs:
           ENVIRONMENT: ${{ inputs.environment }}
         run: |
           [[ "$ENVIRONMENT" =~ ^(dev|qa)$ ]] || { echo "::error::La regresión corre solo en dev|qa"; exit 1; }
+
       - name: Token · testing repo
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -82,6 +83,7 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: platform-testing-automation
           permission-contents: read
+
       - name: Azure login
         if: inputs.function-app != ''
         uses: cvch29/platform-actions/shared/azure-login@main
@@ -91,6 +93,7 @@ jobs:
           client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
       - name: Get function key
         id: fnkey
         if: inputs.function-app != ''
@@ -98,6 +101,7 @@ jobs:
         with:
           resource-group: ${{ inputs.function-resource-group }}
           app-name: ${{ inputs.function-app }}
+
       - name: Karate tests
         uses: cvch29/platform-actions/testing-automation/karate-tests@main
         with:

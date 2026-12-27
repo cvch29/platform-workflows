@@ -63,6 +63,7 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: platform-testing-automation
           permission-contents: read
+
       - name: Appium tests
         uses: cvch29/platform-actions/testing-automation/kobiton-appium@main
         with:

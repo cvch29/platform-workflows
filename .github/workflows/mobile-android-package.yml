@@ -146,6 +146,7 @@ jobs:
           [[ "$CHAOS" =~ ^(true|false)$ ]] || { echo "::error::chaos-build debe ser true o false"; exit 1; }
           [[ "$VN" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version-name debe ser X.Y.Z"; exit 1; }
           [[ "$BN" =~ ^[0-9]+$ ]] || { echo "::error::build-number debe ser entero"; exit 1; }
+
       - name: Check build task
         id: task
         uses: cvch29/platform-actions/shared/build-task@main
@@ -156,16 +157,19 @@ jobs:
           task: ${{ inputs.build-task }}
           certified-tag: ${{ inputs.certified-tag }}
           certified-file: build-info-android.json
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: ${{ inputs.ref }}
+
       - name: Validate secrets-provider
         shell: bash
         env:
           PROVIDER: ${{ inputs.secrets-provider }}
         run: '[[ "$PROVIDER" =~ ^(hv|kv|none)$ ]] || { echo "::error::secrets-provider debe ser hv | kv | none"; exit 1; }'
+
       - name: Platform config
         uses: cvch29/platform-actions/shared/platform-config@main
         with:
@@ -175,6 +179,7 @@ jobs:
           platform-client-id: ${{ inputs.platform-client-id }}
           private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
           config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+
       - name: Platform secrets · HashiCorp Vault
         if: inputs.secrets-provider == 'hv'
         uses: cvch29/platform-actions/shared/platform-secrets-hv@main
@@ -189,6 +194,7 @@ jobs:
           vault-prefix: ${{ vars.VAULT_PREFIX }}
           vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
           vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+
       - name: Platform secrets · Key Vault
         if: inputs.secrets-provider == 'kv'
         uses: cvch29/platform-actions/shared/platform-secrets-kv@main
@@ -206,6 +212,7 @@ jobs:
           azure-subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
           identities: ${{ vars.AZURE_GH_IDENTITIES }}
           fail-on-missing: ${{ vars.KV_FAIL_ON_MISSING || 'true' }}
+
       - name: Artifact registry
         id: artifacts
         uses: cvch29/platform-actions/shared/artifact-registry@main
@@ -224,6 +231,7 @@ jobs:
         uses: cvch29/platform-actions/domains/mobile/android/config/setup@main
         with:
           cache: ${{ inputs.config-environment == 'desarrollo' && 'write' || inputs.config-environment == 'produccion' && 'none' || 'read' }}
+
       - name: Build AAB and APK
         id: aab
         uses: cvch29/platform-actions/domains/mobile/android/package/build-release@main
@@ -232,6 +240,7 @@ jobs:
           build-task: ${{ steps.task.outputs.task }}
           version-name: ${{ inputs.version-name }}
           version-code: ${{ inputs.build-number }}
+
       - name: Package binaries
         env:
           VN: ${{ inputs.version-name }}
@@ -249,6 +258,7 @@ jobs:
           jq -n --arg v "$VN" --arg b "$BN" --arg id "$BID" --arg sha "$GITHUB_SHA" --arg task "$TASK" \
             '{platform:"android", versionName:$v, buildNumber:$b, bundleId:$id, commit:$sha, buildTask:$task}' > mobile-dist/build-info-android.json
           (cd mobile-dist && shasum -a 256 -- * > SHA256SUMS-android)
+
       - name: Provenance
         if: vars.ARTIFACT_ATTESTATION == 'true'
         uses: cvch29/platform-actions/security/artifact-attest@main
@@ -256,6 +266,7 @@ jobs:
           subject-path: |
             mobile-dist/*.aab
             mobile-dist/*.apk
+
       - name: Chaos SDK guard
         env:
           AAB: mobile-dist/app-release.aab
@@ -270,6 +281,7 @@ jobs:
             fi
           done
           echo "Chaos SDK guard: el build release no contiene mobile-chaos-sdk" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Check Chaos SDK key
         id: chaos-key
         if: inputs.chaos-build == 'true'
@@ -282,6 +294,7 @@ jobs:
           K="${CHAOS_SDK_KEY//[[:space:]]/}"
           [[ "$K" == "$CHAOS_SDK_KEY" ]] || { echo "::error::CHAOS_SDK_KEY tiene espacios o saltos de línea: guárdalo sin ellos"; exit 1; }
           [[ "$K" =~ ^([0-9a-fA-F]{2}){32,}$ ]] || { echo "::error::CHAOS_SDK_KEY debe ser hexadecimal de al menos 64 caracteres (32 bytes); tiene ${#K} caracteres"; exit 1; }
+
       - name: Token · Chaos SDK
         id: chaos-token
         if: steps.chaos-key.outcome == 'success'
@@ -293,6 +306,7 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: mobile-chaos-sdk
           permission-contents: read
+
       - name: Checkout Chaos SDK
         if: steps.chaos-token.outcome == 'success'
         continue-on-error: true
@@ -302,6 +316,7 @@ jobs:
           token: ${{ steps.chaos-token.outputs.token }}
           path: .mobile-chaos-sdk
           persist-credentials: false
+
       - name: Build chaos
         id: chaos
         if: steps.chaos-token.outcome == 'success'
@@ -316,6 +331,7 @@ jobs:
           build-task: ${{ steps.task.outputs.task }}
           version-name: ${{ inputs.version-name }}
           version-code: ${{ inputs.build-number }}
+
       - name: Upload chaos
         id: chaos-upload
         if: steps.chaos.outcome == 'success'
@@ -326,20 +342,24 @@ jobs:
           path: ${{ steps.chaos.outputs.apk-path }}
           retention-days: 30
           if-no-files-found: error
+
       - name: App size
         uses: cvch29/platform-actions/domains/mobile/android/package/app-size@main
         with:
           files: mobile-dist/app-release.aab mobile-dist/app-release.apk
+
       - name: Store compliance
         uses: cvch29/platform-actions/domains/mobile/android/package/store-compliance@main
         with:
           artifact-path: mobile-dist/app-release.aab
           min-target-sdk: ${{ vars.ANDROID_MIN_TARGET_SDK || '35' }}
+
       - name: Check symbols config
         if: inputs.config-environment != 'desarrollo' && inputs.dynatrace-app-id == ''
         run: |
           echo "::notice::Sin DYNATRACE_APP_ID: no se suben símbolos a Dynatrace"
           echo "Sin variable \`DYNATRACE_APP_ID\` en el repo: no se suben símbolos a Dynatrace" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload binaries
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -347,6 +367,7 @@ jobs:
           path: mobile-dist/
           retention-days: 30
           if-no-files-found: error
+
       - name: Collect symbols
         id: symbols
         if: steps.aab.outputs.mapping-path != '' && (inputs.dynatrace-app-id != '' || inputs.crashlytics-app-id != '')
@@ -364,6 +385,7 @@ jobs:
             else echo "::notice::App sin el plugin de Gradle de Crashlytics (no hay mapping file id compilado): no se suben símbolos a Crashlytics"; fi
             if [[ -n "$NATIVE" ]]; then cp -R "$NATIVE" symbols-out/native; fi
           fi
+
       - name: Upload symbols
         if: steps.symbols.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

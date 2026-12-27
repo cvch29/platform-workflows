@@ -55,6 +55,7 @@ jobs:
         run: |
           [[ "$REPO" =~ ^[A-Za-z0-9_.-]{1,100}$ ]] || { echo "::error::repository inválido"; exit 1; }
           (( ${#REASON} >= 10 && ${#REASON} <= 200 )) || { echo "::error::reason entre 10 y 200 caracteres"; exit 1; }
+
       - name: Token (lectura)
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -65,6 +66,7 @@ jobs:
           repositories: ${{ inputs.repository }}
           permission-members: read
           permission-repository-custom-properties: read
+
       - name: Dueño del repositorio
         id: owner
         uses: cvch29/platform-actions/self-service/ownership-resolve@main
@@ -72,6 +74,7 @@ jobs:
           token: ${{ steps.token.outputs.token }}
           organization: ${{ needs.config.outputs.organization }}
           repository: ${{ inputs.repository }}
+
       - name: Autorizar (maintainer del equipo o de la unidad)
         id: authz
         uses: cvch29/platform-actions/self-service/authorize@main

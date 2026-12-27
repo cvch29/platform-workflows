@@ -50,6 +50,7 @@ jobs:
           repositories: ${{ inputs.repository }}
           permission-members: read
           permission-repository-custom-properties: read
+
       - name: Dueño del repositorio
         id: owner
         uses: cvch29/platform-actions/self-service/ownership-resolve@main
@@ -57,6 +58,7 @@ jobs:
           token: ${{ steps.token.outputs.token }}
           organization: ${{ needs.config.outputs.organization }}
           repository: ${{ inputs.repository }}
+
       - name: Autorizar (maintainer del equipo dueño)
         id: authz
         uses: cvch29/platform-actions/self-service/authorize@main
@@ -86,6 +88,7 @@ jobs:
           private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
           owner: ${{ needs.config.outputs.organization }}
           repositories: ${{ inputs.repository }}
+
       - name: Variables
         uses: cvch29/platform-actions/self-service/github-repo-integrations@main
         with:

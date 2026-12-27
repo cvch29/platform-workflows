@@ -137,6 +137,7 @@ jobs:
         with:
           ref: ${{ inputs.workflow == 'prod' && inputs.tag || github.sha }}
           persist-credentials: false
+
       - name: Artifact registry
         id: artifacts
         uses: cvch29/platform-actions/shared/artifact-registry@main
@@ -210,6 +211,7 @@ jobs:
           specs-repository: ${{ steps.v.outputs.specs-repository }}
           spm-repository: ${{ steps.v.outputs.spm-repository }}
           github-token: ${{ steps.dist-token.outputs.token }}
+
       - name: Provenance subjects
         id: subjects
         if: vars.ARTIFACT_ATTESTATION == 'true' && (steps.build.outputs.published == 'true' || steps.mobile-android.outputs.published == 'true' || steps.mobile-ios.outputs.published == 'true')
@@ -230,6 +232,7 @@ jobs:
             exit 0
           fi
           { echo 'paths<<EOF'; printf '%s\n' "$FILES" | sed "s|^\./|$PWD/|"; echo 'EOF'; } >> "$GITHUB_OUTPUT"
+
       - name: Provenance
         if: steps.subjects.outputs.paths != ''
         uses: cvch29/platform-actions/security/artifact-attest@main

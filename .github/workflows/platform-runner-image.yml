@@ -73,26 +73,32 @@ jobs:
             REG=local
           fi
           { echo "registry=$REG"; echo "ref=$REG/runner-$IMAGE:$TAG"; } >> "$GITHUB_OUTPUT"
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
       - name: Lint Dockerfile
         uses: cvch29/platform-actions/security/iac-scan@main
         with:
           dockerfile: images/${{ inputs.image }}/Dockerfile
           manifests-dir: ""
           sarif-category: trivy-iac-runner-${{ inputs.image }}
+
       - name: Free disk space
         run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/hostedtoolcache/CodeQL
+
       - name: Setup Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
       - name: Build
         env:
           IMAGE: ${{ inputs.image }}
           REGISTRY: ${{ steps.cfg.outputs.registry }}
           VERSION: ${{ inputs.tag }}
         run: docker buildx bake --load --pull "$IMAGE"
+
       - name: Test
         env:
           IMAGE: ${{ inputs.image }}
@@ -107,12 +113,14 @@ jobs:
           done
           SIZE=$(docker image inspect --format '{{.Size}}' "$REF" | awk '{printf "%.1f GB", $1/1e9}')
           echo "### \`$REF\` · $SIZE" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Scan
         uses: cvch29/platform-actions/security/container-scan@main
         with:
           image-ref: ${{ steps.cfg.outputs.ref }}
           severity: ${{ inputs.severity }}
           sarif-category: trivy-runner-${{ inputs.image }}
+
       - name: Azure login
         if: inputs.publish
         uses: cvch29/platform-actions/shared/azure-login@main
@@ -122,6 +130,7 @@ jobs:
           client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
       - name: Push
         id: push
         if: inputs.publish
@@ -136,6 +145,7 @@ jobs:
           DIGEST=$(docker image inspect "$REF" | jq -r --arg r "${REF%:*}@" '.[0].RepoDigests[] | select(startswith($r)) | ltrimstr($r)' | head -1)
           [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::No se obtuvo el digest"; exit 1; }
           echo "image-ref=${REF%:*}@$DIGEST" >> "$GITHUB_OUTPUT"
+
       - name: SBOM and signature
         if: inputs.publish
         uses: cvch29/platform-actions/security/sbom-sign@main

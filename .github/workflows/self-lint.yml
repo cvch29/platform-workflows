@@ -21,6 +21,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
       - name: Check workflow names
         run: |
           set -euo pipefail
@@ -31,6 +32,7 @@ jobs:
               || { echo "::error::Workflow fuera de convención: $n"; fail=1; }
           done
           exit $fail
+
       - name: Toda operación de autoservicio autoriza al solicitante
         run: |
           set -euo pipefail
@@ -42,8 +44,10 @@ jobs:
             grep -q 'requested-by:' "$f" || { echo "::error file=$f::falta el input requested-by (Port)"; fail=1; }
           done
           exit $fail
+
       - name: Lint workflows
         uses: cvch29/platform-actions/quality/workflow-lint@main
+
       - name: Validate Port JSON
         run: |
           for f in port/blueprints/*.json port/scorecards/*.json; do jq -e . "$f" >/dev/null || { echo "::error file=$f::JSON inválido"; exit 1; }; done

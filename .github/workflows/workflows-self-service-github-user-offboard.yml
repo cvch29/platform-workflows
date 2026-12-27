@@ -47,6 +47,7 @@ jobs:
           private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
           owner: ${{ needs.config.outputs.organization }}
           permission-members: read
+
       - name: Autorizar (equipo admin de plataforma)
         id: authz
         uses: cvch29/platform-actions/self-service/authorize@main
@@ -76,6 +77,7 @@ jobs:
           owner: ${{ needs.config.outputs.organization }}
           permission-members: read
           permission-administration: read
+
       - name: Inventario
         id: inv
         uses: cvch29/platform-actions/self-service/github-user-offboard@main
@@ -106,6 +108,7 @@ jobs:
           owner: ${{ needs.config.outputs.organization }}
           permission-members: write
           permission-administration: write
+
       - name: Retirar
         uses: cvch29/platform-actions/self-service/github-user-offboard@main
         with:

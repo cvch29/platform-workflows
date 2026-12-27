@@ -75,6 +75,7 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: platform-gitops-aks,${{ github.event.repository.name }}
           permission-contents: read
+
       - name: Checkout GitOps
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -83,6 +84,7 @@ jobs:
           path: platform-gitops-aks
           fetch-depth: 0
           persist-credentials: false
+
       - name: Resolve version
         id: history
         uses: cvch29/platform-actions/delivery/gitops-history@main

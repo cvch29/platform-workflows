@@ -3,6 +3,7 @@
 Uso: python3 scripts/generate-orchestrators.py && actionlint .github/workflows/workflow-*.yml
 Editar aquí (no a mano en los YAML) para mantener las variantes consistentes."""
 import os
+import re
 
 A = 'main'
 W = 'main'
@@ -13,6 +14,47 @@ MS = '["java","nodejs","golang"]'
 NAMES = {'aks': 'workflow-backend-ms-aks', 'ocp': 'workflow-backend-ms-ocp', 'fn': 'workflow-backend-fun',
          'android': 'workflow-mobile-android', 'ios': 'workflow-mobile-ios', 'react-native': 'workflow-mobile-react-native'}
 MOBILE = '["android","ios","react-native"]'
+
+
+_STEPS = re.compile(r'^(\s*)steps:\s*(#.*)?$')
+_HEADER = re.compile(r'^\s*# [^\s-]')
+
+
+def _indent(line):
+    return len(line) - len(line.lstrip(' '))
+
+
+def step_gap(text):
+    out = []
+    steps_indent = None
+    item_indent = None
+    for line in text.split('\n'):
+        stripped = line.strip()
+        indent = _indent(line)
+        if steps_indent is not None and stripped and not stripped.startswith('#') and indent <= steps_indent:
+            steps_indent = None
+        if steps_indent is not None and stripped:
+            is_item = stripped == '-' or stripped.startswith('- ')
+            is_commented_item = re.match(r'#\s?- ', stripped) is not None
+            if item_indent is None and (is_item or is_commented_item):
+                item_indent = indent
+            if indent == item_indent and (is_item or is_commented_item):
+                k = len(out)
+                while k > 0 and _HEADER.match(out[k - 1]) and _indent(out[k - 1]) == item_indent:
+                    k -= 1
+                if k > 0 and out[k - 1].strip() and not _STEPS.match(out[k - 1]):
+                    out.insert(k, '')
+        m = _STEPS.match(line)
+        if m:
+            steps_indent = len(m.group(1))
+            item_indent = None
+        out.append(line)
+    return '\n'.join(out)
+
+
+def emit(path, text):
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(step_gap(text))
 
 
 def wf(name):
@@ -509,8 +551,8 @@ ms_pr = header(f"{NAMES['aks']}-pr", MS_PR_TASK_IN + PR_COMMON_IN + OPENAPI_IN) 
     + security_job('security-backend-ms', f"      stack: {C('stack')}\n") + API_CONTRACT_JOB \
     + pr_gate_job(['validation', 'pr-lint', 'quality', 'security'])
 ms_pr = pr_after_lint(ms_pr)
-open(f"{OUT}/{NAMES['aks']}-pr.yml", 'w').write(ms_pr)
-open(f"{OUT}/{NAMES['ocp']}-pr.yml", 'w').write(ms_pr.replace(f"name: {NAMES['aks']}-pr", f"name: {NAMES['ocp']}-pr", 1)
+emit(f"{OUT}/{NAMES['aks']}-pr.yml", ms_pr)
+emit(f"{OUT}/{NAMES['ocp']}-pr.yml", ms_pr.replace(f"name: {NAMES['aks']}-pr", f"name: {NAMES['ocp']}-pr", 1)
                                                 .replace("golang) · AKS.", "golang) · OpenShift (OCP).", 1))
 
 FN_PR_BUILD = f"""
@@ -531,7 +573,7 @@ fn_pr = header(f"{NAMES['fn']}-pr", FN_PR_TASK_IN + PR_COMMON_IN + OPENAPI_IN) \
     + validation_job('pr', 'backend-fun') + PR_LINT_JOB + FN_PR_BUILD \
     + security_job('security-backend-fun') + API_CONTRACT_JOB \
     + pr_gate_job(['validation', 'pr-lint', 'quality', 'security'])
-open(f"{OUT}/{NAMES['fn']}-pr.yml", 'w').write(pr_after_lint(fn_pr))
+emit(f"{OUT}/{NAMES['fn']}-pr.yml", pr_after_lint(fn_pr))
 
 
 ms_dev = header(f"{NAMES['aks']}-dev", MS_IN) + validation_job('dev', 'backend-ms') \
@@ -540,7 +582,7 @@ ms_dev = header(f"{NAMES['aks']}-dev", MS_IN) + validation_job('dev', 'backend-m
     + api_publish_job('api-dev', 'dev', '[validation, deploy-dev]', f"http://{C('service-name')}.{E('inputs.namespace')}.svc.cluster.local:{E('inputs.service-port')}", E('needs.validation.outputs.tag'), 'AZURE_CLIENT_ID_DEV') \
     + regression_job('regression-dev', 'Regression dev', 'dev', '[validation, deploy-dev]', 'AZURE_CLIENT_ID_DEV') \
     + CHERRY_PICK_JOB
-open(f"{OUT}/{NAMES['aks']}-dev.yml", 'w').write(ms_dev)
+emit(f"{OUT}/{NAMES['aks']}-dev.yml", ms_dev)
 
 REL_EXTRA = (inp('k6-script', 'Script k6 en platform-testing-automation.')
              + inp('k6-profile', 'Perfil de carga (smoke | load | stress | spike).', req=False, default='load')
@@ -577,7 +619,7 @@ ms_rel = header(f"{NAMES['aks']}-qa", ms_rel_in) \
     + dast_job('deploy-qa', E('inputs.qa-base-url')) \
     + gates_job('[validation, deploy-qa, regression-qa, performance-qa, chaos-qa, dast-qa]', ['regression-qa', 'performance-qa', 'chaos-qa', 'dast-qa']) \
     + qa_signoff_job('image')
-open(f"{OUT}/{NAMES['aks']}-qa.yml", 'w').write(ms_rel)
+emit(f"{OUT}/{NAMES['aks']}-qa.yml", ms_rel)
 
 PROD_RELEASE_IN = (inp('release-tag', 'Versión certificada por QA a desplegar (vX.Y.Z, creada por el sign-off de release). Vacío = el tag desde el que se ejecutó el workflow.', req=False, default='')
                    + inp('service-name', 'Nombre del servicio (vacío = nombre del repositorio).', req=False, default='')
@@ -742,7 +784,7 @@ ms_prod = header(f"{NAMES['aks']}-prod", ms_prod_in) + prod_validation('backend-
     + api_publish_job('api-prod', 'prod', '[validation, deploy-prod]', f"http://{C('service-name')}.{E('inputs.namespace')}.svc.cluster.local:{E('inputs.service-port')}", E('needs.validation.outputs.final-tag'), None) \
     + publish_job('image', PUBLISH_NEEDS_BACKEND, PUBLISH_IF_BACKEND) + contracts_job('record') + change_close_job(['deploy-prod']) \
     + backmerge_job('[validation, deploy-prod]')
-open(f"{OUT}/{NAMES['aks']}-prod.yml", 'w').write(ms_prod)
+emit(f"{OUT}/{NAMES['aks']}-prod.yml", ms_prod)
 
 ms_rb_in = (inp('environment', 'Ambiente a revertir (dev | qa | prod).') + inp('target-version', 'Tag destino (vacío = versión anterior menor desplegada).', req=False, default='')
             + inp('reason', 'Motivo del rollback (incidente / ticket).') + inp('service-name', 'Nombre del servicio (vacío = repositorio).', req=False, default='')
@@ -814,7 +856,7 @@ ms_rb = header(f"{NAMES['aks']}-rollback", ms_rb_in) + rollback_validation('back
       AZURE_TENANT_ID: {E('secrets.AZURE_TENANT_ID')}
       PLATFORM_APP_PRIVATE_KEY: {E('secrets.PLATFORM_APP_PRIVATE_KEY')}
 """
-open(f"{OUT}/{NAMES['aks']}-rollback.yml", 'w').write(ms_rb)
+emit(f"{OUT}/{NAMES['aks']}-rollback.yml", ms_rb)
 
 
 def ocp_deploy_job(jid, env, needs, tag_expr, change='deploy', cond=None):
@@ -846,7 +888,7 @@ ocp_dev = header(f"{NAMES['ocp']}-dev", OCP_IN) \
     + ms_build_job(E('needs.validation.outputs.tag'), environments='dev', cond=APP_CHANGED, target='ocp') \
     + ocp_deploy_job('deploy-dev', 'dev', '[validation, build]', E('needs.validation.outputs.tag')) \
     + CHERRY_PICK_JOB
-open(f"{OUT}/{NAMES['ocp']}-dev.yml", 'w').write(ocp_dev)
+emit(f"{OUT}/{NAMES['ocp']}-dev.yml", ocp_dev)
 
 ocp_rel_in = OCP_IN + inp('qa-base-url', 'URL https del servicio en qa (DAST).')
 ocp_rel = header(f"{NAMES['ocp']}-qa", ocp_rel_in) \
@@ -857,7 +899,7 @@ ocp_rel = header(f"{NAMES['ocp']}-qa", ocp_rel_in) \
     + dast_job('deploy-qa', E('inputs.qa-base-url')) \
     + gates_job('[validation, deploy-qa, dast-qa]', ['dast-qa']) \
     + qa_signoff_job('image')
-open(f"{OUT}/{NAMES['ocp']}-qa.yml", 'w').write(ocp_rel)
+emit(f"{OUT}/{NAMES['ocp']}-qa.yml", ocp_rel)
 
 ocp_prod_in = MS_BUILD_TASK_IN + PROD_COMMON_IN + APP_CONFIG_IN + inp('namespace', 'Proyecto (namespace) del servicio en OCP.') \
     + inp('service-port', 'Puerto del Service.', 'number', False, '8080') + inp('test-suite', 'Suite Karate (vacío = service-name).', req=False, default='')
@@ -868,7 +910,7 @@ ocp_prod = header(f"{NAMES['ocp']}-prod", ocp_prod_in) + prod_validation('backen
     + ocp_deploy_job('deploy-prod', 'prod', '[validation, change-open]', E('needs.validation.outputs.final-tag')) \
     + publish_job('image', '[validation, deploy-prod]', "needs.deploy-prod.result == 'success'") + contracts_job('record') + change_close_job(['deploy-prod']) \
     + backmerge_job('[validation, deploy-prod]')
-open(f"{OUT}/{NAMES['ocp']}-prod.yml", 'w').write(ocp_prod)
+emit(f"{OUT}/{NAMES['ocp']}-prod.yml", ocp_prod)
 
 ocp_rb_in = (inp('environment', 'Ambiente a revertir (dev | qa | prod).') + inp('target-version', 'Tag destino ya desplegado antes (vX.Y.Z o rc/dev).')
              + inp('reason', 'Motivo del rollback (incidente / ticket).') + inp('service-name', 'Nombre del servicio (vacío = repositorio).', req=False, default='')
@@ -877,7 +919,7 @@ ocp_rb_in = (inp('environment', 'Ambiente a revertir (dev | qa | prod).') + inp(
 ocp_rb = header(f"{NAMES['ocp']}-rollback", ocp_rb_in) + rollback_validation('backend-ms') \
     + approval_job('validation', f"rollback {E('inputs.environment')} {C('service-name')} {E('inputs.target-version')}", E("inputs.environment == 'prod' && 'prod-approval' || ''")) \
     + ocp_deploy_job('rollback', E('inputs.environment'), '[validation, approval]', E('inputs.target-version'), change='rollback')
-open(f"{OUT}/{NAMES['ocp']}-rollback.yml", 'w').write(ocp_rb)
+emit(f"{OUT}/{NAMES['ocp']}-rollback.yml", ocp_rb)
 
 
 def fn_deploy_job(jid, env, needs, version_expr, source, client, change='deploy', cond=None):
@@ -943,7 +985,7 @@ fn_dev = header(f"{NAMES['fn']}-dev", FN_IN) \
     + api_publish_job('api-dev', 'dev', '[validation, deploy-dev]', E('needs.deploy-dev.outputs.url'), E('needs.validation.outputs.tag'), 'AZURE_CLIENT_ID_DEV') \
     + regression_job('regression-dev', 'Regression dev', 'dev', '[validation, deploy-dev]', 'AZURE_CLIENT_ID_DEV', 'url', E('needs.deploy-dev.outputs.url'), function_app=True) \
     + CHERRY_PICK_JOB
-open(f"{OUT}/{NAMES['fn']}-dev.yml", 'w').write(fn_dev)
+emit(f"{OUT}/{NAMES['fn']}-dev.yml", fn_dev)
 
 fn_rel_in = FN_IN + REL_EXTRA
 fn_rel = header(f"{NAMES['fn']}-qa", fn_rel_in) \
@@ -957,7 +999,7 @@ fn_rel = header(f"{NAMES['fn']}-qa", fn_rel_in) \
     + dast_job('deploy-qa', E('needs.deploy-qa.outputs.url')) \
     + gates_job('[validation, deploy-qa, regression-qa, performance-qa, dast-qa]', ['regression-qa', 'performance-qa', 'dast-qa']) \
     + qa_signoff_job('assets')
-open(f"{OUT}/{NAMES['fn']}-qa.yml", 'w').write(fn_rel)
+emit(f"{OUT}/{NAMES['fn']}-qa.yml", fn_rel)
 
 fn_prod_in = PROD_COMMON_IN + inp('test-suite', 'Suite Karate (vacío = service-name).', req=False, default='') \
     + inp('openapi-path', 'Contrato OpenAPI (vacío = sin APIM).', req=False, default='') + inp('api-path', 'Sufijo público en APIM.', req=False, default='')
@@ -967,7 +1009,7 @@ fn_prod = header(f"{NAMES['fn']}-prod", fn_prod_in) + prod_validation('backend-f
     + api_publish_job('api-prod', 'prod', '[validation, deploy-prod]', E('needs.deploy-prod.outputs.url'), E('needs.validation.outputs.final-tag'), None) \
     + publish_job('assets', PUBLISH_NEEDS_BACKEND, PUBLISH_IF_BACKEND) + change_close_job(['deploy-prod']) \
     + backmerge_job('[validation, deploy-prod]')
-open(f"{OUT}/{NAMES['fn']}-prod.yml", 'w').write(fn_prod)
+emit(f"{OUT}/{NAMES['fn']}-prod.yml", fn_prod)
 
 fn_rb_in = (inp('environment', 'Ambiente a revertir (dev | qa | prod).') + inp('target-version', 'Tag liberado a redesplegar (vacío en prod = swap inmediato a la versión anterior).', req=False, default='')
             + inp('reason', 'Motivo del rollback (incidente / ticket).') + inp('service-name', 'Nombre del servicio (vacío = repositorio).', req=False, default='')
@@ -1023,7 +1065,7 @@ fn_rb = header(f"{NAMES['fn']}-rollback", fn_rb_in) + rollback_validation('backe
       AZURE_CLIENT_SECRET: {E("inputs.environment == 'qa' && secrets.AZURE_CLIENT_SECRET_QA || (inputs.environment == 'dev' && secrets.AZURE_CLIENT_SECRET_DEV || '')")}
       AZURE_SUBSCRIPTION_ID: {E("inputs.environment != 'prod' && secrets.AZURE_SUBSCRIPTION_ID_NONPROD || ''")}
       AZURE_TENANT_ID""")
-open(f"{OUT}/{NAMES['fn']}-rollback.yml", 'w').write(fn_rb)
+emit(f"{OUT}/{NAMES['fn']}-rollback.yml", fn_rb)
 
 NAMES['api'] = 'workflow-backend-api'
 API_DIR_IN = inp('api-directory', 'Carpeta de la API: api.yml, contrato OpenAPI, policy.xml y operations/<operationId>.xml.', req=False, default='apim')
@@ -1077,27 +1119,27 @@ api_pr = header(f"{NAMES['api']}-pr", API_DIR_IN
       runner: {C('runner')}
 """ + pr_gate_job(['validation', 'pr-lint', 'quality']).replace(
     f"          sonar-host-url: {C('sonar-host-url')}\n          sonar-project-key: {C('sonar-project-key')}\n", '')
-open(f"{OUT}/{NAMES['api']}-pr.yml", 'w').write(api_pr)
+emit(f"{OUT}/{NAMES['api']}-pr.yml", api_pr)
 
 api_dev = header(f"{NAMES['api']}-dev", API_IN) \
     + validation_job('dev', 'backend-api', stack=API_STACK) \
     + api_deploy_job('deploy-dev', 'dev', 'validation', C('tag'), 'AZURE_CLIENT_ID_DEV', cond=APP_CHANGED) \
     + CHERRY_PICK_JOB
-open(f"{OUT}/{NAMES['api']}-dev.yml", 'w').write(api_dev)
+emit(f"{OUT}/{NAMES['api']}-dev.yml", api_dev)
 
 api_rel = header(f"{NAMES['api']}-qa", API_IN) \
     + validation_job('qa', 'backend-api', stack=API_STACK) \
     + tag_rc_job('validation') \
     + api_deploy_job('deploy-qa', 'qa', '[validation, tag-rc]', C('tag'), 'AZURE_CLIENT_ID_QA') \
     + qa_signoff_job('package', '[validation, deploy-qa]', None)
-open(f"{OUT}/{NAMES['api']}-qa.yml", 'w').write(api_rel)
+emit(f"{OUT}/{NAMES['api']}-qa.yml", api_rel)
 
 api_prod = header(f"{NAMES['api']}-prod", PROD_COMMON_IN + API_DIR_IN + API_KEEP_IN) + prod_validation('backend-api', stack=False) \
     + approval_job('validation', f"prod {C('service-name')} {C('final-tag')}") + change_open_job('[validation, approval]') \
     + api_deploy_job('deploy-prod', 'prod', '[validation, change-open]', C('final-tag'), None, ref=C('final-tag')) \
     + publish_job('package', '[validation, deploy-prod]', "needs.deploy-prod.result == 'success'") + change_close_job(['deploy-prod']) \
     + backmerge_job('[validation, deploy-prod]')
-open(f"{OUT}/{NAMES['api']}-prod.yml", 'w').write(api_prod)
+emit(f"{OUT}/{NAMES['api']}-prod.yml", api_prod)
 
 api_rb_in = (inp('environment', 'Ambiente a revertir (dev | qa | prod).')
              + inp('target-version', 'Versión a volver a publicar (prod: vX.Y.Z liberada; qa: vX.Y.Z o rc; dev: también dev). Si su revisión sigue en APIM solo se marca como actual.')
@@ -1113,7 +1155,7 @@ api_rb = header(f"{NAMES['api']}-rollback", api_rb_in) + rollback_validation('ba
       AZURE_CLIENT_SECRET: {E("inputs.environment == 'qa' && secrets.AZURE_CLIENT_SECRET_QA || (inputs.environment == 'dev' && secrets.AZURE_CLIENT_SECRET_DEV || '')")}
       AZURE_SUBSCRIPTION_ID: {E("inputs.environment != 'prod' && secrets.AZURE_SUBSCRIPTION_ID_NONPROD || ''")}
       AZURE_TENANT_ID""")
-open(f"{OUT}/{NAMES['api']}-rollback.yml", 'w').write(api_rb)
+emit(f"{OUT}/{NAMES['api']}-rollback.yml", api_rb)
 
 SIGN_SECRETS = {'android': [],
                 'ios': ['IOS_DIST_CERT_P12_BASE64', 'IOS_DIST_CERT_PASSWORD', 'IOS_APPSTORE_PROFILE_BASE64', 'IOS_ADHOC_PROFILE_BASE64']}
@@ -1312,7 +1354,7 @@ def gen_mobile(stack):
       platform-client-id: {CLIENT_ID}
 {secrets_block(SONAR + PLAT + ARTIFACT)}""" + security_job(f'security-mobile-{stack}', sec_with, 'write' if stack == 'android' else 'read', artifacts=True) \
         + pr_gate_job(['validation', 'pr-lint', 'quality', 'security'])
-    open(f'{OUT}/{N}-pr.yml', 'w').write(pr_after_lint(pr))
+    emit(f'{OUT}/{N}-pr.yml', pr_after_lint(pr))
 
     dev_in = IN.replace(MOBILE_SYMBOLS_IN, '')
     dev_in = dev_in.replace(SECRETS_PROVIDER_IN('hv'), SECRETS_PROVIDER_IN('kv')) if stack == 'android' else dev_in
@@ -1321,7 +1363,7 @@ def gen_mobile(stack):
         + ''.join(mobile_build_job(p, framework, 'dev', APP_CHANGED, symbols=False) for p in plats) \
         + ''.join(mobile_distribute_job(p, 'dev', f'[validation, build-{p}]') for p in plats) \
         + CHERRY_PICK_JOB
-    open(f'{OUT}/{N}-dev.yml', 'w').write(dev)
+    emit(f'{OUT}/{N}-dev.yml', dev)
 
     feat_env = E('inputs.environment')
     feat_in = inp('environment', 'Destino del build de la rama feat/feature/fix: dev | qa (Firebase App Distribution en Android, TestFlight en iOS).') + dev_in.replace(FIREBASE_IN['ios'], '')
@@ -1340,7 +1382,7 @@ def gen_mobile(stack):
         feat_jobs += b + d
     feat = header(f'{N}-feat', feat_in) \
         + validation_job('feat', 'mobile', stack=stack, extra=f'      environment: {feat_env}\n') + feat_jobs
-    open(f'{OUT}/{N}-feat.yml', 'w').write(feat)
+    emit(f'{OUT}/{N}-feat.yml', feat)
 
     rel_in = IN + inp('kobiton-suite', 'Suite E2E en platform-testing-automation/mobile.') \
         + inp('chaos-experiments', 'Lista JSON de experimentos de platform-chaos-engineering/mobile-experiments (vacío = sin chaos).', req=False, default='[]') \
@@ -1387,7 +1429,7 @@ def gen_mobile(stack):
           echo "passed=$P" >> "$GITHUB_OUTPUT"
           [[ "$P" == "true" ]] || {{ echo "::error::Gates de qa no aprobados"; exit 1; }}
 """ + qa_signoff_job('assets')
-    open(f'{OUT}/{N}-qa.yml', 'w').write(rel)
+    emit(f'{OUT}/{N}-qa.yml', rel)
 
     prod_in = PROD_COMMON_IN + MOBILE_CONFIG_IN + MOBILE_SYMBOLS_IN + android_task_in \
         + (ANDROID_PACKAGE_IN + FIREBASE_IN['android']
@@ -1410,7 +1452,7 @@ def gen_mobile(stack):
         + change_close_job([f'deploy-{p}' for p in plats]) \
         + backmerge_job(f'[validation, {prod_jobs}]').replace("    if: inputs.backmerge-to != ''",
                                                              "    if: always() && inputs.backmerge-to != '' && !contains(needs.*.result, 'failure')")
-    open(f'{OUT}/{N}-prod.yml', 'w').write(prod)
+    emit(f'{OUT}/{N}-prod.yml', prod)
 
     multi = len(plats) > 1
     plat_expr = E('inputs.platform') if multi else plats[0]
@@ -1458,7 +1500,7 @@ def gen_mobile(stack):
           jq -r '"build=\\(.buildNumber)", "bundle-id=\\(.bundleId // "")"' "bi/build-info-$PLATFORM.json" >> "$GITHUB_OUTPUT"
           echo "### Halt $PLATFORM v$VERSION" >> "$GITHUB_STEP_SUMMARY"
 """ + approval_job('[validation, resolve]', f"halt {plat_expr} v{E('inputs.version')}") + ''.join(halt_job(p, multi) for p in plats)
-    open(f'{OUT}/{N}-rollback.yml', 'w').write(rb)
+    emit(f'{OUT}/{N}-rollback.yml', rb)
 
 
 NAMES['lib'] = 'workflow-library'
@@ -1522,13 +1564,13 @@ lib_pr = header(f"{NAMES['lib']}-pr", LIB_PR_IN) \
     + validation_job('pr', 'library') + PR_LINT_JOB + LIB_QUALITY_JOB \
     + security_job('security-library', f"      stack: {C('stack')}\n      ios-scheme: {E('inputs.ios-scheme')}\n      macos-runner: {C('macos-runner')}\n", artifacts=True) \
     + pr_gate_job(['validation', 'pr-lint', 'quality', 'security'])
-open(f"{OUT}/{NAMES['lib']}-pr.yml", 'w').write(pr_after_lint(lib_pr))
+emit(f"{OUT}/{NAMES['lib']}-pr.yml", pr_after_lint(lib_pr))
 
 lib_dev = header(f"{NAMES['lib']}-dev", LIB_IN + inp('publish-dev', 'Publicar vX.Y.Z-dev.N (GitHub Packages o registro de artefactos según el stack) en cada push a main.', 'boolean', False, 'true')) \
     + validation_job('dev', 'library') \
     + lib_publish_job('publish-dev', 'Publish dev', 'dev', 'validation', C('tag'), cond=f"{APP_CHANGED} && inputs.publish-dev") \
     + CHERRY_PICK_JOB
-open(f"{OUT}/{NAMES['lib']}-dev.yml", 'w').write(lib_dev)
+emit(f"{OUT}/{NAMES['lib']}-dev.yml", lib_dev)
 
 lib_rel = header(f"{NAMES['lib']}-qa", LIB_IN) \
     + validation_job('qa', 'library') \
@@ -1544,7 +1586,7 @@ lib_rel = header(f"{NAMES['lib']}-qa", LIB_IN) \
       tag: {C('tag')}
       platform-client-id: {CLIENT_ID}
 {secrets_block(PLAT)}""" + qa_signoff_job('package', '[validation, tag-rc]', None)
-open(f"{OUT}/{NAMES['lib']}-qa.yml", 'w').write(lib_rel)
+emit(f"{OUT}/{NAMES['lib']}-qa.yml", lib_rel)
 
 lib_prod_in = inp('release-tag', 'Versión certificada por QA a publicar (vX.Y.Z, creada por el sign-off de release). Vacío = el tag desde el que se ejecutó el workflow.', req=False, default='') \
     + inp('service-name', 'Nombre de la librería (vacío = nombre del repositorio).', req=False, default='') \
@@ -1554,7 +1596,7 @@ lib_prod = header(f"{NAMES['lib']}-prod", lib_prod_in) \
     + approval_job('validation', f"prod {C('service-name')} {C('final-tag')}") + change_open_job('[validation, approval]') \
     + lib_publish_job('publish-prod', 'Publish prod', 'prod', '[validation, change-open]', C('final-tag')) \
     + publish_job('package', '[validation, publish-prod]', "needs.publish-prod.result == 'success'") + change_close_job(['publish-prod'])
-open(f"{OUT}/{NAMES['lib']}-prod.yml", 'w').write(lib_prod)
+emit(f"{OUT}/{NAMES['lib']}-prod.yml", lib_prod)
 
 
 for _stack in MOBILE_PLATFORMS:

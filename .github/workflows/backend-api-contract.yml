@@ -27,10 +27,12 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
       - name: Spectral lint
         uses: cvch29/platform-actions/domains/backend-api/openapi-lint@main
         with:
           spec-path: ${{ inputs.spec-path }}
+
       - name: Breaking changes
         if: github.event_name == 'pull_request'
         uses: cvch29/platform-actions/domains/backend-api/breaking-changes@main

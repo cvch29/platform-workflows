@@ -86,6 +86,7 @@ jobs:
             platform-chaos-engineering
             platform-testing-automation
           permission-contents: read
+
       - name: Mobile chaos experiment
         id: exp
         uses: cvch29/platform-actions/chaos-engineering/mobile-experiment@main
@@ -103,6 +104,7 @@ jobs:
           testing-repository: ${{ github.repository_owner }}/platform-testing-automation
           testing-ref: ${{ inputs.testing-ref }}
           repo-token: ${{ steps.token.outputs.token }}
+
       - name: Record verdict
         if: always()
         env:
@@ -112,6 +114,7 @@ jobs:
           set -euo pipefail
           mkdir -p .verdict
           jq -n --arg e "$EXPERIMENT" --arg v "$VERDICT" '{experiment:$e, verdict:$v}' > ".verdict/verdict-$RANDOM$RANDOM.json"
+
       - name: Upload verdict
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -137,6 +140,7 @@ jobs:
           pattern: chaos-verdict-${{ inputs.platform }}-*-${{ github.run_id }}-${{ github.run_attempt }}
           path: .verdicts
           merge-multiple: true
+
       - name: Summary
         env:
           BLOCKING: ${{ inputs.blocking }}

@@ -43,6 +43,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
       - name: Artifact registry
         uses: cvch29/platform-actions/shared/artifact-registry@main
         env:
@@ -54,6 +55,7 @@ jobs:
           allow-http: ${{ vars.ARTIFACT_ALLOW_HTTP == 'true' }}
           repository: ${{ vars.ARTIFACT_REPOSITORY }}
           technology: spm
+
       - name: CodeQL
         uses: cvch29/platform-actions/security/codeql-stack@main
         with:
@@ -73,6 +75,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
       - name: mobsfscan
         uses: cvch29/platform-actions/security/mobile-sast@main
 
@@ -89,6 +92,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
       - name: Dependency review
         if: github.event_name == 'pull_request'
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
@@ -96,10 +100,12 @@ jobs:
           fail-on-severity: high
           deny-licenses: AGPL-1.0, AGPL-3.0, GPL-2.0, GPL-3.0, SSPL-1.0
           comment-summary-in-pr: on-failure
+
       - name: Licenses
         uses: cvch29/platform-actions/security/license-check@main
         with:
           mode: ${{ vars.LICENSE_GATE == 'true' && 'block' || 'report' }}
+
       - name: Trivy
         uses: cvch29/platform-actions/security/sca-scan@main
         with:

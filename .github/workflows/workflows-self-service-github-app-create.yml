@@ -57,6 +57,7 @@ jobs:
           [[ "$APP" =~ ^(platform|selfservice)$ ]] || { echo "::error::app inválida"; exit 1; }
           [[ -z "$CODE" || "$CODE" =~ ^[A-Za-z0-9_-]{1,100}$ ]] || { echo "::error::code inválido: copia solo el valor de ?code= (sin &state ni la URL)"; exit 1; }
           (( ${#REASON} >= 10 && ${#REASON} <= 200 )) || { echo "::error::reason entre 10 y 200 caracteres"; exit 1; }
+
       - name: Token (lectura de equipos)
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -65,6 +66,7 @@ jobs:
           private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
           owner: ${{ needs.config.outputs.organization }}
           permission-members: read
+
       - name: Autorizar (miembro del equipo de plataforma)
         id: authz
         uses: cvch29/platform-actions/self-service/authorize@main
@@ -89,6 +91,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
       - name: Generar página con el manifest
         env:
           APP: ${{ inputs.app }}
@@ -112,6 +115,7 @@ jobs:
             jq '.default_permissions' "github-apps/manifests/$APP.json"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Publicar página
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -140,6 +144,7 @@ jobs:
           [[ "$CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::Falta BOOTSTRAP_APP_CLIENT_ID (Client ID, empieza con Iv) en el environment github-apps: create-app.py --app bootstrap"; exit 1; }
           [[ "$HAS_KEY" == "true" ]] || { echo "::error::Falta BOOTSTRAP_APP_PRIVATE_KEY en el environment github-apps"; exit 1; }
           echo "client-id=$CLIENT_ID" >> "$GITHUB_OUTPUT"
+
       - name: Token de bootstrap
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -148,10 +153,12 @@ jobs:
           private-key: ${{ secrets.BOOTSTRAP_APP_PRIVATE_KEY }}
           owner: ${{ needs.config.outputs.organization }}
           repositories: platform-selfservice
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
       - name: Canjear el código y guardar App ID (variable) y llave (secret)
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
@@ -161,6 +168,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 github-apps/create-app.py --app "$APP" --owner "$ORG" --owner-type organization --code "$CODE" --yes
+
       - name: Auditoría
         env:
           REQUESTER: ${{ needs.authorize.outputs.requester }}

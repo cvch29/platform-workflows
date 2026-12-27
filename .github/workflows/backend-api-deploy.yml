@@ -111,11 +111,13 @@ jobs:
           esac
           [[ "$VERSION" =~ $RE ]] || { echo "::error::Versión $VERSION no permitida en $ENVIRONMENT"; exit 1; }
           [[ -z "$REF" || "$REF" == "$VERSION" ]] || { echo "::error::ref debe ser el tag de la versión ($VERSION)"; exit 1; }
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref && format('refs/tags/{0}', inputs.ref) || '' }}
           persist-credentials: false
+
       - name: Azure login
         uses: cvch29/platform-actions/shared/azure-login@main
         with:
@@ -125,6 +127,7 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
           identities: ${{ vars.AZURE_GH_IDENTITIES }}
+
       - name: Publish API
         id: publish
         uses: cvch29/platform-actions/domains/backend-api/apim-api@main
@@ -136,6 +139,7 @@ jobs:
           resource-group: ${{ inputs.apim-resource-group }}
           apim-name: apim-${{ inputs.apim-name-prefix }}-${{ inputs.environment }}
           keep-revisions: ${{ inputs.keep-revisions }}
+
       - name: Smoke
         if: inputs.smoke
         uses: cvch29/platform-actions/domains/backend-api/apim-api@main

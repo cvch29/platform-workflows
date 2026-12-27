@@ -55,6 +55,7 @@ jobs:
           private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
           owner: ${{ needs.config.outputs.organization }}
           permission-members: read
+
       - name: Autorizar (equipo admin de plataforma)
         uses: cvch29/platform-actions/self-service/authorize@main
         with:
@@ -85,12 +86,14 @@ jobs:
           client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
       - name: Conectar AKS
         if: inputs.section != 'cluster'
         uses: cvch29/platform-actions/shared/aks-connect@main
         with:
           resource-group: ${{ needs.config.outputs.aks-resource-group }}
           cluster-name: ${{ needs.config.outputs.aks-cluster-name }}
+
       - name: Reporte
         id: report
         uses: cvch29/platform-actions/self-service/aks-cluster-report@main
@@ -98,6 +101,7 @@ jobs:
           resource-group: ${{ needs.config.outputs.aks-resource-group }}
           cluster-name: ${{ needs.config.outputs.aks-cluster-name }}
           sections: ${{ inputs.section }}
+
       - name: Publicar reporte
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

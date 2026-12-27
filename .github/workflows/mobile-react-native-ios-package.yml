@@ -152,6 +152,7 @@ jobs:
           [[ "$VN" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version-name debe ser X.Y.Z"; exit 1; }
           [[ "$BN" =~ ^[0-9]+$ ]] || { echo "::error::build-number debe ser entero"; exit 1; }
           [[ "$RUNNER_LABEL" =~ ^[A-Za-z0-9._-]{1,60}$ ]] || { echo "::error::macos-runner inválido"; exit 1; }
+
       - name: Check build task
         id: task
         uses: cvch29/platform-actions/shared/build-task@main
@@ -162,16 +163,19 @@ jobs:
           task: archive -scheme ${{ inputs.ios-scheme }}
           certified-tag: ${{ inputs.certified-tag }}
           certified-file: build-info-ios.json
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: ${{ inputs.ref }}
+
       - name: Validate secrets-provider
         shell: bash
         env:
           PROVIDER: ${{ inputs.secrets-provider }}
         run: '[[ "$PROVIDER" =~ ^(hv|kv|none)$ ]] || { echo "::error::secrets-provider debe ser hv | kv | none"; exit 1; }'
+
       - name: Platform config
         uses: cvch29/platform-actions/shared/platform-config@main
         with:
@@ -181,6 +185,7 @@ jobs:
           platform-client-id: ${{ inputs.platform-client-id }}
           private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
           config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+
       - name: Platform secrets · HashiCorp Vault
         if: inputs.secrets-provider == 'hv'
         uses: cvch29/platform-actions/shared/platform-secrets-hv@main
@@ -195,6 +200,7 @@ jobs:
           vault-prefix: ${{ vars.VAULT_PREFIX }}
           vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
           vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+
       - name: Platform secrets · Key Vault
         if: inputs.secrets-provider == 'kv'
         uses: cvch29/platform-actions/shared/platform-secrets-kv@main
@@ -212,6 +218,7 @@ jobs:
           azure-subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
           identities: ${{ vars.AZURE_GH_IDENTITIES }}
           fail-on-missing: ${{ vars.KV_FAIL_ON_MISSING || 'true' }}
+
       - name: Artifact registry
         id: artifacts
         uses: cvch29/platform-actions/shared/artifact-registry@main
@@ -230,10 +237,12 @@ jobs:
         with:
           prebuild-platform: ios
           cache: ${{ inputs.config-environment == 'desarrollo' && 'write' || inputs.config-environment == 'produccion' && 'none' || 'read' }}
+
       - name: Setup iOS
         uses: cvch29/platform-actions/domains/mobile/ios/config/setup@main
         with:
           working-directory: ios
+
       - name: Build IPA (App Store)
         id: ipa
         uses: cvch29/platform-actions/domains/mobile/ios/package/build-release@main
@@ -249,6 +258,7 @@ jobs:
           certificate-password: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
           provisioning-profile-base64: ${{ secrets.IOS_APPSTORE_PROFILE_BASE64 }}
           artifact-name: ios-appstore
+
       - name: Build IPA (Ad Hoc)
         id: adhoc
         if: env.HAS_ADHOC == 'true'
@@ -265,6 +275,7 @@ jobs:
           certificate-password: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
           provisioning-profile-base64: ${{ secrets.IOS_ADHOC_PROFILE_BASE64 }}
           artifact-name: ios-adhoc
+
       - name: Package binaries
         env:
           VN: ${{ inputs.version-name }}
@@ -281,12 +292,14 @@ jobs:
           jq -n --arg v "$VN" --arg b "$BN" --arg id "$BID" --arg sha "$GITHUB_SHA" --arg task "$TASK" \
             '{platform:"ios", versionName:$v, buildNumber:$b, bundleId:$id, commit:$sha, buildTask:$task}' > mobile-dist/build-info-ios.json
           (cd mobile-dist && shasum -a 256 -- * > SHA256SUMS-ios)
+
       - name: Provenance
         if: vars.ARTIFACT_ATTESTATION == 'true'
         uses: cvch29/platform-actions/security/artifact-attest@main
         with:
           subject-path: |
             mobile-dist/*.ipa
+
       - name: Chaos SDK guard
         run: |
           set -euo pipefail
@@ -300,14 +313,17 @@ jobs:
             fi
           done
           echo "Chaos SDK guard: los IPA de tienda y Ad Hoc no contienen mobile-chaos-sdk" >> "$GITHUB_STEP_SUMMARY"
+
       - name: App size
         uses: cvch29/platform-actions/domains/mobile/ios/package/app-size@main
         with:
           files: mobile-dist/app-appstore.ipa
+
       - name: Store compliance
         uses: cvch29/platform-actions/domains/mobile/ios/package/store-compliance@main
         with:
           artifact-path: mobile-dist/app-appstore.ipa
+
       - name: Upload binaries
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -315,6 +331,7 @@ jobs:
           path: mobile-dist/
           retention-days: 30
           if-no-files-found: error
+
       - name: Collect symbols
         id: symbols
         if: steps.ipa.outputs.dsyms-path != '' && (inputs.dynatrace-app-id != '' || inputs.crashlytics-app-id != '')
@@ -340,6 +357,7 @@ jobs:
               echo "::notice::App sin FirebaseCrashlytics (upload-symbols) o sin GoogleService-Info.plist: no se suben dSYM a Crashlytics"
             fi
           fi
+
       - name: Upload symbols
         if: steps.symbols.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
