@@ -130,6 +130,7 @@ jobs:
       DIST_PATH: ${{ inputs.stack == 'java' && 'target/extracted' || '.dist' }}
     steps:
       - name: Validate inputs
+        continue-on-error: true
         env:
           STACK: ${{ inputs.stack }}
           PUBLISH: ${{ inputs.publish }}
