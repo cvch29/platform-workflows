@@ -53,18 +53,34 @@ on:
         type: string
         required: false
         default: "ubuntu-24.04"
+      secrets-provider:
+        description: "Origen de los secretos (variable SECRETS_PROVIDER): hv = login a Azure con el service principal de HashiCorp Vault | kv | none = OIDC."
+        type: string
+        required: false
+        default: "hv"
+      app-config:
+        description: "App en platform-workflows (secrets-hv/apps/<app-config>.yml) de la que se lee el service principal con hv. Vacío = el nombre del repo."
+        type: string
+        required: false
+        default: ""
     secrets:
       AZURE_CLIENT_ID:
         description: "Identidad OIDC con API Management Service Contributor sobre la instancia (prod: secret del environment)."
         required: false
-      AZURE_CLIENT_SECRET:
-        description: "Client secret del service principal de AZURE_CLIENT_ID (solo con la variable AZURE_AUTH_TYPE = service-principal; si existe en el environment, prevalece)."
-        required: false
       AZURE_TENANT_ID:
-        description: "Tenant ID."
-        required: true
+        description: "Tenant ID. Con secrets-provider hv puede venir de Vault (AZURE_TENANT_ID)."
+        required: false
       AZURE_SUBSCRIPTION_ID:
         description: "Subscription de APIM (prod: secret del environment)."
+        required: false
+      VAULT_ROLE_ID:
+        description: "AppRole role_id de HashiCorp Vault del ambiente (secrets-provider hv)."
+        required: false
+      VAULT_SECRET_ID:
+        description: "AppRole secret_id de HashiCorp Vault del ambiente (secrets-provider hv)."
+        required: false
+      GH_TOKEN:
+        description: "Token de GitHub con lectura de platform-workflows (secrets-provider hv)."
         required: false
     outputs:
       gateway-url:
@@ -119,11 +135,21 @@ jobs:
           persist-credentials: false
 
       - name: Azure login
-        uses: cvch29/platform-actions/shared/azure-login@main
+        uses: cvch29/platform-actions/shared/platform-azure-login@main
         with:
-          auth-type: ${{ vars.AZURE_AUTH_TYPE || 'oidc' }}
+          secrets-provider: ${{ inputs.secrets-provider }}
+          app-config: ${{ inputs.app-config }}
+          type: ""
+          environment: ${{ inputs.environment }}
+          platform-client-id: ""
+          private-key: ""
+          github-token: ${{ secrets.GH_TOKEN }}
+          config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+          vault-url: ${{ vars.VAULT_URL }}
+          vault-prefix: ${{ vars.VAULT_PREFIX }}
+          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
+          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
           identities: ${{ vars.AZURE_GH_IDENTITIES }}

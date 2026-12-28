@@ -95,6 +95,8 @@ jobs:
       id-token: write
     uses: cvch29/platform-workflows/.github/workflows/backend-api-deploy.yml@main
     with:
+      secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}
+      app-config: ${{ github.event.repository.name }}
       environment: prod
       service-name: ${{ needs.validation.outputs.service-name }}
       version: ${{ needs.validation.outputs.final-tag }}
@@ -106,6 +108,9 @@ jobs:
       smoke: ${{ inputs.smoke }}
       runner: ${{ needs.validation.outputs.runner }}
     secrets:
+      VAULT_ROLE_ID: ${{ secrets.PROD_VAULT_ROLE_ID }}
+      VAULT_SECRET_ID: ${{ secrets.PROD_VAULT_SECRET_ID }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
 
   publish:

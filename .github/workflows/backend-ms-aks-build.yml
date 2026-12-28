@@ -101,9 +101,6 @@ on:
       AZURE_CLIENT_ID:
         description: "Client ID con AcrPush (OIDC). Obligatorio si publish es true."
         required: false
-      AZURE_CLIENT_SECRET:
-        description: "Client secret del service principal de AZURE_CLIENT_ID (solo con la variable AZURE_AUTH_TYPE = service-principal; si existe en el environment, prevalece)."
-        required: false
       AZURE_TENANT_ID:
         description: "Tenant ID."
         required: false
@@ -135,12 +132,12 @@ jobs:
           STACK: ${{ inputs.stack }}
           PUBLISH: ${{ inputs.publish }}
           REGISTRY: ${{ inputs.registry }}
-          HAS_AZURE: ${{ secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_TENANT_ID != '' && secrets.AZURE_SUBSCRIPTION_ID != '' }}
+          HAS_AZURE: ${{ inputs.secrets-provider == 'hv' || (secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_TENANT_ID != '' && secrets.AZURE_SUBSCRIPTION_ID != '') }}
         run: |
           set -euo pipefail
           [[ "$STACK" =~ ^(java|nodejs|golang)$ ]] || { echo "::error::stack debe ser java|nodejs|golang"; exit 1; }
           if [[ "$PUBLISH" == "true" ]]; then
-            [[ -n "$REGISTRY" && "$HAS_AZURE" == "true" ]] || { echo "::error::publish requiere registry y AZURE_CLIENT_ID / AZURE_TENANT_ID / AZURE_SUBSCRIPTION_ID"; exit 1; }
+            [[ -n "$REGISTRY" && "$HAS_AZURE" == "true" ]] || { echo "::error::publish requiere registry y, con secrets-provider kv o none, AZURE_CLIENT_ID / AZURE_TENANT_ID / AZURE_SUBSCRIPTION_ID (con hv, el service principal sale de Vault)"; exit 1; }
           fi
 
       - name: Check build task
@@ -204,13 +201,12 @@ jobs:
           private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
           github-token: ${{ secrets.GH_TOKEN }}
           config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
-          azure-auth-type: ${{ vars.AZURE_AUTH_TYPE || 'oidc' }}
+          azure-auth-type: oidc
           azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
           azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           azure-subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
           identities: ${{ vars.AZURE_GH_IDENTITIES }}
-          fail-on-missing: ${{ vars.KV_FAIL_ON_MISSING || 'true' }}
+          fail-on-missing: ${{ vars.KV_FAIL_ON_MISSING || 'false' }}
 
       - name: Artifact registry
         id: artifacts
@@ -310,11 +306,21 @@ jobs:
 
       - name: Azure login
         if: inputs.publish
-        uses: cvch29/platform-actions/shared/azure-login@main
+        uses: cvch29/platform-actions/shared/platform-azure-login@main
         with:
-          auth-type: ${{ vars.AZURE_AUTH_TYPE || 'oidc' }}
+          secrets-provider: ${{ inputs.secrets-provider }}
+          app-config: ${{ inputs.app-config }}
+          type: backend-ms
+          environment: ${{ inputs.config-environment }}
+          platform-client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          github-token: ${{ secrets.GH_TOKEN }}
+          config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+          vault-url: ${{ vars.VAULT_URL }}
+          vault-prefix: ${{ vars.VAULT_PREFIX }}
+          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
+          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
           identities: ${{ vars.AZURE_GH_IDENTITIES }}

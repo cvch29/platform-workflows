@@ -17,11 +17,6 @@ on:
         type: string
         required: false
         default: ""
-      secrets-provider:
-        description: "Origen de los secretos de la app: hv (HashiCorp Vault) | kv (Azure Key Vault) | none."
-        type: string
-        required: false
-        default: "hv"
       android-package:
         description: "applicationId Android esperado. Vacío = el del APK compilado."
         type: string
@@ -90,7 +85,7 @@ jobs:
       build-task: ${{ inputs.build-task }}
       app-config: ${{ inputs.app-config || github.event.repository.name }}
       config-environment: ${{ inputs.environment == 'qa' && 'calidad' || 'desarrollo' }}
-      secrets-provider: ${{ inputs.secrets-provider }}
+      secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
     secrets:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
@@ -98,7 +93,6 @@ jobs:
       VAULT_ROLE_ID: ${{ inputs.environment == 'qa' && secrets.QA_VAULT_ROLE_ID || secrets.DEV_VAULT_ROLE_ID }}
       VAULT_SECRET_ID: ${{ inputs.environment == 'qa' && secrets.QA_VAULT_SECRET_ID || secrets.DEV_VAULT_SECRET_ID }}
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
@@ -144,7 +138,7 @@ jobs:
       macos-runner: ${{ needs.validation.outputs.macos-runner }}
       app-config: ${{ inputs.app-config || github.event.repository.name }}
       config-environment: ${{ inputs.environment == 'qa' && 'calidad' || 'desarrollo' }}
-      secrets-provider: ${{ inputs.secrets-provider }}
+      secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
     secrets:
       IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
@@ -156,7 +150,6 @@ jobs:
       VAULT_ROLE_ID: ${{ inputs.environment == 'qa' && secrets.QA_VAULT_ROLE_ID || secrets.DEV_VAULT_ROLE_ID }}
       VAULT_SECRET_ID: ${{ inputs.environment == 'qa' && secrets.QA_VAULT_SECRET_ID || secrets.DEV_VAULT_SECRET_ID }}
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}

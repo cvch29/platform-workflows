@@ -403,10 +403,10 @@ jobs:
           HAS_CI: ${{ secrets.AZURE_CLIENT_ID_CI != '' }}
           HAS_DEV: ${{ secrets.AZURE_CLIENT_ID_DEV != '' }}
           HAS_QA: ${{ secrets.AZURE_CLIENT_ID_QA != '' }}
-          AUTH_TYPE: ${{ vars.AZURE_AUTH_TYPE || 'oidc' }}
-          HAS_SEC_CI: ${{ secrets.AZURE_CLIENT_SECRET_CI != '' }}
-          HAS_SEC_DEV: ${{ secrets.AZURE_CLIENT_SECRET_DEV != '' }}
-          HAS_SEC_QA: ${{ secrets.AZURE_CLIENT_SECRET_QA != '' }}
+          PROVIDER: ${{ vars.SECRETS_PROVIDER || 'hv' }}
+          HAS_VAULT_URL: ${{ vars.VAULT_URL != '' }}
+          HAS_DEV_VAULT: ${{ secrets.DEV_VAULT_ROLE_ID != '' && secrets.DEV_VAULT_SECRET_ID != '' }}
+          HAS_QA_VAULT: ${{ secrets.QA_VAULT_ROLE_ID != '' && secrets.QA_VAULT_SECRET_ID != '' }}
         run: |
           set -euo pipefail
           SERVICE="${SERVICE,,}"
@@ -420,19 +420,20 @@ jobs:
           # need PLATFORM_APP_PRIVATE_KEY "$HAS_APP_KEY"
           need GH_TOKEN "$HAS_GH_TOKEN"
           [[ "$WORKFLOW" != "pr" || "$DOMINIO" == "backend-api" ]] || need SONAR_TOKEN "$HAS_SONAR"
+          [[ "$PROVIDER" =~ ^(hv|kv|none)$ ]] || echo "::warning::SECRETS_PROVIDER debe ser hv, kv o none (valor: $PROVIDER)"
           if [[ "$DOMINIO" != "library" && "$WORKFLOW" != "pr" ]]; then
-            need AZURE_TENANT_ID "$HAS_TENANT"
-            if [[ "$DOMINIO" != "mobile" ]]; then
-              need AZURE_SUBSCRIPTION_ID_NONPROD "$HAS_SUB"; [[ "$DOMINIO" == "backend-api" ]] || need AZURE_CLIENT_ID_CI "$HAS_CI"
-              need AZURE_CLIENT_ID_DEV "$HAS_DEV"; need AZURE_CLIENT_ID_QA "$HAS_QA"
-              if [[ "$AUTH_TYPE" == "service-principal" ]]; then
-                [[ "$DOMINIO" == "backend-api" ]] || need AZURE_CLIENT_SECRET_CI "$HAS_SEC_CI"
-                need AZURE_CLIENT_SECRET_DEV "$HAS_SEC_DEV"; need AZURE_CLIENT_SECRET_QA "$HAS_SEC_QA"
+            if [[ "$PROVIDER" == "hv" ]]; then
+              need VAULT_URL "$HAS_VAULT_URL"; need DEV_VAULT_ROLE_ID/DEV_VAULT_SECRET_ID "$HAS_DEV_VAULT"; need QA_VAULT_ROLE_ID/QA_VAULT_SECRET_ID "$HAS_QA_VAULT"
+            else
+              need AZURE_TENANT_ID "$HAS_TENANT"
+              if [[ "$DOMINIO" != "mobile" ]]; then
+                need AZURE_SUBSCRIPTION_ID_NONPROD "$HAS_SUB"; [[ "$DOMINIO" == "backend-api" ]] || need AZURE_CLIENT_ID_CI "$HAS_CI"
+                need AZURE_CLIENT_ID_DEV "$HAS_DEV"; need AZURE_CLIENT_ID_QA "$HAS_QA"
               fi
             fi
           fi
-          [[ "$AUTH_TYPE" =~ ^(oidc|service-principal)$ ]] || echo "::warning::AZURE_AUTH_TYPE debe ser oidc o service-principal (valor: $AUTH_TYPE)"
-          (( ${#MISSING[@]} == 0 )) || echo "::warning::Secretos no disponibles para este repo (login Azure: $AUTH_TYPE): ${MISSING[*]}. Créalos en el repo o habilita el repo en los secrets de la organización. Validación temporalmente no bloqueante: el flujo continúa"
+          LOGIN=$([[ "$PROVIDER" == "hv" ]] && echo "service principal de Vault" || echo "OIDC")
+          (( ${#MISSING[@]} == 0 )) || echo "::warning::Secretos o variables no disponibles para este repo (SECRETS_PROVIDER=$PROVIDER, login Azure: $LOGIN): ${MISSING[*]}. Créalos en el repo o habilita el repo en los secrets de la organización. Validación temporalmente no bloqueante: el flujo continúa"
           REGISTRY="$ACR_LOGIN_SERVER"
           [[ "$ENVIRONMENT" != "prod" || -z "$ACR_LOGIN_SERVER_PROD" ]] || REGISTRY="$ACR_LOGIN_SERVER_PROD"
           case "$ENVIRONMENT" in

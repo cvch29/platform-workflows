@@ -28,11 +28,6 @@ on:
         type: string
         required: false
         default: ""
-      secrets-provider:
-        description: "Origen de los secretos de la app: hv (HashiCorp Vault) | kv (Azure Key Vault) | none."
-        type: string
-        required: false
-        default: "hv"
       dynatrace-app-id:
         description: "Application ID de la app en Dynatrace. Vacío = variable DYNATRACE_APP_ID del repo; sin ninguna no sube símbolos."
         type: string
@@ -106,7 +101,7 @@ jobs:
       certified-tag: ${{ needs.validation.outputs.rc-tag }}
       app-config: ${{ inputs.app-config || github.event.repository.name }}
       config-environment: produccion
-      secrets-provider: ${{ inputs.secrets-provider }}
+      secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
     secrets:
       IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
@@ -118,7 +113,6 @@ jobs:
       VAULT_ROLE_ID: ${{ secrets.PROD_VAULT_ROLE_ID }}
       VAULT_SECRET_ID: ${{ secrets.PROD_VAULT_SECRET_ID }}
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}

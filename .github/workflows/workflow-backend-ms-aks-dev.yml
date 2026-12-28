@@ -18,11 +18,6 @@ on:
         type: string
         required: false
         default: ""
-      secrets-provider:
-        description: "Origen de los secretos de la app: hv (HashiCorp Vault) | kv (Azure Key Vault) | none."
-        type: string
-        required: false
-        default: "hv"
       namespace:
         description: "Namespace del servicio en AKS."
         type: string
@@ -87,14 +82,13 @@ jobs:
       registry: ${{ needs.validation.outputs.registry }}
       app-config: ${{ inputs.app-config || github.event.repository.name }}
       config-environment: desarrollo
-      secrets-provider: ${{ inputs.secrets-provider }}
+      secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}
     secrets:
       ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
       ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       GH_TOKEN: ${{ secrets.GH_TOKEN }}
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_CI }}
-      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET_CI }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
       VAULT_ROLE_ID: ${{ secrets.DEV_VAULT_ROLE_ID }}
@@ -108,6 +102,8 @@ jobs:
       id-token: write
     uses: cvch29/platform-workflows/.github/workflows/backend-ms-aks-deploy.yml@main
     with:
+      secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}
+      app-config: ${{ inputs.app-config || github.event.repository.name }}
       environment: dev
       service-name: ${{ needs.validation.outputs.service-name }}
       namespace: ${{ inputs.namespace }}
@@ -119,8 +115,9 @@ jobs:
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
       testing-ref: ${{ needs.validation.outputs.testing-ref }}
     secrets:
+      VAULT_ROLE_ID: ${{ secrets.DEV_VAULT_ROLE_ID }}
+      VAULT_SECRET_ID: ${{ secrets.DEV_VAULT_SECRET_ID }}
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_DEV }}
-      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET_DEV }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
@@ -135,6 +132,8 @@ jobs:
       id-token: write
     uses: cvch29/platform-workflows/.github/workflows/testing-backend-ms-regression.yml@main
     with:
+      secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}
+      app-config: ${{ inputs.app-config || github.event.repository.name }}
       environment: dev
       service-name: ${{ needs.validation.outputs.service-name }}
       test-suite: ${{ inputs.test-suite }}
@@ -145,8 +144,9 @@ jobs:
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
       testing-ref: ${{ needs.validation.outputs.testing-ref }}
     secrets:
+      VAULT_ROLE_ID: ${{ secrets.DEV_VAULT_ROLE_ID }}
+      VAULT_SECRET_ID: ${{ secrets.DEV_VAULT_SECRET_ID }}
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_DEV }}
-      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET_DEV }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}

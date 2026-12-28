@@ -91,9 +91,6 @@ on:
       AZURE_CLIENT_ID:
         description: "Client ID de la identidad OIDC con Key Vault Secrets User (secrets-provider kv)."
         required: false
-      AZURE_CLIENT_SECRET:
-        description: "Client secret del service principal de AZURE_CLIENT_ID (solo con la variable AZURE_AUTH_TYPE = service-principal; si existe en el environment, prevalece)."
-        required: false
       AZURE_TENANT_ID:
         description: "Tenant de Azure (secrets-provider kv)."
         required: false
@@ -217,13 +214,12 @@ jobs:
           private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
           github-token: ${{ secrets.GH_TOKEN }}
           config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
-          azure-auth-type: ${{ vars.AZURE_AUTH_TYPE || 'oidc' }}
+          azure-auth-type: oidc
           azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
           azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           azure-subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
           identities: ${{ vars.AZURE_GH_IDENTITIES }}
-          fail-on-missing: ${{ vars.KV_FAIL_ON_MISSING || 'true' }}
+          fail-on-missing: ${{ vars.KV_FAIL_ON_MISSING || 'false' }}
 
       - name: Artifact registry
         id: artifacts

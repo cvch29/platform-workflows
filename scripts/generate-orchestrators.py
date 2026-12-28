@@ -220,7 +220,45 @@ def transform(text, composite=False, composite_def=False):
     return '\n'.join(lines)
 
 
+SP_WORKFLOWS = ('backend-ms-aks-deploy', 'backend-fun-deploy', 'backend-api-deploy', 'backend-api-publish', 'chaos-backend-ms',
+                'testing-backend-ms-regression', 'testing-backend-ms-performance', 'testing-backend-fun-regression',
+                'testing-backend-fun-performance')
+_JOB = re.compile(r'\n  ([a-z0-9-]+):\n((?:    .*\n|\n)+?)(?=\n  [a-z0-9-]+:\n|\Z)')
+_SP_ENV = {'dev': 'DEV', 'qa': 'QA', 'prod': 'PROD'}
+
+
+def _sp_vault(env, s):
+    if env in _SP_ENV:
+        return E(f'secrets.{_SP_ENV[env]}_{s}')
+    if env == E('inputs.environment'):
+        return E(f"inputs.environment == 'prod' && secrets.PROD_{s} || (inputs.environment == 'qa' && secrets.QA_{s} || secrets.DEV_{s})")
+    return E(f'secrets.QA_{s}')
+
+
+def service_principal(text):
+    head = text.split('\njobs:')[0]
+    app = E('inputs.app-config || github.event.repository.name') if '\n      app-config:\n' in head else E('github.event.repository.name')
+
+    def job(m):
+        body = m.group(2)
+        u = re.search(r'uses: cvch29/platform-workflows/\.github/workflows/([a-z0-9-]+)\.yml@', body)
+        if not u or u.group(1) not in SP_WORKFLOWS:
+            return m.group(0)
+        e = re.search(r'\n      environment: (.*)\n', '\n' + body)
+        env = e.group(1) if e else 'qa'
+        body = body.replace('    with:\n', f'    with:\n      secrets-provider: {SECRETS_PROVIDER}\n      app-config: {app}\n', 1)
+        add = ''.join(f'      {s}: {_sp_vault(env, s)}\n' for s in ('VAULT_ROLE_ID', 'VAULT_SECRET_ID'))
+        if '\n      GH_TOKEN: ' not in '\n' + body and 'PLATFORM_APP_PRIVATE_KEY' not in body:
+            add += f"      GH_TOKEN: {E('secrets.GH_TOKEN')}\n"
+        assert '    secrets:\n' in body, m.group(1)
+        body = body.replace('    secrets:\n', '    secrets:\n' + add, 1)
+        return f'\n  {m.group(1)}:\n{body}'
+    return _JOB.sub(job, text)
+
+
 def emit(path, text):
+    if os.path.basename(path).startswith('workflow-'):
+        text = service_principal(text)
     with open(path, 'w', encoding='utf-8') as f:
         f.write(step_gap(transform(text)))
 
@@ -280,10 +318,9 @@ def secrets_block(items):
     return '    secrets:\n' + ''.join(f'      {k}: {E("secrets." + v)}\n' for k, v in items)
 
 
-AZ_SECRET = lambda client: ('AZURE_CLIENT_SECRET', client.replace('AZURE_CLIENT_ID', 'AZURE_CLIENT_SECRET'))
-AZ_NONPROD = lambda client: [('AZURE_CLIENT_ID', client), AZ_SECRET(client), ('AZURE_TENANT_ID', 'AZURE_TENANT_ID'),
+AZ_NONPROD = lambda client: [('AZURE_CLIENT_ID', client), ('AZURE_TENANT_ID', 'AZURE_TENANT_ID'),
                              ('AZURE_SUBSCRIPTION_ID', 'AZURE_SUBSCRIPTION_ID_NONPROD')]
-AZ_PROD = lambda client: [('AZURE_CLIENT_ID', client), AZ_SECRET(client), ('AZURE_TENANT_ID', 'AZURE_TENANT_ID'),
+AZ_PROD = lambda client: [('AZURE_CLIENT_ID', client), ('AZURE_TENANT_ID', 'AZURE_TENANT_ID'),
                           ('AZURE_SUBSCRIPTION_ID', 'AZURE_SUBSCRIPTION_ID_PROD')]
 PLAT = [('PLATFORM_APP_PRIVATE_KEY', 'PLATFORM_APP_PRIVATE_KEY')]
 ARTIFACT = [('ARTIFACT_USERNAME', 'ARTIFACT_USERNAME'), ('ARTIFACT_PASSWORD', 'ARTIFACT_PASSWORD')]
@@ -376,7 +413,7 @@ def ms_build_job(version_expr, needs='[validation]', environments='dev', cond=No
       registry: {C('registry')}{r}
       app-config: {E('inputs.app-config || github.event.repository.name')}
       config-environment: {CONFIG_ENV[job]}
-      secrets-provider: {E('inputs.secrets-provider')}
+      secrets-provider: {SECRETS_PROVIDER}
 {secrets_block(ARTIFACT + PLAT + az + VAULT(job))}"""
 
 
@@ -603,9 +640,8 @@ def qa_signoff_job(kind, needs='[validation, gates]', cond="needs.gates.outputs.
 
 
 
-SECRETS_PROVIDER_IN = lambda d: inp('secrets-provider', 'Origen de los secretos de la app: hv (HashiCorp Vault) | kv (Azure Key Vault) | none.', req=False, default=d)
-APP_CONFIG_IN = inp('app-config', 'Configuración de plataforma de la app en platform-workflows (env-vars/apps/<app-config>.yml, secrets-<proveedor>/apps/<app-config>.yml). Vacío = el nombre del repo.', req=False, default='') \
-    + SECRETS_PROVIDER_IN('hv')
+APP_CONFIG_IN = inp('app-config', 'Configuración de plataforma de la app en platform-workflows (env-vars/apps/<app-config>.yml, secrets-<proveedor>/apps/<app-config>.yml). Vacío = el nombre del repo.', req=False, default='')
+SECRETS_PROVIDER = E("vars.SECRETS_PROVIDER || 'hv'")
 CONFIG_ENV = {'dev': 'desarrollo', 'release': 'calidad', 'prod': 'produccion'}
 VAULT_ENV = {'dev': 'DEV', 'release': 'QA', 'prod': 'PROD'}
 VAULT = lambda job: [(s, f'{VAULT_ENV[job]}_{s}') for s in ('VAULT_ROLE_ID', 'VAULT_SECRET_ID')]
@@ -1019,7 +1055,6 @@ ms_rb = header(f"{NAMES['aks']}-rollback", ms_rb_in) + rollback_validation('back
       testing-ref: {C('testing-ref')}
     secrets:
       AZURE_CLIENT_ID: {E("inputs.environment == 'qa' && secrets.AZURE_CLIENT_ID_QA || (inputs.environment == 'dev' && secrets.AZURE_CLIENT_ID_DEV || '')")}
-      AZURE_CLIENT_SECRET: {E("inputs.environment == 'qa' && secrets.AZURE_CLIENT_SECRET_QA || (inputs.environment == 'dev' && secrets.AZURE_CLIENT_SECRET_DEV || '')")}
       AZURE_SUBSCRIPTION_ID: {E("inputs.environment != 'prod' && secrets.AZURE_SUBSCRIPTION_ID_NONPROD || ''")}
       AZURE_TENANT_ID: {E('secrets.AZURE_TENANT_ID')}
       PLATFORM_APP_PRIVATE_KEY: {E('secrets.PLATFORM_APP_PRIVATE_KEY')}
@@ -1141,7 +1176,7 @@ def fn_build_job(version_expr, cond=None, job='dev'):
       python-version: {E('inputs.python-version')}
       app-config: {E('inputs.app-config || github.event.repository.name')}
       config-environment: {CONFIG_ENV[job]}
-      secrets-provider: {E('inputs.secrets-provider')}
+      secrets-provider: {SECRETS_PROVIDER}
       platform-client-id: {CLIENT_ID}
 {secrets_block(ARTIFACT + PLAT + VAULT(job) + AZ_NONPROD('AZURE_CLIENT_ID_CI'))}"""
 
@@ -1230,7 +1265,6 @@ fn_rb = header(f"{NAMES['fn']}-rollback", fn_rb_in) + rollback_validation('backe
     f"""    secrets:
       AZURE_TENANT_ID""", f"""    secrets:
       AZURE_CLIENT_ID: {E("inputs.environment == 'qa' && secrets.AZURE_CLIENT_ID_QA || (inputs.environment == 'dev' && secrets.AZURE_CLIENT_ID_DEV || '')")}
-      AZURE_CLIENT_SECRET: {E("inputs.environment == 'qa' && secrets.AZURE_CLIENT_SECRET_QA || (inputs.environment == 'dev' && secrets.AZURE_CLIENT_SECRET_DEV || '')")}
       AZURE_SUBSCRIPTION_ID: {E("inputs.environment != 'prod' && secrets.AZURE_SUBSCRIPTION_ID_NONPROD || ''")}
       AZURE_TENANT_ID""")
 emit(f"{OUT}/{NAMES['fn']}-rollback.yml", fn_rb)
@@ -1320,7 +1354,6 @@ api_rb = header(f"{NAMES['api']}-rollback", api_rb_in) + rollback_validation('ba
     f"""    secrets:
       AZURE_TENANT_ID""", f"""    secrets:
       AZURE_CLIENT_ID: {E("inputs.environment == 'qa' && secrets.AZURE_CLIENT_ID_QA || (inputs.environment == 'dev' && secrets.AZURE_CLIENT_ID_DEV || '')")}
-      AZURE_CLIENT_SECRET: {E("inputs.environment == 'qa' && secrets.AZURE_CLIENT_SECRET_QA || (inputs.environment == 'dev' && secrets.AZURE_CLIENT_SECRET_DEV || '')")}
       AZURE_SUBSCRIPTION_ID: {E("inputs.environment != 'prod' && secrets.AZURE_SUBSCRIPTION_ID_NONPROD || ''")}
       AZURE_TENANT_ID""")
 emit(f"{OUT}/{NAMES['api']}-rollback.yml", api_rb)
@@ -1341,7 +1374,7 @@ FIREBASE_IN = {p: inp(f'firebase-app-id-{p}', f'Firebase App ID {n}. Vacío = va
 
 
 MOBILE_CONFIG_IN = APP_CONFIG_IN
-CONFIG_SECRETS = ['AZURE_CLIENT_ID', 'AZURE_CLIENT_SECRET', 'AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID']
+CONFIG_SECRETS = ['AZURE_CLIENT_ID', 'AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID']
 
 
 MOBILE_SYMBOLS_IN = inp('dynatrace-app-id', 'Application ID de la app en Dynatrace. Vacío = variable DYNATRACE_APP_ID del repo; sin ninguna no sube símbolos.', req=False, default='') \
@@ -1390,7 +1423,7 @@ def mobile_build_job(platform, framework, job, cond=None, symbols=True, needs='v
       crashlytics-app-id: {crash}{ios}{prod}{task}{chaos_in}
       app-config: {E('inputs.app-config || github.event.repository.name')}
       config-environment: {CONFIG_ENV[job]}
-      secrets-provider: {E('inputs.secrets-provider')}
+      secrets-provider: {SECRETS_PROVIDER}
       platform-client-id: {CLIENT_ID}
 {secrets_block([(s, s) for s in SIGN_SECRETS[platform]] + PLAT + VAULT(job) + [(s, s) for s in CONFIG_SECRETS] + ARTIFACT + chaos_sec)}"""
 
@@ -1525,7 +1558,6 @@ def gen_mobile(stack):
     emit(f'{OUT}/{N}-pr.yml', pr_after_lint(pr))
 
     dev_in = IN.replace(MOBILE_SYMBOLS_IN, '')
-    dev_in = dev_in.replace(SECRETS_PROVIDER_IN('hv'), SECRETS_PROVIDER_IN('kv')) if stack == 'android' else dev_in
     dev = header(f'{N}-dev', dev_in) \
         + validation_job('dev', 'mobile', stack=stack) \
         + ''.join(mobile_build_job(p, framework, 'dev', APP_CHANGED, symbols=False) for p in plats) \
