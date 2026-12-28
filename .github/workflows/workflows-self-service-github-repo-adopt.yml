@@ -108,6 +108,7 @@ jobs:
       #     permission-members: write
       #     permission-repository-custom-properties: write
       #     permission-organization-custom-properties: write
+      #     permission-pull-requests: write
 
       - name: Token (administración del repo y equipos)
         id: token
@@ -174,12 +175,23 @@ jobs:
           bypass-teams-always: ${{ needs.config.outputs.breakglass-team }}
           required-reviewers: ${{ needs.config.outputs.required-reviewers }}
 
+      - name: Configuración de plataforma (PR en platform-workflows)
+        id: platform-config
+        uses: cvch29/platform-actions/self-service/platform-config-register@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          repository: ${{ inputs.repository }}
+          dominio: ${{ inputs.dominio }}
+          requester: ${{ steps.authz.outputs.requester }}
+
       - name: Resumen
         env:
           URL: ${{ steps.repo.outputs.url }}
           OWNER_TEAMS: ${{ steps.owner.outputs.dev-team }}, ${{ steps.owner.outputs.lt-team }}, ${{ steps.owner.outputs.qa-team }}
           GOV: ${{ inputs.apply-governance }}
           REQUESTER: ${{ steps.authz.outputs.requester }}
+          CONFIG_PR: ${{ steps.platform-config.outputs.url }}
         run: |
           {
             echo "### Repositorio adoptado: $URL"
@@ -189,4 +201,5 @@ jobs:
             if [[ "$GOV" == "true" ]]; then echo "- Rulesets y environments aplicados: el check requerido es \`PR / PR gate\`."
             else echo "- Sin rulesets/environments: créalos con github-repo-environments o re-ejecuta con apply-governance."; fi
             echo "- Habilitar el repo en los secrets/vars de organización de la plataforma (\"selected repositories\")."
+            [[ -z "$CONFIG_PR" ]] || echo "- Completar variables y secretos de plataforma en \`apps/<repo>.yml\` (env-vars, secrets-hv, secrets-kv): $CONFIG_PR"
           } >> "$GITHUB_STEP_SUMMARY"
