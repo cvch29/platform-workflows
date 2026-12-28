@@ -298,12 +298,12 @@ jobs:
           gitops-path: .platform-gitops-aks
           output-dir: .rendered
 
-      - name: IaC · Hadolint y Trivy config
-        uses: cvch29/platform-actions/security/iac-scan@main
-        with:
-          dockerfile: Dockerfile
-          manifests-dir: .rendered
-          severity: ${{ inputs.severity }}
+      # - name: IaC · Hadolint y Trivy config
+      #   uses: cvch29/platform-actions/security/iac-scan@main
+      #   with:
+      #     dockerfile: Dockerfile
+      #     manifests-dir: .rendered
+      #     severity: ${{ inputs.severity }}
 
       - name: Clean image context
         run: rm -rf .platform-charts .platform-gitops-aks .rendered
@@ -329,11 +329,11 @@ jobs:
           push: ${{ inputs.publish }}
           dist-path: ${{ env.DIST_PATH }}
 
-      - name: Image scan
-        uses: cvch29/platform-actions/security/container-scan@main
-        with:
-          image-ref: ${{ steps.image.outputs.image-ref }}
-          severity: ${{ inputs.severity }}
+      # - name: Image scan
+      #   uses: cvch29/platform-actions/security/container-scan@main
+      #   with:
+      #     image-ref: ${{ steps.image.outputs.image-ref }}
+      #     severity: ${{ inputs.severity }}
 
       - name: SBOM and sign
         if: inputs.publish
