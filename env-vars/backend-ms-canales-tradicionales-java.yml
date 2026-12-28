@@ -1,0 +1,16 @@
+apiVersion: platform/v1
+defaults:
+  JAVA_VERSION:
+    value: "21"
+  MAVEN_OPTS:
+    value: -Xmx1g
+environments:
+  desarrollo:
+    SPRING_PROFILES_ACTIVE:
+      value: dev
+  calidad:
+    SPRING_PROFILES_ACTIVE:
+      value: qa
+  produccion:
+    SPRING_PROFILES_ACTIVE:
+      value: prod

@@ -1,0 +1,29 @@
+apiVersion: platform/v1
+type: backend-ms
+keyvault:
+  names:
+    desarrollo: kv-ctra-java-dev
+    calidad: kv-ctra-java-qa
+    produccion: kv-ctra-java-prd
+  prefix: java
+secrets:
+  - env: SONAR_TOKEN
+    key: sonar-token
+  - env: MAVEN_SETTINGS
+    key: maven-settings
+    output:
+      type: file
+      filename: .m2/settings.xml
+      decoding: base64
+  - env: SIGNING_CERT
+    key: signing-cert
+    prefix: firma
+    keyvault:
+      names:
+        desarrollo: kv-ctra-firma-dev
+        calidad: kv-ctra-firma-qa
+        produccion: kv-ctra-firma-prd
+    output:
+      type: file
+      filename: certs/signing.p12
+      decoding: base64

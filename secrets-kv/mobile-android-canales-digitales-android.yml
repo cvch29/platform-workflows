@@ -1,0 +1,13 @@
+apiVersion: platform/v1
+type: mobile-android
+keyvault:
+  prefix: android--canales-digitales
+secrets:
+  - env: APPSFLYER_DEV_KEY
+    key: appsflyer-dev-key
+  - env: FACEBOOK_APP_ID
+    key: facebook-app-id
+  - env: ANALYTICS_API_KEY
+    key: analytics-api-key
+    keyvault:
+      name: kv-cdig-analytics

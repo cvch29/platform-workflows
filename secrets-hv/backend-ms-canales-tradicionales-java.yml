@@ -1,0 +1,20 @@
+apiVersion: platform/v1
+type: backend-ms
+vault:
+  path: apps-integradas/canales-tradicionales/backend/java
+secrets:
+  - env: SONAR_TOKEN
+    key: sonar_token
+  - env: MAVEN_SETTINGS
+    key: maven_settings
+    output:
+      type: file
+      filename: .m2/settings.xml
+      decoding: base64
+  - env: SIGNING_CERT
+    key: signing_cert
+    path: apps-integradas/canales-tradicionales/firma
+    output:
+      type: file
+      filename: certs/signing.p12
+      decoding: base64

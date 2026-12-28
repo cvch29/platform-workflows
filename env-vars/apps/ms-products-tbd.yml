@@ -1,0 +1,11 @@
+apiVersion: platform/v1
+defaults:
+  JAVA_VERSION:
+    value: "17"
+environments:
+  calidad:
+    KAFKA_BOOTSTRAP_SERVERS:
+      value: kafka.qa.canales-tradicionales.mi-dominio.internal:9093
+  produccion:
+    KAFKA_BOOTSTRAP_SERVERS:
+      value: kafka.canales-tradicionales.mi-dominio.internal:9093

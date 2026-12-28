@@ -1,0 +1,21 @@
+apiVersion: platform/v1
+type: mobile-ios
+keyvault:
+  prefix: ios--canales-digitales
+secrets:
+  - env: APPSFLYER_DEV_KEY
+    key: appsflyer-dev-key
+  - env: APPLE_TEAM_ID
+    key: apple-team-id
+  - env: APNS_AUTH_KEY
+    key: apns-auth-key
+    prefix: notificaciones
+    keyvault:
+      names:
+        desarrollo: kv-cdig-push-dev
+        calidad: kv-cdig-push-qa
+        produccion: kv-cdig-push-prd
+    output:
+      type: file
+      filename: AuthKey_APNS.p8
+      decoding: base64

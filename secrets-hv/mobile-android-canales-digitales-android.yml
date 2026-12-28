@@ -1,0 +1,10 @@
+apiVersion: platform/v1
+type: mobile-android
+secrets:
+  - env: APPSFLYER_DEV_KEY
+    key: appsflyer_dev_key
+  - env: FACEBOOK_APP_ID
+    key: facebook_app_id_canales_digitales
+  - env: ANALYTICS_API_KEY
+    key: analytics_api_key
+    path: apps-integradas/canales-digitales/analytics

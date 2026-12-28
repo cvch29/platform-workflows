@@ -1,0 +1,19 @@
+apiVersion: platform/v1
+vault:
+  path: apps-integradas/canales-tradicionales/backend/ms-products-tbd
+secrets:
+  - env: TEST_DB_PASSWORD
+    key: test_db_password
+  - env: KAFKA_TRUSTSTORE
+    key: kafka_truststore
+    output:
+      type: file
+      filename: src/test/resources/kafka.truststore.jks
+      decoding: base64
+  - env: MTLS_CA_BUNDLE
+    key: mtls_ca_bundle
+    path: apps-integradas/compartido/certificados
+    output:
+      type: file
+      filename: certs/ca-bundle.pem
+      decoding: base64

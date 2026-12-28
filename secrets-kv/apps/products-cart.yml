@@ -1,0 +1,17 @@
+apiVersion: platform/v1
+keyvault:
+  names:
+    desarrollo: kv-products-cart-dev
+    calidad: kv-products-cart-qa
+    produccion: kv-products-cart-prd
+  prefix: products-cart
+secrets:
+  - env: MAPS_API_KEY
+    key: maps-api-key
+  - env: INDIGITALL_APP_KEY
+    key: indigitall-app-key
+  - env: PAYMENTS_SDK_KEY
+    key: payments-sdk-key
+    prefix: pagos
+    keyvault:
+      name: kv-cdig-pagos

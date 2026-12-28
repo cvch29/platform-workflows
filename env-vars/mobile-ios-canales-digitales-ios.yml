@@ -1,0 +1,28 @@
+apiVersion: platform/v1
+defaults:
+  REALM_PATH:
+    value: canales-digitales
+  APPSFLYER_ENABLED:
+    value: true
+    quoted: false
+  MIN_IOS_VERSION:
+    value: "15.0"
+  PUSH_ENABLED:
+    value: true
+    quoted: false
+environments:
+  desarrollo:
+    ANALYTICS_URL:
+      value: https://analytics.dev.canales-digitales.mi-dominio.internal
+    APNS_ENVIRONMENT:
+      value: development
+  calidad:
+    ANALYTICS_URL:
+      value: https://analytics.qa.canales-digitales.mi-dominio.internal
+    APNS_ENVIRONMENT:
+      value: production
+  produccion:
+    ANALYTICS_URL:
+      value: https://analytics.canales-digitales.mi-dominio.internal
+    APNS_ENVIRONMENT:
+      value: production

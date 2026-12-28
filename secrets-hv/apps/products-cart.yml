@@ -1,0 +1,9 @@
+apiVersion: platform/v1
+secrets:
+  - env: MAPS_API_KEY
+    key: products_cart_maps_api_key
+  - env: INDIGITALL_APP_KEY
+    key: products_cart_indigitall_app_key
+  - env: PAYMENTS_SDK_KEY
+    key: payments_sdk_key
+    path: apps-integradas/canales-digitales/pagos/sdk

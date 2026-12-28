@@ -15,6 +15,11 @@ secrets:
   - env: MTLS_CA_BUNDLE
     key: mtls-ca-bundle
     prefix: shared
+    keyvault:
+      names:
+        desarrollo: kv-ncd-shared-dev
+        calidad: kv-ncd-shared-qa
+        produccion: kv-ncd-shared-prd
     output:
       type: file
       filename: certs/ca-bundle.pem

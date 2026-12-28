@@ -1,5 +1,16 @@
 apiVersion: platform/v1
+defaults:
+  APP_DISPLAY_NAME:
+    value: Products Cart
+  MIN_IOS_VERSION:
+    value: "16.0"
 environments:
+  desarrollo:
+    PRODUCTS_API_URL:
+      value: https://ms-products-tbd.dev.mi-dominio.internal
   calidad:
     PRODUCTS_API_URL:
       value: https://ms-products-tbd.qa.mi-dominio.internal
+  produccion:
+    PRODUCTS_API_URL:
+      value: https://ms-products-tbd.mi-dominio.internal

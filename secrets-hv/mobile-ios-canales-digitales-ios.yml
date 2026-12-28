@@ -1,0 +1,14 @@
+apiVersion: platform/v1
+type: mobile-ios
+secrets:
+  - env: APPSFLYER_DEV_KEY
+    key: appsflyer_dev_key
+  - env: APPLE_TEAM_ID
+    key: apple_team_id_canales_digitales
+  - env: APNS_AUTH_KEY
+    key: apns_auth_key
+    path: apps-integradas/canales-digitales/notificaciones/ios
+    output:
+      type: file
+      filename: AuthKey_APNS.p8
+      decoding: base64
