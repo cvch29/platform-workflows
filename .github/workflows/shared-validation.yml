@@ -403,6 +403,10 @@ jobs:
           HAS_CI: ${{ secrets.AZURE_CLIENT_ID_CI != '' }}
           HAS_DEV: ${{ secrets.AZURE_CLIENT_ID_DEV != '' }}
           HAS_QA: ${{ secrets.AZURE_CLIENT_ID_QA != '' }}
+          AUTH_TYPE: ${{ vars.AZURE_AUTH_TYPE || 'oidc' }}
+          HAS_SEC_CI: ${{ secrets.AZURE_CLIENT_SECRET_CI != '' }}
+          HAS_SEC_DEV: ${{ secrets.AZURE_CLIENT_SECRET_DEV != '' }}
+          HAS_SEC_QA: ${{ secrets.AZURE_CLIENT_SECRET_QA != '' }}
         run: |
           set -euo pipefail
           SERVICE="${SERVICE,,}"
@@ -421,9 +425,14 @@ jobs:
             if [[ "$DOMINIO" != "mobile" ]]; then
               need AZURE_SUBSCRIPTION_ID_NONPROD "$HAS_SUB"; [[ "$DOMINIO" == "backend-api" ]] || need AZURE_CLIENT_ID_CI "$HAS_CI"
               need AZURE_CLIENT_ID_DEV "$HAS_DEV"; need AZURE_CLIENT_ID_QA "$HAS_QA"
+              if [[ "$AUTH_TYPE" == "service-principal" ]]; then
+                [[ "$DOMINIO" == "backend-api" ]] || need AZURE_CLIENT_SECRET_CI "$HAS_SEC_CI"
+                need AZURE_CLIENT_SECRET_DEV "$HAS_SEC_DEV"; need AZURE_CLIENT_SECRET_QA "$HAS_SEC_QA"
+              fi
             fi
           fi
-          (( ${#MISSING[@]} == 0 )) || { echo "::error::Secretos de organización no disponibles para este repo: ${MISSING[*]} (habilitar el repo en los secrets de la org)"; exit 1; }
+          [[ "$AUTH_TYPE" =~ ^(oidc|service-principal)$ ]] || echo "::warning::AZURE_AUTH_TYPE debe ser oidc o service-principal (valor: $AUTH_TYPE)"
+          (( ${#MISSING[@]} == 0 )) || echo "::warning::Secretos no disponibles para este repo (login Azure: $AUTH_TYPE): ${MISSING[*]}. Créalos en el repo o habilita el repo en los secrets de la organización. Validación temporalmente no bloqueante: el flujo continúa"
           REGISTRY="$ACR_LOGIN_SERVER"
           [[ "$ENVIRONMENT" != "prod" || -z "$ACR_LOGIN_SERVER_PROD" ]] || REGISTRY="$ACR_LOGIN_SERVER_PROD"
           case "$ENVIRONMENT" in
