@@ -1,6 +1,6 @@
 apiVersion: platform/v1
 vault:
-  path: apps-integradas/canales-tradicionales/backend/ms-products-tbd
+  path: apps-integradas/canales-digitales/backend/ms-products-tbd
 secrets:
   - env: TEST_DB_PASSWORD
     key: test_db_password

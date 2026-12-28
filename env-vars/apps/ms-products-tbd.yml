@@ -5,7 +5,7 @@ defaults:
 environments:
   calidad:
     KAFKA_BOOTSTRAP_SERVERS:
-      value: kafka.qa.canales-tradicionales.mi-dominio.internal:9093
+      value: kafka.qa.canales-digitales.mi-dominio.internal:9093
   produccion:
     KAFKA_BOOTSTRAP_SERVERS:
-      value: kafka.canales-tradicionales.mi-dominio.internal:9093
+      value: kafka.canales-digitales.mi-dominio.internal:9093
