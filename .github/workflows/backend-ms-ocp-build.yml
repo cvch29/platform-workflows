@@ -115,8 +115,9 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    name: Build · ${{ inputs.stack }}
+  build-java:
+    name: Build · java
+    if: inputs.stack == 'java' || !contains(fromJSON('["nodejs","golang"]'), inputs.stack)
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 45
     environment:
@@ -127,9 +128,10 @@ jobs:
       security-events: write
       id-token: write
     env:
-      DIST_PATH: ${{ inputs.stack == 'java' && 'target/extracted' || '.dist' }}
+      DIST_PATH: target/extracted
     steps:
-      - name: Validate inputs
+      - &validate-inputs
+        name: Validate inputs
         env:
           STACK: ${{ inputs.stack }}
           PUBLISH: ${{ inputs.publish }}
@@ -142,7 +144,8 @@ jobs:
             [[ -n "$REGISTRY" && "$HAS_AZURE" == "true" ]] || { echo "::error::publish requiere registry y, con secrets-provider kv o none, AZURE_CLIENT_ID / AZURE_TENANT_ID / AZURE_SUBSCRIPTION_ID (con hv, el service principal sale de Vault)"; exit 1; }
           fi
 
-      - name: Check build task
+      - &check-build-task
+        name: Check build task
         id: task
         uses: cvch29/platform-actions/shared/build-task@main
         with:
@@ -153,19 +156,22 @@ jobs:
           certified-tag: ${{ inputs.certified-tag }}
           certified-file: build-info-ms.json
 
-      - name: Checkout
+      - &checkout
+        name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
 
-      - name: Validate secrets-provider
+      - &validate-secrets-provider
+        name: Validate secrets-provider
         shell: bash
         env:
           PROVIDER: ${{ inputs.secrets-provider }}
         run: '[[ "$PROVIDER" =~ ^(hv|kv|none)$ ]] || { echo "::error::secrets-provider debe ser hv | kv | none"; exit 1; }'
 
-      - name: Platform config
+      - &platform-config
+        name: Platform config
         uses: cvch29/platform-actions/shared/platform-config@main
         with:
           app-config: ${{ inputs.app-config }}
@@ -176,7 +182,8 @@ jobs:
           github-token: ${{ secrets.GH_TOKEN }}
           config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
 
-      - name: Platform secrets · HashiCorp Vault
+      - &platform-secrets-hashicorp-vault
+        name: Platform secrets · HashiCorp Vault
         if: inputs.secrets-provider == 'hv'
         uses: cvch29/platform-actions/shared/platform-secrets-hv@main
         with:
@@ -192,7 +199,8 @@ jobs:
           vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
           vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
 
-      - name: Platform secrets · Key Vault
+      - &platform-secrets-key-vault
+        name: Platform secrets · Key Vault
         if: inputs.secrets-provider == 'kv'
         uses: cvch29/platform-actions/shared/platform-secrets-kv@main
         with:
@@ -210,7 +218,8 @@ jobs:
           identities: ${{ vars.AZURE_GH_IDENTITIES }}
           fail-on-missing: ${{ vars.KV_FAIL_ON_MISSING || 'false' }}
 
-      - name: Artifact registry
+      - &artifact-registry
+        name: Artifact registry
         id: artifacts
         uses: cvch29/platform-actions/shared/artifact-registry@main
         env:
@@ -225,15 +234,14 @@ jobs:
           technology: ${{ inputs.stack == 'java' && 'maven' || (inputs.stack == 'nodejs' && 'npm' || 'go') }}
 
       - name: Build
-        uses: cvch29/platform-actions/domains/backend-ms/build@main
+        uses: cvch29/platform-actions/domains/backend-ms/java/build@main
         with:
           build-task: ${{ steps.task.outputs.task }}
-          stack: ${{ inputs.stack }}
           mode: package
           cache: ${{ inputs.config-environment == 'desarrollo' && 'write' || inputs.config-environment == 'produccion' && 'none' || 'read' }}
-          version: ${{ inputs.version }}
 
-      - name: Build info
+      - &build-info
+        name: Build info
         if: inputs.config-environment == 'calidad'
         env:
           STACK: ${{ inputs.stack }}
@@ -244,7 +252,8 @@ jobs:
           jq -n --arg s "$STACK" --arg v "$VERSION" --arg sha "$GITHUB_SHA" --arg task "$TASK" \
             '{stack:$s, version:$v, commit:$sha, buildTask:$task}' > "$RUNNER_TEMP/build-info-ms.json"
 
-      - name: Upload build info
+      - &upload-build-info
+        name: Upload build info
         if: inputs.config-environment == 'calidad'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -263,13 +272,15 @@ jobs:
       #     repositories: platform-charts
       #     permission-contents: read
 
-      - name: Token · charts
+      - &token-charts
+        name: Token · charts
         id: app-token
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
         run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
 
-      - name: Checkout charts
+      - &checkout-charts
+        name: Checkout charts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.repository_owner }}/platform-charts
@@ -278,7 +289,8 @@ jobs:
           path: .platform-charts
           persist-credentials: false
 
-      - name: Helm checks
+      - &helm-checks
+        name: Helm checks
         uses: cvch29/platform-actions/delivery/helm-validate@main
         with:
           service-name: ${{ inputs.service-name }}
@@ -294,10 +306,12 @@ jobs:
       #     manifests-dir: .rendered
       #     severity: ${{ inputs.severity }}
 
-      - name: Clean image context
+      - &clean-image-context
+        name: Clean image context
         run: rm -rf .platform-charts .rendered
 
-      - name: Azure login
+      - &azure-login
+        name: Azure login
         if: inputs.publish
         uses: cvch29/platform-actions/shared/platform-azure-login@main
         with:
@@ -318,7 +332,8 @@ jobs:
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
           identities: ${{ vars.AZURE_GH_IDENTITIES }}
 
-      - name: Build image
+      - &build-image
+        name: Build image
         id: image
         uses: cvch29/platform-actions/delivery/container-build@main
         with:
@@ -334,8 +349,88 @@ jobs:
       #     image-ref: ${{ steps.image.outputs.image-ref }}
       #     severity: ${{ inputs.severity }}
 
-      - name: SBOM and sign
+      - &sbom-and-sign
+        name: SBOM and sign
         if: inputs.publish
         uses: cvch29/platform-actions/security/sbom-sign@main
         with:
           image-ref: ${{ steps.image.outputs.image-ref }}
+
+  build-nodejs:
+    name: Build · nodejs
+    if: inputs.stack == 'nodejs'
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 45
+    environment:
+      name: ${{ inputs.config-environment == 'produccion' && 'prod' || (inputs.config-environment == 'calidad' && 'qa' || (inputs.config-environment == 'desarrollo' && 'dev' || '')) }}
+      deployment: false
+    permissions:
+      contents: read
+      security-events: write
+      id-token: write
+    env:
+      DIST_PATH: .dist
+    steps:
+      - *validate-inputs
+      - *check-build-task
+      - *checkout
+      - *validate-secrets-provider
+      - *platform-config
+      - *platform-secrets-hashicorp-vault
+      - *platform-secrets-key-vault
+      - *artifact-registry
+      - name: Build
+        uses: cvch29/platform-actions/domains/backend-ms/nodejs/build@main
+        with:
+          build-task: ${{ steps.task.outputs.task }}
+          mode: package
+          cache: ${{ inputs.config-environment == 'desarrollo' && 'write' || inputs.config-environment == 'produccion' && 'none' || 'read' }}
+      - *build-info
+      - *upload-build-info
+      - *token-charts
+      - *checkout-charts
+      - *helm-checks
+      - *clean-image-context
+      - *azure-login
+      - *build-image
+      - *sbom-and-sign
+
+  build-golang:
+    name: Build · golang
+    if: inputs.stack == 'golang'
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 45
+    environment:
+      name: ${{ inputs.config-environment == 'produccion' && 'prod' || (inputs.config-environment == 'calidad' && 'qa' || (inputs.config-environment == 'desarrollo' && 'dev' || '')) }}
+      deployment: false
+    permissions:
+      contents: read
+      security-events: write
+      id-token: write
+    env:
+      DIST_PATH: .dist
+    steps:
+      - *validate-inputs
+      - *check-build-task
+      - *checkout
+      - *validate-secrets-provider
+      - *platform-config
+      - *platform-secrets-hashicorp-vault
+      - *platform-secrets-key-vault
+      - *artifact-registry
+      - name: Build
+        uses: cvch29/platform-actions/domains/backend-ms/golang/build@main
+        with:
+          build-task: ${{ steps.task.outputs.task }}
+          mode: package
+          cache: ${{ inputs.config-environment == 'desarrollo' && 'write' || inputs.config-environment == 'produccion' && 'none' || 'read' }}
+          version: ${{ inputs.version }}
+      - *build-info
+      - *upload-build-info
+      - *token-charts
+      - *checkout-charts
+      - *helm-checks
+      - *clean-image-context
+      - *azure-login
+      - *build-image
+      - *sbom-and-sign
