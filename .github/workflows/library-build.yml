@@ -112,17 +112,21 @@ jobs:
           persist-credentials: false
 
       - name: Artifact registry
-        uses: cvch29/platform-actions/shared/artifact-registry@main
+        uses: cvch29/platform-actions/shared/setup-artifact-registry@main
         env:
           ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
           ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
-          GITHUB_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
         with:
           provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
           url: ${{ vars.ARTIFACT_URL }}
           allow-http: ${{ vars.ARTIFACT_ALLOW_HTTP == 'true' }}
           repository: ${{ vars.ARTIFACT_REPOSITORY }}
           technology: ${{ inputs.stack == 'android' && 'gradle' || (inputs.stack == 'ios' && 'spm' || inputs.stack) }}
+
+      - name: GitHub Packages
+        uses: cvch29/platform-actions/shared/setup-github-packages@main
+        with:
+          token: ${{ secrets.GH_PACKAGES_TOKEN }}
 
       - name: Package
         id: lib

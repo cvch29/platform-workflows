@@ -54,16 +54,21 @@ jobs:
 
       - name: Artifact registry
         id: artifacts
-        uses: cvch29/platform-actions/shared/artifact-registry@main
+        uses: cvch29/platform-actions/shared/setup-artifact-registry@main
         env:
           ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
           ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
-          GITHUB_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
         with:
           provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
           url: ${{ vars.ARTIFACT_URL }}
           allow-http: ${{ vars.ARTIFACT_ALLOW_HTTP == 'true' }}
           repository: ${{ vars.ARTIFACT_REPOSITORY }}
+          technology: npm
+
+      - name: GitHub Packages
+        uses: cvch29/platform-actions/shared/setup-github-packages@main
+        with:
+          token: ${{ secrets.GH_PACKAGES_TOKEN }}
           technology: npm
 
       - name: CodeQL
@@ -95,16 +100,21 @@ jobs:
 
       - name: Artifact registry
         id: artifacts
-        uses: cvch29/platform-actions/shared/artifact-registry@main
+        uses: cvch29/platform-actions/shared/setup-artifact-registry@main
         env:
           ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
           ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
-          GITHUB_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
         with:
           provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
           url: ${{ vars.ARTIFACT_URL }}
           allow-http: ${{ vars.ARTIFACT_ALLOW_HTTP == 'true' }}
           repository: ${{ vars.ARTIFACT_REPOSITORY }}
+          technology: npm gradle
+
+      - name: GitHub Packages
+        uses: cvch29/platform-actions/shared/setup-github-packages@main
+        with:
+          token: ${{ secrets.GH_PACKAGES_TOKEN }}
           technology: npm gradle
 
       - name: RN prebuild
@@ -142,16 +152,21 @@ jobs:
 
       - name: Artifact registry
         id: artifacts
-        uses: cvch29/platform-actions/shared/artifact-registry@main
+        uses: cvch29/platform-actions/shared/setup-artifact-registry@main
         env:
           ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
           ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
-          GITHUB_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
         with:
           provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
           url: ${{ vars.ARTIFACT_URL }}
           allow-http: ${{ vars.ARTIFACT_ALLOW_HTTP == 'true' }}
           repository: ${{ vars.ARTIFACT_REPOSITORY }}
+          technology: npm gradle
+
+      - name: GitHub Packages
+        uses: cvch29/platform-actions/shared/setup-github-packages@main
+        with:
+          token: ${{ secrets.GH_PACKAGES_TOKEN }}
           technology: npm gradle
 
       - name: mobsfscan
@@ -173,16 +188,21 @@ jobs:
 
       - name: Artifact registry
         id: artifacts
-        uses: cvch29/platform-actions/shared/artifact-registry@main
+        uses: cvch29/platform-actions/shared/setup-artifact-registry@main
         env:
           ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
           ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
-          GITHUB_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
         with:
           provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
           url: ${{ vars.ARTIFACT_URL }}
           allow-http: ${{ vars.ARTIFACT_ALLOW_HTTP == 'true' }}
           repository: ${{ vars.ARTIFACT_REPOSITORY }}
+          technology: npm gradle
+
+      - name: GitHub Packages
+        uses: cvch29/platform-actions/shared/setup-github-packages@main
+        with:
+          token: ${{ secrets.GH_PACKAGES_TOKEN }}
           technology: npm gradle
 
       - name: Dependency review
