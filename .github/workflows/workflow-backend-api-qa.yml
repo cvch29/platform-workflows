@@ -42,9 +42,20 @@ jobs:
       service-name: ${{ inputs.service-name }}
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
+  quality:
+    name: Quality
+    needs: validation
+    permissions:
+      contents: read
+    uses: cvch29/platform-workflows/.github/workflows/quality-backend-api.yml@main
+    with:
+      api-directory: ${{ inputs.api-directory }}
+      allow-breaking: false
+      runner: ${{ needs.validation.outputs.runner }}
+
   tag-rc:
     name: Tag RC
-    needs: validation
+    needs: [validation, quality]
     permissions:
       contents: read
       actions: read

@@ -747,6 +747,42 @@ def pr_gate_job(needs):
 {jobs}"""
 
 
+RELEASE_INPUT_DEFAULTS = {'allow-breaking': 'false', 'ios-sources': 'Sources', 'ios-tests': 'Tests'}
+RELEASE_ANALYSIS = ('quality', 'security', 'api-contract')
+
+
+def _job_block(text, job):
+    m = re.search(rf'\n  {re.escape(job)}:\n.*?(?=\n  [a-z0-9-]+:\n|\Z)', text, re.S)
+    return m.group(0) if m else ''
+
+
+def release_analysis(pr_text):
+    out = ''
+    for j in RELEASE_ANALYSIS:
+        b = _job_block(pr_text, j)
+        if not b:
+            continue
+        b = b.replace(f"    needs: [validation, pr-lint]\n    if: {PR_ANALYSIS_IF}\n", "    needs: validation\n")
+        b = b.replace(f"    needs: validation\n    if: {APP_CHANGED}\n", "    needs: validation\n")
+        b = b.replace(f"    if: {APP_CHANGED} && ", "    if: ")
+        b = b.replace(BUILD_TASK, '')
+        for k, v in RELEASE_INPUT_DEFAULTS.items():
+            b = b.replace(E(f'inputs.{k}'), v)
+        assert 'pr-lint' not in b and APP_CHANGED not in b, j
+        out += b
+    return out
+
+
+def with_analysis(rel_text, pr_text, before, gated):
+    a = release_analysis(pr_text)
+    names = [j for j in RELEASE_ANALYSIS if f'\n  {j}:\n' in a and j != 'api-contract']
+    assert names and rel_text.count(f'\n  {before}:\n') == 1
+    rel_text = rel_text.replace(f'\n  {before}:\n', a + f'\n  {before}:\n', 1)
+    blk = _job_block(rel_text, gated)
+    m = re.search(r'\n    needs: (\[[^\]]*\]|[a-z0-9-]+)\n', blk)
+    cur = m.group(1).strip('[]').split(', ')
+    return rel_text.replace(blk, blk.replace(m.group(0), f"\n    needs: [{', '.join(cur + names)}]\n", 1), 1)
+
 
 ms_pr = header(f"{NAMES['aks']}-pr", MS_PR_TASK_IN + PR_COMMON_IN + OPENAPI_IN) \
     + validation_job('pr', 'backend-ms') + PR_LINT_JOB \
@@ -822,6 +858,7 @@ ms_rel = header(f"{NAMES['aks']}-qa", ms_rel_in) \
     + dast_job('deploy-qa', E('inputs.qa-base-url')) \
     + gates_job('[validation, deploy-qa, regression-qa, performance-qa, chaos-qa, dast-qa]', ['regression-qa', 'performance-qa', 'chaos-qa', 'dast-qa']) \
     + qa_signoff_job('image')
+ms_rel = with_analysis(ms_rel, ms_pr, 'tag-rc', 'tag-rc')
 emit(f"{OUT}/{NAMES['aks']}-qa.yml", ms_rel)
 
 PROD_RELEASE_IN = (inp('release-tag', 'Versión certificada por QA a desplegar (vX.Y.Z, creada por el sign-off de release). Vacío = el tag desde el que se ejecutó el workflow.', req=False, default='')
@@ -1086,6 +1123,7 @@ ocp_rel = header(f"{NAMES['ocp']}-qa", ocp_rel_in) \
     + dast_job('deploy-qa', E('inputs.qa-base-url')) \
     + gates_job('[validation, deploy-qa, dast-qa]', ['dast-qa']) \
     + qa_signoff_job('image')
+ocp_rel = with_analysis(ocp_rel, ms_pr, 'tag-rc', 'tag-rc')
 emit(f"{OUT}/{NAMES['ocp']}-qa.yml", ocp_rel)
 
 ocp_prod_in = MS_BUILD_TASK_IN + PROD_COMMON_IN + APP_CONFIG_IN + inp('namespace', 'Proyecto (namespace) del servicio en OCP.') \
@@ -1185,6 +1223,7 @@ fn_rel = header(f"{NAMES['fn']}-qa", fn_rel_in) \
     + dast_job('deploy-qa', E('needs.deploy-qa.outputs.url')) \
     + gates_job('[validation, deploy-qa, regression-qa, performance-qa, dast-qa]', ['regression-qa', 'performance-qa', 'dast-qa']) \
     + qa_signoff_job('assets')
+fn_rel = with_analysis(fn_rel, fn_pr, 'tag-rc', 'tag-rc')
 emit(f"{OUT}/{NAMES['fn']}-qa.yml", fn_rel)
 
 fn_prod_in = PROD_COMMON_IN + inp('test-suite', 'Suite Karate (vacío = service-name).', req=False, default='') \
@@ -1316,6 +1355,7 @@ api_rel = header(f"{NAMES['api']}-qa", API_IN) \
     + tag_rc_job('validation') \
     + api_deploy_job('deploy-qa', 'qa', '[validation, tag-rc]', C('tag'), 'AZURE_CLIENT_ID_QA') \
     + qa_signoff_job('package', '[validation, deploy-qa]', None)
+api_rel = with_analysis(api_rel, api_pr, 'tag-rc', 'tag-rc')
 emit(f"{OUT}/{NAMES['api']}-qa.yml", api_rel)
 
 api_prod = header(f"{NAMES['api']}-prod", PROD_COMMON_IN + API_DIR_IN + API_KEEP_IN) + prod_validation('backend-api', stack=False) \
@@ -1610,6 +1650,7 @@ def gen_mobile(stack):
           echo "passed=$P" >> "$GITHUB_OUTPUT"
           [[ "$P" == "true" ]] || {{ echo "::error::Gates de qa no aprobados"; exit 1; }}
 """ + qa_signoff_job('assets')
+    rel = with_analysis(rel, pr, 'tag-rc', 'tag-rc')
     emit(f'{OUT}/{N}-qa.yml', rel)
 
     prod_in = PROD_COMMON_IN + MOBILE_CONFIG_IN + MOBILE_SYMBOLS_IN + android_task_in \
@@ -1783,6 +1824,7 @@ lib_rel = header(f"{NAMES['lib']}-qa", LIB_IN) \
       tag: {C('tag')}
       platform-client-id: {CLIENT_ID}
 {secrets_block(PLAT)}""" + qa_signoff_job('package', '[validation, tag-rc]', None)
+lib_rel = with_analysis(lib_rel, lib_pr, 'publish-rc', 'publish-rc')
 emit(f"{OUT}/{NAMES['lib']}-qa.yml", lib_rel)
 
 lib_prod_in = inp('release-tag', 'Versión certificada por QA a publicar (vX.Y.Z, creada por el sign-off de release). Vacío = el tag desde el que se ejecutó el workflow.', req=False, default='') \

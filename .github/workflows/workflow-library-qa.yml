@@ -73,9 +73,52 @@ jobs:
       ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
       GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
 
+  quality:
+    name: Quality
+    needs: validation
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: cvch29/platform-workflows/.github/workflows/quality-library.yml@main
+    with:
+      stack: ${{ needs.validation.outputs.stack }}
+      working-directory: ${{ inputs.working-directory }}
+      java-version: ${{ inputs.java-version }}
+      node-version: ${{ inputs.node-version }}
+      runner: ${{ needs.validation.outputs.runner }}
+      macos-runner: ${{ needs.validation.outputs.macos-runner }}
+      ios-scheme: ${{ inputs.ios-scheme }}
+      ios-sources: Sources
+      ios-tests: Tests
+      sonar-host-url: ${{ needs.validation.outputs.sonar-host-url }}
+      sonar-project-key: ${{ needs.validation.outputs.sonar-project-key }}
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
+      ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
+      GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
+
+  security:
+    name: Security
+    needs: validation
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+      pull-requests: write
+    uses: cvch29/platform-workflows/.github/workflows/security-library.yml@main
+    with:
+      stack: ${{ needs.validation.outputs.stack }}
+      ios-scheme: ${{ inputs.ios-scheme }}
+      macos-runner: ${{ needs.validation.outputs.macos-runner }}
+    secrets:
+      ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
+      ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
+      GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
+
   publish-rc:
     name: Publish rc
-    needs: [validation, build]
+    needs: [validation, build, quality, security]
     permissions:
       contents: read
       packages: write

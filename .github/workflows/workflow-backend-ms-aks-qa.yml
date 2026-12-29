@@ -122,9 +122,47 @@ jobs:
       VAULT_ROLE_ID: ${{ secrets.QA_VAULT_ROLE_ID }}
       VAULT_SECRET_ID: ${{ secrets.QA_VAULT_SECRET_ID }}
 
+  quality:
+    name: Quality
+    needs: validation
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: cvch29/platform-workflows/.github/workflows/quality-backend-ms.yml@main
+    with:
+      stack: ${{ needs.validation.outputs.stack }}
+      service-name: ${{ needs.validation.outputs.service-name }}
+      version: ${{ needs.validation.outputs.label }}
+      environments: dev qa prod
+      runner: ${{ needs.validation.outputs.runner }}
+      sonar-host-url: ${{ needs.validation.outputs.sonar-host-url }}
+      sonar-project-key: ${{ needs.validation.outputs.sonar-project-key }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+      platform-charts-ref: ${{ needs.validation.outputs.platform-charts-ref }}
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
+      ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
+      GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
+      PACT_BROKER_TOKEN: ${{ secrets.PACT_BROKER_TOKEN }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
+
+  security:
+    name: Security
+    needs: validation
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+      pull-requests: write
+    uses: cvch29/platform-workflows/.github/workflows/security-backend-ms.yml@main
+    with:
+      stack: ${{ needs.validation.outputs.stack }}
+
   tag-rc:
     name: Tag RC
-    needs: [validation, build]
+    needs: [validation, build, quality, security]
     permissions:
       contents: read
       actions: read

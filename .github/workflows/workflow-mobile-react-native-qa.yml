@@ -161,9 +161,42 @@ jobs:
       ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
       GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
 
+  quality:
+    name: Quality
+    needs: validation
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: cvch29/platform-workflows/.github/workflows/quality-mobile-react-native.yml@main
+    with:
+      sonar-host-url: ${{ needs.validation.outputs.sonar-host-url }}
+      sonar-project-key: ${{ needs.validation.outputs.sonar-project-key }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
+      ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
+      ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
+      GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
+
+  security:
+    name: Security
+    needs: validation
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+      pull-requests: write
+    uses: cvch29/platform-workflows/.github/workflows/security-mobile-react-native.yml@main
+    secrets:
+      ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
+      ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
+      GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
+
   tag-rc:
     name: Tag RC
-    needs: [validation, build-android, build-ios]
+    needs: [validation, build-android, build-ios, quality, security]
     permissions:
       contents: read
       actions: read
