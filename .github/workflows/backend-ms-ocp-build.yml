@@ -237,7 +237,7 @@ jobs:
           cache: ${{ inputs.config-environment == 'desarrollo' && 'write' || inputs.config-environment == 'produccion' && 'none' || 'read' }}
           version: ${{ inputs.version }}
 
-      - name: Upload runtime
+      - name: Upload build artifact
         if: ${{ !cancelled() && steps.build.outputs.dist-artifact-path != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
