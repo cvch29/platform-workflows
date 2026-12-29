@@ -3,10 +3,6 @@ name: quality-pr-lint
 on:
   workflow_call:
     inputs:
-      branching-strategy:
-        description: "Estrategia de ramas (tbd | gitflow)."
-        type: string
-        required: true
       runner:
         description: "Runner Linux (output runner de shared-validation)."
         type: string
@@ -61,7 +57,6 @@ jobs:
         uses: cvch29/platform-actions/quality/pr-governance@main
         with:
           github-token: ${{ github.token }}
-          branching-strategy: ${{ inputs.branching-strategy }}
           ticket-pattern: ${{ inputs.ticket-pattern }}
           max-changed-lines: ${{ inputs.max-changed-lines }}
           require-changelog: ${{ inputs.require-changelog }}

@@ -4,11 +4,11 @@ on:
   workflow_call:
     inputs:
       repository:
-        description: "Repositorio (sin owner). La estrategia se lee de la custom property branching."
+        description: "Repositorio (sin owner)."
         type: string
         required: true
       type:
-        description: "release (desde main en TBD, develop en GitFlow) | hotfix (desde la versión publicada). Valores: release | hotfix."
+        description: "release (desde main) | hotfix (desde la versión publicada). Valores: release | hotfix."
         type: string
         required: false
         default: "release"
@@ -98,25 +98,6 @@ jobs:
           trusted-dispatchers: ${{ needs.config.outputs.trusted-dispatchers }}
           requested-by: ${{ inputs.requested-by }}
 
-      - name: GitHub API client
-        uses: cvch29/platform-actions/shared/github-api@main
-
-      - name: Branching
-        id: branching
-        env:
-          GH_TOKEN: ${{ steps.token.outputs.token }}
-          R: ${{ needs.config.outputs.organization }}/${{ inputs.repository }}
-        run: |
-          set -euo pipefail
-          github_api() { bash "$GITHUB_API_SH" "$@"; }
-          B=$(github_api "repos/$R/properties/values" --jq '.[] | select(.property_name == "branching") | .value // empty' 2>/dev/null) || B=""
-          [[ -n "$B" ]] || B=$(github_api "repos/$R/topics" --jq '.names[]' 2>/dev/null | sed -n 's/^branching-//p' | head -1)
-          [[ "$B" =~ ^(tbd|gitflow)$ ]] || { echo "::error::$R no declara la estrategia (custom property branching o topic branching-tbd|gitflow)"; exit 1; }
-          if [[ "$B" == "gitflow" ]]; then
-            github_api "repos/$R/branches/develop" --silent 2>/dev/null || { echo "::error::$R es GitFlow pero no tiene rama develop"; exit 1; }
-          fi
-          echo "strategy=$B" >> "$GITHUB_OUTPUT"
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -135,4 +116,3 @@ jobs:
           type: ${{ inputs.type }}
           version: ${{ inputs.version }}
           from-tag: ${{ inputs.from-tag }}
-          branching-strategy: ${{ steps.branching.outputs.strategy }}

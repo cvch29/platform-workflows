@@ -26,7 +26,7 @@ on:
         description: "Slug del equipo administrador de plataforma (variable SELFSERVICE_ADMIN_TEAM, default devsecops-glb)."
         value: ${{ jobs.resolve.outputs.admin-team }}
       breakglass-team:
-        description: "Slug del equipo break-glass con bypass total (push directo) en main/develop y release/*/hotfix/* (variable SELFSERVICE_BREAKGLASS_TEAM). Vacío = nadie; el equipo admin tiene bypass solo vía PR."
+        description: "Slug del equipo break-glass con bypass total (push directo) en main y release/*/hotfix/* (variable SELFSERVICE_BREAKGLASS_TEAM). Vacío = nadie; el equipo admin tiene bypass solo vía PR."
         value: ${{ jobs.resolve.outputs.breakglass-team }}
       security-team:
         description: "Slug del equipo global de seguridad (variable PLATFORM_SECURITY_TEAM, default security-glb)."

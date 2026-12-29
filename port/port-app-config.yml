@@ -19,9 +19,4 @@ resources:
               elif (.name | startswith("api-")) then "backend-api"
               else "mobile" end
             stack: '((.topics // []) | map(select(startswith("stack-"))) | first // "stack-") | ltrimstr("stack-") | if . == "" then null else . end'
-            branchingStrategy: >-
-              if ((.topics // []) | index("branching-gitflow")) then "gitflow"
-              elif ((.topics // []) | index("branching-tbd")) then "tbd"
-              elif (.name | startswith("app-")) then "gitflow"
-              else "tbd" end
             language: .language

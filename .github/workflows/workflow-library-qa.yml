@@ -51,9 +51,30 @@ jobs:
       service-name: ${{ inputs.service-name }}
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
+  build:
+    name: Build
+    needs: validation
+    permissions:
+      contents: read
+    uses: cvch29/platform-workflows/.github/workflows/library-build.yml@main
+    with:
+      workflow: qa
+      stack: ${{ needs.validation.outputs.stack }}
+      tag: ${{ needs.validation.outputs.tag }}
+      ios-deployment-target: ${{ inputs.ios-deployment-target }}
+      working-directory: ${{ inputs.working-directory }}
+      java-version: ${{ inputs.java-version }}
+      node-version: ${{ inputs.node-version }}
+      runner: ${{ needs.validation.outputs.runner }}
+      macos-runner: ${{ needs.validation.outputs.macos-runner }}
+      ios-scheme: ${{ inputs.ios-scheme }}
+    secrets:
+      ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
+      ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
+
   publish-rc:
     name: Publish rc
-    needs: validation
+    needs: [validation, build]
     permissions:
       contents: read
       packages: write
@@ -64,14 +85,9 @@ jobs:
       workflow: qa
       stack: ${{ needs.validation.outputs.stack }}
       tag: ${{ needs.validation.outputs.tag }}
-      ios-deployment-target: ${{ inputs.ios-deployment-target }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
-      working-directory: ${{ inputs.working-directory }}
-      java-version: ${{ inputs.java-version }}
-      node-version: ${{ inputs.node-version }}
+      artifact: ${{ needs.build.outputs.artifact }}
       runner: ${{ needs.validation.outputs.runner }}
-      macos-runner: ${{ needs.validation.outputs.macos-runner }}
-      ios-scheme: ${{ inputs.ios-scheme }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
     secrets:
       ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
       ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}

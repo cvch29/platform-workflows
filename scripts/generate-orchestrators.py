@@ -334,7 +334,7 @@ CHERRY_PICK_JOB = f"""
   cherry-pick:
     name: Cherry-pick
     needs: validation
-    if: github.event_name == 'push' && needs.validation.outputs.branching-strategy == 'tbd' && {APP_CHANGED} && needs.validation.outputs.cherry-pick == 'true'
+    if: github.event_name == 'push' && {APP_CHANGED} && needs.validation.outputs.cherry-pick == 'true'
     permissions:
       contents: read
     uses: {wf('shared-cherry-pick')}
@@ -682,7 +682,6 @@ PR_LINT_JOB = f"""
       pull-requests: write
     uses: {wf('quality-pr-lint')}
     with:
-      branching-strategy: {C('branching-strategy')}
       runner: {C('runner')}
       ticket-pattern: {E('inputs.ticket-pattern')}
       max-changed-lines: {E('inputs.max-changed-lines')}
@@ -827,13 +826,13 @@ emit(f"{OUT}/{NAMES['aks']}-qa.yml", ms_rel)
 
 PROD_RELEASE_IN = (inp('release-tag', 'Versión certificada por QA a desplegar (vX.Y.Z, creada por el sign-off de release). Vacío = el tag desde el que se ejecutó el workflow.', req=False, default='')
                    + inp('service-name', 'Nombre del servicio (vacío = nombre del repositorio).', req=False, default='')
-                   + inp('require-merged-to', 'Rama que debe contener el commit de la versión (GitFlow: main). Vacío = no validar.', req=False, default=''))
-PROD_COMMON_IN = PROD_RELEASE_IN + inp('backmerge-to', 'Rama destino del back-merge tras liberar (GitFlow: develop).', req=False, default='')
+                   + inp('require-merged-to', 'Rama que debe contener el commit de la versión (ej. main). Vacío = no validar.', req=False, default=''))
+PROD_COMMON_IN = PROD_RELEASE_IN
 
 
 def prod_validation(dominio, stack=None):
     """prod: la validación incluye el release readiness de vX.Y.Z (certificada por QA, Release en pre-release de la App,
-    rc de origen y, en GitFlow, integrada en main) → final-tag y rc-tag."""
+    rc de origen y, si se pide, integrada en require-merged-to) → final-tag y rc-tag."""
     return validation_job('prod', dominio, stack=stack, extra=f"""      release-tag: {E('inputs.release-tag')}
       require-merged-to: {E('inputs.require-merged-to')}
 """)
@@ -946,37 +945,6 @@ PUBLISH_IF_MOBILE = ("always() && !contains(needs.*.result, 'failure') && !conta
                      " && (needs.deploy-android.result == 'success' || needs.deploy-ios.result == 'success')")
 
 
-def backmerge_job(needs):
-    return f"""
-  backmerge:
-    name: Back-merge
-    needs: {needs}
-    if: inputs.backmerge-to != ''
-    runs-on: {C('runner')}
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - name: Token · repo
-        id: token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: {CLIENT_ID}
-          private-key: {E('secrets.PLATFORM_APP_PRIVATE_KEY')}
-          owner: {E('github.repository_owner')}
-          repositories: {E('github.event.repository.name')}
-          permission-contents: read
-          permission-pull-requests: write
-      - name: Open back-merge PR
-        uses: {act('release/gitflow-backmerge')}
-        with:
-          github-token: {E('steps.token.outputs.token')}
-          release-tag: {E('needs.validation.outputs.final-tag')}
-          target-branch: {E('inputs.backmerge-to')}
-"""
-
-
-
 ms_prod_in = MS_BUILD_TASK_IN + PROD_COMMON_IN + APP_CONFIG_IN + inp('namespace', 'Namespace del servicio en AKS.') \
     + inp('service-port', 'Puerto del Service.', 'number', False, '8080') + inp('test-suite', 'Suite Karate (vacío = service-name).', req=False, default='') \
     + inp('openapi-path', 'Contrato OpenAPI (vacío = sin APIM).', req=False, default='') + inp('api-path', 'Sufijo público en APIM.', req=False, default='')
@@ -986,8 +954,7 @@ ms_prod = header(f"{NAMES['aks']}-prod", ms_prod_in) + prod_validation('backend-
     + change_open_job('[validation, approval]') \
     + ms_deploy_job('deploy-prod', 'Deploy prod', 'prod', '[validation, change-open]', E('needs.validation.outputs.final-tag'), None) \
     + api_publish_job('api-prod', 'prod', '[validation, deploy-prod]', f"http://{C('service-name')}.{E('inputs.namespace')}.svc.cluster.local:{E('inputs.service-port')}", E('needs.validation.outputs.final-tag'), None) \
-    + publish_job('image', PUBLISH_NEEDS_BACKEND, PUBLISH_IF_BACKEND) + contracts_job('record') + change_close_job(['deploy-prod']) \
-    + backmerge_job('[validation, deploy-prod]')
+    + publish_job('image', PUBLISH_NEEDS_BACKEND, PUBLISH_IF_BACKEND) + contracts_job('record') + change_close_job(['deploy-prod'])
 emit(f"{OUT}/{NAMES['aks']}-prod.yml", ms_prod)
 
 ms_rb_in = (inp('environment', 'Ambiente a revertir (dev | qa | prod).') + inp('target-version', 'Tag destino (vacío = versión anterior menor desplegada).', req=False, default='')
@@ -1111,8 +1078,7 @@ ocp_prod = header(f"{NAMES['ocp']}-prod", ocp_prod_in) + prod_validation('backen
     + approval_job('[validation, contracts-check, build]', f"prod {C('service-name')} {C('final-tag')}") \
     + change_open_job('[validation, approval]') \
     + ocp_deploy_job('deploy-prod', 'prod', '[validation, change-open]', E('needs.validation.outputs.final-tag')) \
-    + publish_job('image', '[validation, deploy-prod]', "needs.deploy-prod.result == 'success'") + contracts_job('record') + change_close_job(['deploy-prod']) \
-    + backmerge_job('[validation, deploy-prod]')
+    + publish_job('image', '[validation, deploy-prod]', "needs.deploy-prod.result == 'success'") + contracts_job('record') + change_close_job(['deploy-prod'])
 emit(f"{OUT}/{NAMES['ocp']}-prod.yml", ocp_prod)
 
 ocp_rb_in = (inp('environment', 'Ambiente a revertir (dev | qa | prod).') + inp('target-version', 'Tag destino ya desplegado antes (vX.Y.Z o rc/dev).')
@@ -1210,8 +1176,7 @@ fn_prod = header(f"{NAMES['fn']}-prod", fn_prod_in) + prod_validation('backend-f
     + approval_job('validation', f"prod {C('service-name')} {C('final-tag')}") + change_open_job('[validation, approval]') \
     + fn_deploy_job('deploy-prod', 'prod', '[validation, change-open]', E('needs.validation.outputs.final-tag'), 'release', None) \
     + api_publish_job('api-prod', 'prod', '[validation, deploy-prod]', E('needs.deploy-prod.outputs.url'), E('needs.validation.outputs.final-tag'), None) \
-    + publish_job('assets', PUBLISH_NEEDS_BACKEND, PUBLISH_IF_BACKEND) + change_close_job(['deploy-prod']) \
-    + backmerge_job('[validation, deploy-prod]')
+    + publish_job('assets', PUBLISH_NEEDS_BACKEND, PUBLISH_IF_BACKEND) + change_close_job(['deploy-prod'])
 emit(f"{OUT}/{NAMES['fn']}-prod.yml", fn_prod)
 
 fn_rb_in = (inp('environment', 'Ambiente a revertir (dev | qa | prod).') + inp('target-version', 'Tag liberado a redesplegar (vacío en prod = swap inmediato a la versión anterior).', req=False, default='')
@@ -1339,8 +1304,7 @@ emit(f"{OUT}/{NAMES['api']}-qa.yml", api_rel)
 api_prod = header(f"{NAMES['api']}-prod", PROD_COMMON_IN + API_DIR_IN + API_KEEP_IN) + prod_validation('backend-api', stack=False) \
     + approval_job('validation', f"prod {C('service-name')} {C('final-tag')}") + change_open_job('[validation, approval]') \
     + api_deploy_job('deploy-prod', 'prod', '[validation, change-open]', C('final-tag'), None, ref=C('final-tag')) \
-    + publish_job('package', '[validation, deploy-prod]', "needs.deploy-prod.result == 'success'") + change_close_job(['deploy-prod']) \
-    + backmerge_job('[validation, deploy-prod]')
+    + publish_job('package', '[validation, deploy-prod]', "needs.deploy-prod.result == 'success'") + change_close_job(['deploy-prod'])
 emit(f"{OUT}/{NAMES['api']}-prod.yml", api_prod)
 
 api_rb_in = (inp('environment', 'Ambiente a revertir (dev | qa | prod).')
@@ -1649,9 +1613,7 @@ def gen_mobile(stack):
                                         extra=(f"\n      play-rollout: {E('inputs.play-rollout')}" if p == 'android' else ''), symbols=True)
                   for p in plats) \
         + publish_job('assets', f'[validation, {prod_jobs}]', publish_if, assets='mobile-*') \
-        + change_close_job([f'deploy-{p}' for p in plats]) \
-        + backmerge_job(f'[validation, {prod_jobs}]').replace("    if: inputs.backmerge-to != ''",
-                                                             "    if: always() && inputs.backmerge-to != '' && !contains(needs.*.result, 'failure')")
+        + change_close_job([f'deploy-{p}' for p in plats])
     emit(f'{OUT}/{N}-prod.yml', prod)
 
     multi = len(plats) > 1
@@ -1721,12 +1683,28 @@ LIB_TOOL_WITH = f"""      working-directory: {E('inputs.working-directory')}
 """
 
 
-def lib_publish_job(jid, name, job, needs, tag_expr, cond=None):
+def lib_build_job(job, needs, tag_expr, cond=None):
     c = f'\n    if: {cond}' if cond else ''
+    return f"""
+  build:
+    name: Build
+    needs: {needs}{c}
+    permissions:
+      contents: read
+    uses: {wf('library-build')}
+    with:
+      workflow: {job}
+      stack: {C('stack')}
+      tag: {tag_expr}
+      ios-deployment-target: {E('inputs.ios-deployment-target')}
+{LIB_TOOL_WITH}{secrets_block(ARTIFACT)}"""
+
+
+def lib_publish_job(jid, name, job, needs, tag_expr):
     return f"""
   {jid}:
     name: {name}
-    needs: {needs}{c}
+    needs: {needs}
     permissions:
       contents: read
       packages: write
@@ -1737,9 +1715,10 @@ def lib_publish_job(jid, name, job, needs, tag_expr, cond=None):
       workflow: {job}
       stack: {C('stack')}
       tag: {tag_expr}
-      ios-deployment-target: {E('inputs.ios-deployment-target')}
+      artifact: {E('needs.build.outputs.artifact')}
+      runner: {C('runner')}
       platform-client-id: {CLIENT_ID}
-{LIB_TOOL_WITH}{secrets_block(ARTIFACT + PLAT)}"""
+{secrets_block(ARTIFACT + PLAT)}"""
 
 
 LIB_QUALITY_JOB = f"""
@@ -1766,15 +1745,16 @@ lib_pr = header(f"{NAMES['lib']}-pr", LIB_PR_IN) \
     + pr_gate_job(['validation', 'pr-lint', 'quality', 'security'])
 emit(f"{OUT}/{NAMES['lib']}-pr.yml", pr_after_lint(lib_pr))
 
-lib_dev = header(f"{NAMES['lib']}-dev", LIB_IN + inp('publish-dev', 'Publicar vX.Y.Z-dev.N (GitHub Packages o registro de artefactos según el stack) en cada push a main.', 'boolean', False, 'true')) \
+lib_dev = header(f"{NAMES['lib']}-dev", LIB_IN) \
     + validation_job('dev', 'library') \
-    + lib_publish_job('publish-dev', 'Publish dev', 'dev', 'validation', C('tag'), cond=f"{APP_CHANGED} && inputs.publish-dev") \
+    + lib_build_job('dev', 'validation', C('tag'), cond=APP_CHANGED) \
     + CHERRY_PICK_JOB
 emit(f"{OUT}/{NAMES['lib']}-dev.yml", lib_dev)
 
 lib_rel = header(f"{NAMES['lib']}-qa", LIB_IN) \
     + validation_job('qa', 'library') \
-    + lib_publish_job('publish-rc', 'Publish rc', 'qa', 'validation', C('tag')) + f"""
+    + lib_build_job('qa', 'validation', C('tag')) \
+    + lib_publish_job('publish-rc', 'Publish rc', 'qa', '[validation, build]', C('tag')) + f"""
   tag-rc:
     name: Tag RC
     needs: [validation, publish-rc]
@@ -1793,8 +1773,9 @@ lib_prod_in = inp('release-tag', 'Versión certificada por QA a publicar (vX.Y.Z
     + inp('require-merged-to', 'Rama que debe contener el commit de la versión. Vacío = no validar.', req=False, default='') + LIB_TOOL_IN + LIB_IOS_PUBLISH_IN
 lib_prod = header(f"{NAMES['lib']}-prod", lib_prod_in) \
     + prod_validation('library') \
-    + approval_job('validation', f"prod {C('service-name')} {C('final-tag')}") + change_open_job('[validation, approval]') \
-    + lib_publish_job('publish-prod', 'Publish prod', 'prod', '[validation, change-open]', C('final-tag')) \
+    + lib_build_job('prod', 'validation', C('final-tag')) \
+    + approval_job('[validation, build]', f"prod {C('service-name')} {C('final-tag')}") + change_open_job('[validation, approval]') \
+    + lib_publish_job('publish-prod', 'Publish prod', 'prod', '[validation, build, change-open]', C('final-tag')) \
     + publish_job('package', '[validation, publish-prod]', "needs.publish-prod.result == 'success'") + change_close_job(['publish-prod'])
 emit(f"{OUT}/{NAMES['lib']}-prod.yml", lib_prod)
 

@@ -61,7 +61,6 @@ jobs:
       pull-requests: write
     uses: cvch29/platform-workflows/.github/workflows/quality-pr-lint.yml@main
     with:
-      branching-strategy: ${{ needs.validation.outputs.branching-strategy }}
       runner: ${{ needs.validation.outputs.runner }}
       ticket-pattern: ${{ inputs.ticket-pattern }}
       max-changed-lines: ${{ inputs.max-changed-lines }}

@@ -94,19 +94,6 @@ jobs:
           trusted-dispatchers: ${{ needs.config.outputs.trusted-dispatchers }}
           requested-by: ${{ inputs.requested-by }}
 
-      - name: GitHub API client
-        uses: cvch29/platform-actions/shared/github-api@main
-
-      - name: Check TBD
-        env:
-          GH_TOKEN: ${{ steps.token.outputs.token }}
-          R: ${{ needs.config.outputs.organization }}/${{ inputs.repository }}
-        run: |
-          set -euo pipefail
-          github_api() { bash "$GITHUB_API_SH" "$@"; }
-          B=$(github_api "repos/$R/properties/values" --jq '.[] | select(.property_name == "branching") | .value // empty' 2>/dev/null) || B=""
-          [[ "$B" == "tbd" ]] || { echo "::error::$R no es TBD (branching=${B:-sin definir}): en GitFlow el fix entra por release/hotfix"; exit 1; }
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

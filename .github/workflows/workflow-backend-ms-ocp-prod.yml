@@ -19,12 +19,7 @@ on:
         required: false
         default: ""
       require-merged-to:
-        description: "Rama que debe contener el commit de la versión (GitFlow: main). Vacío = no validar."
-        type: string
-        required: false
-        default: ""
-      backmerge-to:
-        description: "Rama destino del back-merge tras liberar (GitFlow: develop)."
+        description: "Rama que debe contener el commit de la versión (ej. main). Vacío = no validar."
         type: string
         required: false
         default: ""
@@ -211,36 +206,3 @@ jobs:
     secrets:
       IVANTI_API_KEY: ${{ secrets.IVANTI_API_KEY }}
       TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
-
-  backmerge:
-    name: Back-merge
-    needs: [validation, deploy-prod]
-    if: inputs.backmerge-to != ''
-    runs-on: ${{ needs.validation.outputs.runner }}
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      # - name: Token · repo
-      #   id: token
-      #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-      #   with:
-      #     client-id: ${{ needs.validation.outputs.platform-client-id }}
-      #     private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-      #     owner: ${{ github.repository_owner }}
-      #     repositories: ${{ github.event.repository.name }}
-      #     permission-contents: read
-      #     permission-pull-requests: write
-
-      - name: Token · repo
-        id: token
-        env:
-          GH_TOKEN: ${{ secrets.GH_TOKEN }}
-        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
-
-      - name: Open back-merge PR
-        uses: cvch29/platform-actions/release/gitflow-backmerge@main
-        with:
-          github-token: ${{ steps.token.outputs.token }}
-          release-tag: ${{ needs.validation.outputs.final-tag }}
-          target-branch: ${{ inputs.backmerge-to }}

@@ -123,9 +123,11 @@ jobs:
           ENVIRONMENT: ${{ inputs.environment }}
           NS: ${{ inputs.namespace }}
           PORT: ${{ inputs.service-port }}
+          MODE: ${{ vars.DEPLOY_MODE || 'helm' }}
         run: |
           set -euo pipefail
           [[ "$ENVIRONMENT" =~ ^(dev|qa|prod)$ ]] || { echo "::error::environment debe ser dev|qa|prod"; exit 1; }
+          [[ "$MODE" =~ ^(helm|gitops)$ ]] || { echo "::error::La variable DEPLOY_MODE debe ser helm|gitops (valor: '$MODE')"; exit 1; }
           [[ "$NS" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || { echo "::error::namespace inválido"; exit 1; }
           (( PORT >= 1 && PORT <= 65535 )) || { echo "::error::service-port fuera de rango"; exit 1; }
 
@@ -182,6 +184,7 @@ jobs:
           image-tag: ${{ inputs.image-tag }}
           change-type: ${{ inputs.change-type }}
           source-revision: ${{ inputs.source-revision }}
+          deploy-mode: ${{ vars.DEPLOY_MODE || 'helm' }}
 
       - name: Checkout GitOps
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

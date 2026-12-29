@@ -1,0 +1,166 @@
+name: library-build
+
+on:
+  workflow_call:
+    inputs:
+      workflow:
+        description: "dev | qa | prod."
+        type: string
+        required: true
+      stack:
+        description: "maven | gradle | npm | android | ios."
+        type: string
+        required: true
+      tag:
+        description: "Tag de la versión a empaquetar: vX.Y.Z-dev.N (dev) · vX.Y.Z-rc.N (qa) · vX.Y.Z (prod)."
+        type: string
+        required: true
+      working-directory:
+        description: "Directorio del proyecto."
+        type: string
+        required: false
+        default: "."
+      java-version:
+        description: "maven | gradle | android: versión LTS de Java (17 | 21 | 25; android: 17 | 21)."
+        type: string
+        required: false
+        default: "17"
+      node-version:
+        description: "npm: versión LTS de Node.js (22 | 24)."
+        type: string
+        required: false
+        default: "24"
+      runner:
+        description: "Runner Linux de la plataforma."
+        type: string
+        required: false
+        default: "ubuntu-24.04"
+      macos-runner:
+        description: "ios: runner macOS de la plataforma."
+        type: string
+        required: false
+        default: "macos-15"
+      ios-scheme:
+        description: "ios: scheme del framework; su nombre es el del módulo Swift, el XCFramework, el pod y el paquete SPM."
+        type: string
+        required: false
+        default: ""
+      ios-deployment-target:
+        description: "ios: versión mínima de iOS para el podspec y Package.swift. Vacío = la del scheme."
+        type: string
+        required: false
+        default: ""
+    secrets:
+      ARTIFACT_USERNAME:
+        description: "Usuario del registro de artefactos (mirror de dependencias)."
+        required: false
+      ARTIFACT_PASSWORD:
+        description: "Password o token del registro de artefactos."
+        required: false
+    outputs:
+      package:
+        description: "Lo empaquetado (groupId:artifactId:version | name@version | <módulo>@<versión>)."
+        value: ${{ jobs.build.outputs.package }}
+      version:
+        description: "Versión empaquetada (sin v)."
+        value: ${{ jobs.build.outputs.version }}
+      artifact:
+        description: "Nombre del artefacto del run con el paquete (lo descarga library-publish)."
+        value: ${{ jobs.build.outputs.artifact }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ inputs.tag }}
+    runs-on: ${{ inputs.stack == 'ios' && inputs.macos-runner || inputs.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      package: ${{ steps.lib.outputs.package || steps.android.outputs.package || steps.ios.outputs.package }}
+      version: ${{ steps.v.outputs.version }}
+      artifact: ${{ steps.v.outputs.artifact }}
+    steps:
+      - name: Validate inputs
+        id: v
+        env:
+          WORKFLOW: ${{ inputs.workflow }}
+          TAG: ${{ inputs.tag }}
+          STACK: ${{ inputs.stack }}
+        run: |
+          set -euo pipefail
+          [[ "$STACK" =~ ^(maven|gradle|npm|android|ios)$ ]] || { echo "::error::stack debe ser maven|gradle|npm|android|ios"; exit 1; }
+          case "$WORKFLOW" in
+            dev)  RE='^v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$'; CACHE=write; DAYS=7 ;;
+            qa)   RE='^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$';  CACHE=read;  DAYS=30 ;;
+            prod) RE='^v[0-9]+\.[0-9]+\.[0-9]+$';             CACHE=none;  DAYS=30 ;;
+            *) echo "::error::workflow debe ser dev|qa|prod"; exit 1 ;;
+          esac
+          [[ "$TAG" =~ $RE ]] || { echo "::error::tag '$TAG' no corresponde al workflow $WORKFLOW"; exit 1; }
+          V="${TAG#v}"
+          { echo "version=$V"; echo "artifact=library-$V"; echo "cache=$CACHE"; echo "days=$DAYS"; echo "stage=$RUNNER_TEMP/platform-stage"; } >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.workflow == 'prod' && inputs.tag || github.sha }}
+          persist-credentials: false
+
+      - name: Artifact registry
+        uses: cvch29/platform-actions/shared/artifact-registry@main
+        env:
+          ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
+          ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
+        with:
+          provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
+          url: ${{ vars.ARTIFACT_URL }}
+          allow-http: ${{ vars.ARTIFACT_ALLOW_HTTP == 'true' }}
+          repository: ${{ vars.ARTIFACT_REPOSITORY }}
+          technology: ${{ inputs.stack == 'android' && 'gradle' || (inputs.stack == 'ios' && 'spm' || inputs.stack) }}
+
+      - name: Package
+        id: lib
+        if: ${{ !contains(fromJSON('["android","ios"]'), inputs.stack) }}
+        uses: cvch29/platform-actions/domains/library/build@main
+        with:
+          stack: ${{ inputs.stack }}
+          mode: package
+          cache: ${{ steps.v.outputs.cache }}
+          version: ${{ steps.v.outputs.version }}
+          stage-dir: ${{ steps.v.outputs.stage }}
+          working-directory: ${{ inputs.working-directory }}
+          java-version: ${{ inputs.java-version }}
+          node-version: ${{ inputs.node-version }}
+
+      - name: Package · android
+        id: android
+        if: inputs.stack == 'android'
+        uses: cvch29/platform-actions/domains/mobile/android/package/library-package@main
+        with:
+          version: ${{ steps.v.outputs.version }}
+          stage-dir: ${{ steps.v.outputs.stage }}
+          working-directory: ${{ inputs.working-directory }}
+          java-version: ${{ inputs.java-version }}
+          cache: ${{ steps.v.outputs.cache }}
+
+      - name: Package · ios
+        id: ios
+        if: inputs.stack == 'ios'
+        uses: cvch29/platform-actions/domains/mobile/ios/package/library-package@main
+        with:
+          version: ${{ steps.v.outputs.version }}
+          stage-dir: ${{ steps.v.outputs.stage }}
+          working-directory: ${{ inputs.working-directory }}
+          scheme: ${{ inputs.ios-scheme }}
+          deployment-target: ${{ inputs.ios-deployment-target }}
+
+      - name: Upload package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.v.outputs.artifact }}
+          path: ${{ steps.v.outputs.stage }}
+          if-no-files-found: error
+          overwrite: true
+          retention-days: ${{ steps.v.outputs.days }}

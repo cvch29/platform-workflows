@@ -14,14 +14,6 @@
         "type": "string",
         "title": "Lenguaje"
       },
-      "branchingStrategy": {
-        "type": "string",
-        "title": "Estrategia de ramas",
-        "enum": [
-          "tbd",
-          "gitflow"
-        ]
-      },
       "team": {
         "type": "string",
         "title": "Equipo"

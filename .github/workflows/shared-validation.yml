@@ -37,7 +37,7 @@ on:
         required: false
         default: ""
       require-merged-to:
-        description: "Solo prod: rama que debe contener el commit de la versión (GitFlow: main)."
+        description: "Solo prod: rama que debe contener el commit de la versión (ej. main). Vacío = no validar."
         type: string
         required: false
         default: ""
@@ -45,9 +45,6 @@ on:
       properties:
         description: "Custom properties del repositorio como JSON {nombre: valor}."
         value: ${{ jobs.validation.outputs.properties }}
-      branching-strategy:
-        description: "Estrategia de ramas (custom property branching: tbd | gitflow)."
-        value: ${{ jobs.validation.outputs.branching-strategy }}
       dominio:
         description: "Dominio del repo (custom property dominio): backend-ms | backend-fun | backend-api | mobile | library."
         value: ${{ jobs.validation.outputs.dominio }}
@@ -76,10 +73,10 @@ on:
         description: "Solo pr: etiqueta del run (pr-N | nightly-N | manual-N)."
         value: ${{ jobs.validation.outputs.label }}
       expected-version:
-        description: "GitFlow release/hotfix: versión X.Y.Z del nombre de la rama."
+        description: "Solo qa: versión X.Y.Z del nombre de la rama release/X.Y.Z."
         value: ${{ jobs.validation.outputs.expected-version }}
       hotfix:
-        description: "true si la rama es hotfix/*."
+        description: "true si la rama release/X.Y.Z es un hotfix (Z mayor que 0)."
         value: ${{ jobs.validation.outputs.hotfix }}
       app:
         description: "Cambió la app (true | false)."
@@ -204,7 +201,6 @@ jobs:
       pull-requests: read
     outputs:
       properties: ${{ steps.props.outputs.properties }}
-      branching-strategy: ${{ steps.props.outputs.branching }}
       dominio: ${{ steps.ctx.outputs.dominio }}
       stack: ${{ steps.ctx.outputs.stack }}
       dynatrace-app-id: ${{ vars.DYNATRACE_APP_ID }}
@@ -271,7 +267,6 @@ jobs:
           WORKFLOW: ${{ inputs.workflow }}
           DOMINIO: ${{ steps.props.outputs.dominio }}
           STACK: ${{ steps.props.outputs.stack }}
-          STRATEGY: ${{ steps.props.outputs.branching }}
           EXPECTED_DOMINIO: ${{ inputs.dominio }}
           EXPECTED_STACK: ${{ inputs.stack }}
           ENV_IN: ${{ inputs.environment }}
@@ -294,10 +289,6 @@ jobs:
           [[ "$DOMINIO" == "$EXPECTED_DOMINIO" ]] || { echo "::error::El repo es dominio ${DOMINIO} (custom property) y está llamando a un workflow de ${EXPECTED_DOMINIO}"; exit 1; }
           [[ "$STACK" =~ ^($STACKS)$ ]] || { echo "::error::La custom property stack del repo ('${STACK}') no es válida para el dominio ${DOMINIO} (${STACKS})"; exit 1; }
           [[ -z "$EXPECTED_STACK" || "$STACK" == "$EXPECTED_STACK" ]] || { echo "::error::El repo es stack ${STACK} (custom property) y está llamando a un workflow de ${EXPECTED_STACK}"; exit 1; }
-          if [[ "$WORKFLOW" =~ ^(pr|dev|qa|feat)$ ]]; then
-            [[ "$STRATEGY" =~ ^(tbd|gitflow)$ ]] || { echo "::error::La custom property branching del repo debe ser tbd|gitflow (valor: '${STRATEGY}')"; exit 1; }
-            [[ "$DOMINIO" != "library" || "$STRATEGY" == "tbd" ]] || { echo "::error::Las librerías solo soportan Trunk-Based Development (custom property branching: tbd)"; exit 1; }
-          fi
           ENVIRONMENT=""; LABEL=""; EXPECTED=""; HOTFIX=false
           case "$WORKFLOW" in
             pr)
@@ -310,14 +301,13 @@ jobs:
               [[ "$LABEL" =~ ^(pr|nightly|manual)-[0-9]+$ ]] || { echo "::error::No se pudo resolver la etiqueta del run"; exit 1; } ;;
             dev)
               [[ "$EVENT" =~ ^(push|workflow_dispatch)$ ]] || { echo "::error::dev: solo push / workflow_dispatch"; exit 1; }
-              EXPECTED_BRANCH=main; [[ "$STRATEGY" == "tbd" ]] || EXPECTED_BRANCH=develop
-              [[ "$REF" == "$EXPECTED_BRANCH" ]] || { echo "::error::$STRATEGY despliega a dev solo desde $EXPECTED_BRANCH (rama: $REF)"; exit 1; }
+              [[ "$REF" == "main" ]] || { echo "::error::dev se despliega solo desde main (rama: $REF)"; exit 1; }
               ENVIRONMENT=dev ;;
             qa)
               [[ "$EVENT" =~ ^(push|workflow_dispatch)$ ]] || { echo "::error::qa: solo push / workflow_dispatch"; exit 1; }
-              RE='^release/v?[0-9]+\.[0-9]+\.[0-9]+$'; [[ "$STRATEGY" == "tbd" ]] || RE='^(release|hotfix)/v?[0-9]+\.[0-9]+\.[0-9]+$'
-              [[ "$REF" =~ $RE ]] || { echo "::error::Rama $REF no es de estabilización válida para $STRATEGY (release/X.Y.Z o release/vX.Y.Z)"; exit 1; }
-              EXPECTED="${REF#*/}"; EXPECTED="${EXPECTED#v}"; [[ "$REF" != hotfix/* ]] || HOTFIX=true
+              RE='^release/v?[0-9]+\.[0-9]+\.[0-9]+$'
+              [[ "$REF" =~ $RE ]] || { echo "::error::Rama $REF no es de estabilización válida (release/X.Y.Z o release/vX.Y.Z)"; exit 1; }
+              EXPECTED="${REF#*/}"; EXPECTED="${EXPECTED#v}"; [[ "${EXPECTED##*.}" == "0" ]] || HOTFIX=true
               ENVIRONMENT=qa ;;
             prod)
               [[ "$EVENT" == "workflow_dispatch" ]] || { echo "::error::prod: solo workflow_dispatch (workflow-prod.yml con la versión certificada vX.Y.Z)"; exit 1; }
@@ -487,11 +477,10 @@ jobs:
       - name: Check branch base
         if: inputs.workflow == 'qa'
         env:
-          STRATEGY: ${{ steps.props.outputs.branching }}
           REF: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          BASE=main; [[ "$STRATEGY" != "gitflow" || "$REF" != release/* ]] || BASE=develop
+          BASE=main
           git rev-parse -q --verify "refs/remotes/origin/$BASE" >/dev/null || { echo "::error::No existe origin/$BASE"; exit 1; }
           git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sed 's#^#^refs/tags/#' > "$RUNNER_TEMP/finals" || true
           echo "^refs/remotes/origin/$BASE" >> "$RUNNER_TEMP/finals"
@@ -573,7 +562,7 @@ jobs:
 
       - name: Check cherry-pick label
         id: cherry
-        if: inputs.workflow == 'dev' && github.event_name == 'push' && steps.props.outputs.branching == 'tbd'
+        if: inputs.workflow == 'dev' && github.event_name == 'push'
         env:
           GH_TOKEN: ${{ steps.token.outputs.token || github.token }}
           REPO: ${{ github.repository }}

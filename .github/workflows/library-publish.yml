@@ -4,52 +4,26 @@ on:
   workflow_call:
     inputs:
       workflow:
-        description: "dev | qa | prod."
+        description: "qa | prod."
         type: string
         required: true
       stack:
-        description: "maven | gradle | npm (GitHub Packages) · android | ios (registro de artefactos: vars.ARTIFACT_*)."
+        description: "maven | gradle | npm | android (vars.ARTIFACT_PUBLISH: github = GitHub Packages | nexus) · ios (registro de artefactos: vars.ARTIFACT_*)."
         type: string
         required: true
       tag:
-        description: "Tag de la versión a publicar: vX.Y.Z-dev.N (dev) · vX.Y.Z-rc.N (qa) · vX.Y.Z (prod)."
+        description: "Tag de la versión a publicar: vX.Y.Z-rc.N (qa) · vX.Y.Z (prod)."
         type: string
         required: true
-      working-directory:
-        description: "Directorio del proyecto."
+      artifact:
+        description: "Artefacto del run con el paquete (output artifact de library-build)."
         type: string
-        required: false
-        default: "."
-      java-version:
-        description: "maven | gradle | android: versión LTS de Java (17 | 21 | 25; android: 17 | 21)."
-        type: string
-        required: false
-        default: "17"
-      node-version:
-        description: "npm: versión LTS de Node.js (22 | 24)."
-        type: string
-        required: false
-        default: "24"
+        required: true
       runner:
         description: "Runner Linux de la plataforma."
         type: string
         required: false
         default: "ubuntu-24.04"
-      macos-runner:
-        description: "ios: runner macOS de la plataforma."
-        type: string
-        required: false
-        default: "macos-15"
-      ios-scheme:
-        description: "ios: scheme del framework; su nombre es el del módulo Swift, el XCFramework, el pod y el paquete SPM."
-        type: string
-        required: false
-        default: ""
-      ios-deployment-target:
-        description: "ios: versión mínima de iOS para el podspec y Package.swift. Vacío = la del scheme."
-        type: string
-        required: false
-        default: ""
       platform-client-id:
         description: "ios: Client ID de la App de plataforma (commits del podspec y Package.swift)."
         type: string
@@ -70,7 +44,7 @@ on:
         required: false
     outputs:
       package:
-        description: "Lo publicado (groupId:artifactId:version | @scope/name@version | <módulo>@<versión>)."
+        description: "Lo publicado (groupId:artifactId:version | name@version | <módulo>@<versión>)."
         value: ${{ jobs.publish.outputs.package }}
       version:
         description: "Versión publicada (sin v)."
@@ -79,7 +53,7 @@ on:
         description: "true si se subió en este run · false si ya existía."
         value: ${{ jobs.publish.outputs.published }}
       url:
-        description: "Página de paquetes del repositorio o URL del artefacto en el registro."
+        description: "Página de paquetes del repositorio o URL del repositorio en el registro."
         value: ${{ jobs.publish.outputs.url }}
 
 permissions:
@@ -88,21 +62,21 @@ permissions:
 jobs:
   publish:
     name: Publish ${{ inputs.tag }}
-    runs-on: ${{ inputs.stack == 'ios' && inputs.macos-runner || inputs.runner }}
-    timeout-minutes: 30
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 15
     environment:
       name: ${{ inputs.workflow }}
-      url: ${{ steps.build.outputs.url || steps.mobile-android.outputs.url || steps.mobile-ios.outputs.url }}
+      url: ${{ steps.publish.outputs.url }}
     permissions:
       contents: read
       packages: write
       id-token: write
       attestations: write
     outputs:
-      package: ${{ steps.build.outputs.package || steps.mobile-android.outputs.package || steps.mobile-ios.outputs.package }}
+      package: ${{ steps.publish.outputs.package }}
       version: ${{ steps.v.outputs.version }}
-      published: ${{ steps.build.outputs.published || steps.mobile-android.outputs.published || steps.mobile-ios.outputs.published }}
-      url: ${{ steps.build.outputs.url || steps.mobile-android.outputs.url || steps.mobile-ios.outputs.url }}
+      published: ${{ steps.publish.outputs.published }}
+      url: ${{ steps.publish.outputs.url }}
     steps:
       - name: Validate inputs
         id: v
@@ -110,64 +84,39 @@ jobs:
           WORKFLOW: ${{ inputs.workflow }}
           TAG: ${{ inputs.tag }}
           STACK: ${{ inputs.stack }}
+          ARTIFACT: ${{ inputs.artifact }}
           PROVIDER: ${{ vars.ARTIFACT_PROVIDER }}
           REGISTRY: ${{ vars.ARTIFACT_URL }}
+          PUBLISH: ${{ vars.ARTIFACT_PUBLISH || 'github' }}
           SPECS: ${{ vars.IOS_SPECS_REPOSITORY || 'platform-ios-specs' }}
           REPO: ${{ github.event.repository.name }}
         run: |
           set -euo pipefail
           [[ "$STACK" =~ ^(maven|gradle|npm|android|ios)$ ]] || { echo "::error::stack debe ser maven|gradle|npm|android|ios"; exit 1; }
-          if [[ "$STACK" =~ ^(android|ios)$ ]]; then
-            [[ "$PROVIDER" =~ ^(nexus|jfrog)$ ]] || { echo "::error::Las librerías $STACK se publican en el registro de artefactos: vars.ARTIFACT_PROVIDER debe ser nexus o jfrog (actual: '${PROVIDER:-vacía}')"; exit 1; }
-          fi
+          [[ "$PUBLISH" =~ ^(github|nexus)$ ]] || { echo "::error::La variable ARTIFACT_PUBLISH debe ser github|nexus (valor: '$PUBLISH')"; exit 1; }
           if [[ "$STACK" == "ios" ]]; then
+            [[ "$PROVIDER" =~ ^(nexus|jfrog)$ ]] || { echo "::error::Las librerías ios se publican en el registro de artefactos: vars.ARTIFACT_PROVIDER debe ser nexus o jfrog (actual: '${PROVIDER:-vacía}')"; exit 1; }
             [[ "$SPECS" =~ ^[A-Za-z0-9_.-]{1,100}$ ]] || { echo "::error::IOS_SPECS_REPOSITORY inválido"; exit 1; }
             REPOS="$SPECS"; SPM=""
             if [[ "$REGISTRY" == https://* ]]; then SPM="$REPO-spm"; REPOS="$SPECS,$SPM"; fi
             { echo "distribution-repos=$REPOS"; echo "spm-repository=$SPM"; echo "specs-repository=$SPECS"; } >> "$GITHUB_OUTPUT"
+          elif [[ "$PUBLISH" == "nexus" ]]; then
+            [[ "$PROVIDER" == "nexus" ]] || { echo "::error::ARTIFACT_PUBLISH=nexus requiere vars.ARTIFACT_PROVIDER=nexus (actual: '${PROVIDER:-vacía}')"; exit 1; }
           fi
           case "$WORKFLOW" in
-            dev)  RE='^v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$'; DIST=dev ;;
-            qa)   RE='^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$';  DIST=rc ;;
-            prod) RE='^v[0-9]+\.[0-9]+\.[0-9]+$';             DIST=latest ;;
-            *) echo "::error::job debe ser dev|qa|prod"; exit 1 ;;
+            qa)   RE='^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$'; DIST=rc ;;
+            prod) RE='^v[0-9]+\.[0-9]+\.[0-9]+$';            DIST=latest ;;
+            *) echo "::error::workflow debe ser qa|prod (dev no publica)"; exit 1 ;;
           esac
           [[ "$TAG" =~ $RE ]] || { echo "::error::tag '$TAG' no corresponde al workflow $WORKFLOW"; exit 1; }
-          { echo "version=${TAG#v}"; echo "dist-tag=$DIST"; } >> "$GITHUB_OUTPUT"
+          [[ "$ARTIFACT" == "library-${TAG#v}" ]] || { echo "::error::artifact '$ARTIFACT' no corresponde al tag $TAG"; exit 1; }
+          { echo "version=${TAG#v}"; echo "dist-tag=$DIST"; echo "stage=$RUNNER_TEMP/platform-stage"; } >> "$GITHUB_OUTPUT"
 
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Download package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          ref: ${{ inputs.workflow == 'prod' && inputs.tag || github.sha }}
-          persist-credentials: false
-
-      - name: Artifact registry
-        id: artifacts
-        uses: cvch29/platform-actions/shared/artifact-registry@main
-        env:
-          ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
-          ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
-        with:
-          provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
-          url: ${{ vars.ARTIFACT_URL }}
-          allow-http: ${{ vars.ARTIFACT_ALLOW_HTTP == 'true' }}
-          repository: ${{ vars.ARTIFACT_REPOSITORY }}
-          technology: ${{ inputs.stack == 'android' && 'gradle' || (inputs.stack == 'ios' && 'spm' || inputs.stack) }}
-
-      - name: Publish to GitHub Packages
-        id: build
-        if: ${{ !contains(fromJSON('["android","ios"]'), inputs.stack) }}
-        uses: cvch29/platform-actions/domains/library/build@main
-        with:
-          stack: ${{ inputs.stack }}
-          mode: publish
-          cache: ${{ inputs.workflow == 'dev' && 'write' || inputs.workflow == 'prod' && 'none' || 'read' }}
-          version: ${{ steps.v.outputs.version }}
-          npm-dist-tag: ${{ steps.v.outputs.dist-tag }}
-          github-token: ${{ github.token }}
-          working-directory: ${{ inputs.working-directory }}
-          java-version: ${{ inputs.java-version }}
-          node-version: ${{ inputs.node-version }}
+          name: ${{ inputs.artifact }}
+          path: ${{ steps.v.outputs.stage }}
 
       # - name: Token · distribution
       #   id: dist-token
@@ -187,61 +136,41 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
         run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
 
-      - name: Publish to artifact registry · android
-        id: mobile-android
-        if: inputs.stack == 'android'
-        uses: cvch29/platform-actions/domains/mobile/android/distribute/library-publish@main
+      - name: Publish package
+        id: publish
+        uses: cvch29/platform-actions/domains/library/publish@main
         env:
-          ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
-          ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
+          ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
+          ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
         with:
+          stack: ${{ inputs.stack }}
+          stage-dir: ${{ steps.v.outputs.stage }}
           version: ${{ steps.v.outputs.version }}
+          target: ${{ vars.ARTIFACT_PUBLISH || 'github' }}
+          github-token: ${{ github.token }}
           registry-url: ${{ vars.ARTIFACT_URL }}
           allow-http: ${{ vars.ARTIFACT_ALLOW_HTTP == 'true' }}
           maven-repository: ${{ vars.ARTIFACT_PUBLISH_REPOSITORY }}
-          working-directory: ${{ inputs.working-directory }}
-          java-version: ${{ inputs.java-version }}
-          cache: ${{ inputs.workflow == 'dev' && 'write' || inputs.workflow == 'prod' && 'none' || 'read' }}
-
-      - name: Publish to artifact registry · ios
-        id: mobile-ios
-        if: inputs.stack == 'ios'
-        uses: cvch29/platform-actions/domains/mobile/ios/distribute/library-publish@main
-        env:
-          ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
-          ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
-        with:
-          version: ${{ steps.v.outputs.version }}
-          registry-url: ${{ vars.ARTIFACT_URL }}
-          allow-http: ${{ vars.ARTIFACT_ALLOW_HTTP == 'true' }}
+          npm-repository: ${{ vars.ARTIFACT_NPM_PUBLISH_REPOSITORY }}
           raw-repository: ${{ vars.ARTIFACT_RAW_REPOSITORY }}
-          working-directory: ${{ inputs.working-directory }}
-          scheme: ${{ inputs.ios-scheme }}
-          deployment-target: ${{ inputs.ios-deployment-target }}
+          npm-dist-tag: ${{ steps.v.outputs.dist-tag }}
           specs-repository: ${{ steps.v.outputs.specs-repository }}
           spm-repository: ${{ steps.v.outputs.spm-repository }}
-          github-token: ${{ steps.dist-token.outputs.token }}
+          distribution-token: ${{ steps.dist-token.outputs.token }}
 
       - name: Provenance subjects
         id: subjects
-        if: vars.ARTIFACT_ATTESTATION == 'true' && (steps.build.outputs.published == 'true' || steps.mobile-android.outputs.published == 'true' || steps.mobile-ios.outputs.published == 'true')
-        working-directory: ${{ inputs.working-directory }}
+        if: vars.ARTIFACT_ATTESTATION == 'true' && steps.publish.outputs.published == 'true'
         env:
-          STACK: ${{ inputs.stack }}
+          STAGE: ${{ steps.v.outputs.stage }}
         run: |
           set -euo pipefail
-          case "$STACK" in
-            maven)   FILES=$(find . -path '*/target/*.jar' -not -path '*/target/*/*' -not -name 'original-*') ;;
-            gradle)  FILES=$(find . -path '*/build/libs/*.jar' -not -path '*/build/libs/*/*') ;;
-            android) FILES=$(find . -path '*/build/outputs/aar/*-release.aar') ;;
-            ios)     FILES=$(find . -path '*/build/xcframework/*.xcframework.zip') ;;
-            *)       FILES='' ;;
-          esac
+          FILES=$(find "$STAGE" -type f \( -name '*.jar' -o -name '*.aar' -o -name '*.tgz' -o -name '*.xcframework.zip' \) | sort)
           if [[ -z "$FILES" ]]; then
-            echo "::notice::Sin archivos locales que atestar para $STACK (npm publica sin tarball local)"
+            echo "::notice::Sin archivos que atestar en el paquete"
             exit 0
           fi
-          { echo 'paths<<EOF'; printf '%s\n' "$FILES" | sed "s|^\./|$PWD/|"; echo 'EOF'; } >> "$GITHUB_OUTPUT"
+          { echo 'paths<<EOF'; printf '%s\n' "$FILES"; echo 'EOF'; } >> "$GITHUB_OUTPUT"
 
       - name: Provenance
         if: steps.subjects.outputs.paths != ''
