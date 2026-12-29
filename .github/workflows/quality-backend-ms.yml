@@ -50,13 +50,13 @@ on:
     outputs:
       sonar-quality-gate:
         description: "Estado del Quality Gate de SonarQube: OK | ERROR | WARN | NONE (vacío si no corrió)."
-        value: ${{ jobs.quality-java.outputs.sonar-quality-gate || jobs.quality-nodejs.outputs.sonar-quality-gate || jobs.quality-golang.outputs.sonar-quality-gate }}
+        value: ${{ jobs.quality.outputs.sonar-quality-gate }}
       sonar-dashboard-url:
         description: "URL del análisis en SonarQube (vacío si no corrió)."
-        value: ${{ jobs.quality-java.outputs.sonar-dashboard-url || jobs.quality-nodejs.outputs.sonar-dashboard-url || jobs.quality-golang.outputs.sonar-dashboard-url }}
+        value: ${{ jobs.quality.outputs.sonar-dashboard-url }}
       sonar-summary:
         description: "JSON con el detalle del análisis de SonarQube (vacío si no corrió)."
-        value: ${{ jobs.quality-java.outputs.sonar-summary || jobs.quality-nodejs.outputs.sonar-summary || jobs.quality-golang.outputs.sonar-summary }}
+        value: ${{ jobs.quality.outputs.sonar-summary }}
     secrets:
       ARTIFACT_USERNAME:
         description: "Usuario del registro de artefactos (vars.ARTIFACT_PROVIDER)."
@@ -84,21 +84,19 @@ permissions:
   contents: read
 
 jobs:
-  quality-java:
-    name: Quality · java
-    if: inputs.stack == 'java' || !contains(fromJSON('["nodejs","golang"]'), inputs.stack)
+  quality:
+    name: Quality · ${{ inputs.stack }}
     outputs:
-      sonar-quality-gate: ${{ steps.sonar.outputs.quality-gate }}
-      sonar-dashboard-url: ${{ steps.sonar.outputs.dashboard-url }}
-      sonar-summary: ${{ steps.sonar.outputs.summary }}
+      sonar-quality-gate: ${{ steps.sonar.outputs.sonar-quality-gate }}
+      sonar-dashboard-url: ${{ steps.sonar.outputs.sonar-dashboard-url }}
+      sonar-summary: ${{ steps.sonar.outputs.sonar-summary }}
     runs-on: sonar-01
     timeout-minutes: 45
     permissions:
       contents: read
       pull-requests: read
     steps:
-      - &validate-inputs
-        name: Validate inputs
+      - name: Validate inputs
         env:
           STACK: ${{ inputs.stack }}
           SONAR_URL: ${{ inputs.sonar-host-url }}
@@ -111,8 +109,7 @@ jobs:
           [[ "$SONAR_URL" =~ ^https:// || ( "$SONAR_URL" =~ ^http:// && "$ALLOW_HTTP" == "true" ) ]] \
             || { echo "::error::sonar-host-url debe ser https (http solo con la variable SONAR_ALLOW_HTTP=true)"; exit 1; }
 
-      - &check-build-task
-        name: Check build task
+      - name: Check build task
         id: task
         uses: cvch29/platform-actions/shared/build-task@main
         with:
@@ -121,15 +118,13 @@ jobs:
           environment: pr
           task: ${{ inputs.build-task }}
 
-      - &checkout
-        name: Checkout
+      - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - &artifact-registry
-        name: Artifact registry
+      - name: Artifact registry
         id: artifacts
         uses: cvch29/platform-actions/shared/artifact-registry@main
         env:
@@ -143,10 +138,10 @@ jobs:
           repository: ${{ vars.ARTIFACT_REPOSITORY }}
           technology: ${{ inputs.stack == 'java' && 'maven' || (inputs.stack == 'nodejs' && 'npm' || 'go') }}
 
-      - name: Build and test
-        id: build
+      - name: Build, test and Sonar
+        id: sonar
         continue-on-error: true
-        uses: cvch29/platform-actions/domains/backend-ms/java/build@main
+        uses: cvch29/platform-actions/domains/backend-ms/test@main
         env:
           PACT_BROKER_BASE_URL: ${{ vars.PACT_ENABLED == 'true' && vars.PACT_BROKER_URL || '' }}
           PACT_BROKER_TOKEN: ${{ vars.PACT_ENABLED == 'true' && secrets.PACT_BROKER_TOKEN || '' }}
@@ -154,37 +149,13 @@ jobs:
           PACT_PROVIDER_BRANCH: ${{ github.head_ref || github.ref_name }}
         with:
           build-task: ${{ steps.task.outputs.task }}
-          mode: verify
-
-      - name: Sonar
-        id: sonar
-        continue-on-error: true
-        if: steps.build.outcome == 'success'
-        uses: cvch29/platform-actions/quality/sonar-scan@main
-        with:
-          scanner: maven
+          stack: ${{ inputs.stack }}
           sonar-host-url: ${{ inputs.sonar-host-url }}
-          allow-http: ${{ vars.SONAR_ALLOW_HTTP == 'true' }}
+          sonar-allow-http: ${{ vars.SONAR_ALLOW_HTTP == 'true' }}
           sonar-token: ${{ secrets.SONAR_TOKEN }}
-          project-key: ${{ inputs.sonar-project-key }}
+          sonar-project-key: ${{ inputs.sonar-project-key }}
 
-      - name: Test report
-        id: tests
-        if: ${{ !cancelled() }}
-        uses: cvch29/platform-actions/quality/test-report@main
-        with:
-          title: Pruebas (java)
-
-      - name: Upload test results
-        if: ${{ !cancelled() && steps.tests.outputs.results-path != '' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: test-results-${{ github.run_attempt }}
-          path: ${{ steps.tests.outputs.results-path }}
-          retention-days: 30
-
-      - &lint
-        name: Lint
+      - name: Lint
         if: ${{ !cancelled() }}
         uses: cvch29/platform-actions/quality/code-lint@main
         with:
@@ -208,8 +179,7 @@ jobs:
       #     stack: ${{ inputs.stack }}
       #     repo-token: ${{ steps.contracts-token.outputs.token }}
 
-      - &publish-contracts
-        name: Publish contracts
+      - name: Publish contracts
         if: github.event_name == 'pull_request' && vars.PACT_BROKER_URL != '' && vars.PACT_ENABLED == 'true'
         uses: cvch29/platform-actions/testing-automation/contract-publish@main
         with:
@@ -218,134 +188,6 @@ jobs:
           pacticipant: ${{ inputs.service-name }}
           commit: ${{ github.event.pull_request.head.sha }}
           branch: ${{ github.head_ref }}
-
-  quality-nodejs:
-    name: Quality · nodejs
-    if: inputs.stack == 'nodejs'
-    outputs:
-      sonar-quality-gate: ${{ steps.sonar.outputs.quality-gate }}
-      sonar-dashboard-url: ${{ steps.sonar.outputs.dashboard-url }}
-      sonar-summary: ${{ steps.sonar.outputs.summary }}
-    runs-on: sonar-01
-    timeout-minutes: 45
-    permissions:
-      contents: read
-      pull-requests: read
-    steps:
-      - *validate-inputs
-      - *check-build-task
-      - *checkout
-      - *artifact-registry
-      - name: Build and test
-        id: build
-        continue-on-error: true
-        uses: cvch29/platform-actions/domains/backend-ms/nodejs/build@main
-        env:
-          PACT_BROKER_BASE_URL: ${{ vars.PACT_ENABLED == 'true' && vars.PACT_BROKER_URL || '' }}
-          PACT_BROKER_TOKEN: ${{ vars.PACT_ENABLED == 'true' && secrets.PACT_BROKER_TOKEN || '' }}
-          PACT_PROVIDER_VERSION: ${{ github.event.pull_request.head.sha || github.sha }}
-          PACT_PROVIDER_BRANCH: ${{ github.head_ref || github.ref_name }}
-        with:
-          build-task: ${{ steps.task.outputs.task }}
-          mode: verify
-
-      - name: Sonar
-        id: sonar
-        continue-on-error: true
-        if: steps.build.outcome == 'success'
-        uses: cvch29/platform-actions/quality/sonar-scan@main
-        with:
-          sonar-host-url: ${{ inputs.sonar-host-url }}
-          allow-http: ${{ vars.SONAR_ALLOW_HTTP == 'true' }}
-          sonar-token: ${{ secrets.SONAR_TOKEN }}
-          project-key: ${{ inputs.sonar-project-key }}
-          extra-properties: |
-            sonar.sources=src
-            sonar.tests=test
-            sonar.javascript.lcov.reportPaths=coverage/lcov.info
-
-      - name: Test report
-        id: tests
-        if: ${{ !cancelled() }}
-        uses: cvch29/platform-actions/quality/test-report@main
-        with:
-          title: Pruebas (nodejs)
-
-      - name: Upload test results
-        if: ${{ !cancelled() && steps.tests.outputs.results-path != '' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: test-results-${{ github.run_attempt }}
-          path: ${{ steps.tests.outputs.results-path }}
-          retention-days: 30
-      - *lint
-      - *publish-contracts
-
-  quality-golang:
-    name: Quality · golang
-    if: inputs.stack == 'golang'
-    outputs:
-      sonar-quality-gate: ${{ steps.sonar.outputs.quality-gate }}
-      sonar-dashboard-url: ${{ steps.sonar.outputs.dashboard-url }}
-      sonar-summary: ${{ steps.sonar.outputs.summary }}
-    runs-on: sonar-01
-    timeout-minutes: 45
-    permissions:
-      contents: read
-      pull-requests: read
-    steps:
-      - *validate-inputs
-      - *check-build-task
-      - *checkout
-      - *artifact-registry
-      - name: Build and test
-        id: build
-        continue-on-error: true
-        uses: cvch29/platform-actions/domains/backend-ms/golang/build@main
-        env:
-          PACT_BROKER_BASE_URL: ${{ vars.PACT_ENABLED == 'true' && vars.PACT_BROKER_URL || '' }}
-          PACT_BROKER_TOKEN: ${{ vars.PACT_ENABLED == 'true' && secrets.PACT_BROKER_TOKEN || '' }}
-          PACT_PROVIDER_VERSION: ${{ github.event.pull_request.head.sha || github.sha }}
-          PACT_PROVIDER_BRANCH: ${{ github.head_ref || github.ref_name }}
-        with:
-          build-task: ${{ steps.task.outputs.task }}
-          mode: verify
-          version: ${{ inputs.version }}
-
-      - name: Sonar
-        id: sonar
-        continue-on-error: true
-        if: steps.build.outcome == 'success'
-        uses: cvch29/platform-actions/quality/sonar-scan@main
-        with:
-          sonar-host-url: ${{ inputs.sonar-host-url }}
-          allow-http: ${{ vars.SONAR_ALLOW_HTTP == 'true' }}
-          sonar-token: ${{ secrets.SONAR_TOKEN }}
-          project-key: ${{ inputs.sonar-project-key }}
-          extra-properties: |
-            sonar.sources=.
-            sonar.exclusions=**/*_test.go
-            sonar.tests=.
-            sonar.test.inclusions=**/*_test.go
-            sonar.go.coverage.reportPaths=coverage.out
-            sonar.coverage.exclusions=cmd/**
-
-      - name: Test report
-        id: tests
-        if: ${{ !cancelled() }}
-        uses: cvch29/platform-actions/quality/test-report@main
-        with:
-          title: Pruebas (golang)
-
-      - name: Upload test results
-        if: ${{ !cancelled() && steps.tests.outputs.results-path != '' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: test-results-${{ github.run_attempt }}
-          path: ${{ steps.tests.outputs.results-path }}
-          retention-days: 30
-      - *lint
-      - *publish-contracts
 
   helm:
     name: Helm
