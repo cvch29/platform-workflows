@@ -103,7 +103,7 @@ permissions:
 jobs:
   deploy:
     name: ${{ inputs.change-type == 'rollback' && 'Rollback' || 'Deploy' }} · ${{ inputs.environment }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
     timeout-minutes: 45
     environment:
       name: ${{ inputs.environment }}
@@ -115,6 +115,7 @@ jobs:
       id-token: write
     env:
       HAS_DYNATRACE: ${{ secrets.DYNATRACE_API_TOKEN != '' }}
+      CONFIG_ENVIRONMENT: ${{ inputs.environment == 'prod' && 'produccion' || (inputs.environment == 'qa' && 'calidad' || 'desarrollo') }}
     outputs:
       gitops-revision: ${{ steps.gitops.outputs.gitops-revision }}
     steps:
@@ -147,13 +148,30 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
         run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
 
-      - name: Azure login
-        uses: cvch29/platform-actions/shared/platform-azure-login@main
+      - name: Validate secrets-provider
+        shell: bash
+        env:
+          PROVIDER: ${{ inputs.secrets-provider }}
+        run: '[[ "$PROVIDER" =~ ^(hv|kv|none)$ ]] || { echo "::error::secrets-provider debe ser hv | kv | none"; exit 1; }'
+
+      - name: Platform config
+        uses: cvch29/platform-actions/shared/platform-config@main
         with:
-          secrets-provider: ${{ inputs.secrets-provider }}
           app-config: ${{ inputs.app-config }}
           type: backend-ms
-          environment: ${{ inputs.environment }}
+          environment: ${{ env.CONFIG_ENVIRONMENT }}
+          platform-client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          github-token: ${{ secrets.GH_TOKEN }}
+          config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+
+      - name: Platform secrets · HashiCorp Vault
+        if: inputs.secrets-provider == 'hv'
+        uses: cvch29/platform-actions/shared/platform-secrets-hv@main
+        with:
+          app-config: ${{ inputs.app-config }}
+          type: backend-ms
+          environment: ${{ env.CONFIG_ENVIRONMENT }}
           platform-client-id: ${{ inputs.platform-client-id }}
           private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
           github-token: ${{ secrets.GH_TOKEN }}
@@ -162,6 +180,30 @@ jobs:
           vault-prefix: ${{ vars.VAULT_PREFIX }}
           vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
           vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+
+      - name: Platform secrets · Key Vault
+        if: inputs.secrets-provider == 'kv'
+        uses: cvch29/platform-actions/shared/platform-secrets-kv@main
+        with:
+          app-config: ${{ inputs.app-config }}
+          type: backend-ms
+          environment: ${{ env.CONFIG_ENVIRONMENT }}
+          platform-client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          github-token: ${{ secrets.GH_TOKEN }}
+          config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+          azure-auth-type: oidc
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          identities: ${{ vars.AZURE_GH_IDENTITIES }}
+          fail-on-missing: ${{ vars.KV_FAIL_ON_MISSING || 'false' }}
+
+      - name: Azure login
+        uses: cvch29/platform-actions/shared/platform-azure-login@main
+        with:
+          secrets-provider: ${{ inputs.secrets-provider }}
+          environment: ${{ env.CONFIG_ENVIRONMENT }}
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}

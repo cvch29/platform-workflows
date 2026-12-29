@@ -134,7 +134,7 @@ jobs:
         env:
           STACK: ${{ inputs.stack }}
           PUBLISH: ${{ inputs.publish }}
-          REGISTRY: ${{ inputs.registry }}
+          REGISTRY: ${{ inputs.registry || (inputs.config-environment == 'produccion' && vars.ACR_LOGIN_SERVER_PROD) || vars.ACR_LOGIN_SERVER }}
           HAS_AZURE: ${{ inputs.secrets-provider == 'hv' || (secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_TENANT_ID != '' && secrets.AZURE_SUBSCRIPTION_ID != '') }}
         run: |
           set -euo pipefail
@@ -335,7 +335,7 @@ jobs:
         uses: cvch29/platform-actions/delivery/container-build@main
         with:
           image-name: ${{ inputs.service-name }}
-          registry: ${{ inputs.registry }}
+          registry: ${{ inputs.registry || (inputs.config-environment == 'produccion' && vars.ACR_LOGIN_SERVER_PROD) || vars.ACR_LOGIN_SERVER }}
           tag: ${{ inputs.version }}
           push: ${{ inputs.publish }}
           dist-path: ${{ env.DIST_PATH }}

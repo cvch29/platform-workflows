@@ -220,7 +220,7 @@ def transform(text, composite=False, composite_def=False):
     return '\n'.join(lines)
 
 
-SP_WORKFLOWS = ('backend-ms-aks-deploy', 'backend-fun-deploy', 'backend-api-deploy', 'backend-api-publish', 'chaos-backend-ms',
+SP_WORKFLOWS = ('backend-ms-aks-deploy', 'backend-ms-ocp-deploy', 'backend-fun-deploy', 'backend-api-deploy', 'backend-api-publish', 'chaos-backend-ms',
                 'testing-backend-ms-regression', 'testing-backend-ms-performance', 'testing-backend-fun-regression',
                 'testing-backend-fun-performance')
 _JOB = re.compile(r'\n  ([a-z0-9-]+):\n((?:    .*\n|\n)+?)(?=\n  [a-z0-9-]+:\n|\Z)')
@@ -1029,6 +1029,18 @@ ms_rb = header(f"{NAMES['aks']}-rollback", ms_rb_in) + rollback_validation('back
 emit(f"{OUT}/{NAMES['aks']}-rollback.yml", ms_rb)
 
 
+def _ocp_azure(env):
+    if env == 'dev':
+        return secrets_block(AZ_NONPROD('AZURE_CLIENT_ID_DEV')).split('\n', 1)[1]
+    if env == 'qa':
+        return secrets_block(AZ_NONPROD('AZURE_CLIENT_ID_QA')).split('\n', 1)[1]
+    if env == 'prod':
+        return f"      AZURE_TENANT_ID: {E('secrets.AZURE_TENANT_ID')}\n"
+    return (f"      AZURE_CLIENT_ID: {E(\"inputs.environment == 'qa' && secrets.AZURE_CLIENT_ID_QA || (inputs.environment == 'dev' && secrets.AZURE_CLIENT_ID_DEV || '')\")}\n"
+            f"      AZURE_SUBSCRIPTION_ID: {E(\"inputs.environment != 'prod' && secrets.AZURE_SUBSCRIPTION_ID_NONPROD || ''\")}\n"
+            f"      AZURE_TENANT_ID: {E('secrets.AZURE_TENANT_ID')}\n")
+
+
 def ocp_deploy_job(jid, env, needs, tag_expr, change='deploy', cond=None):
     c = f'\n    if: {cond}' if cond else ''
     return f"""
@@ -1037,6 +1049,7 @@ def ocp_deploy_job(jid, env, needs, tag_expr, change='deploy', cond=None):
     needs: {needs}{c}
     permissions:
       contents: read
+      id-token: write
     uses: {wf('backend-ms-ocp-deploy')}
     with:
       environment: {env}
@@ -1047,8 +1060,10 @@ def ocp_deploy_job(jid, env, needs, tag_expr, change='deploy', cond=None):
       image-tag: {tag_expr}
       registry: {C('registry')}
       test-suite: {E('inputs.test-suite')}
+      platform-client-id: {CLIENT_ID}
     secrets:
       OCP_TOKEN: {E('secrets.OCP_TOKEN')}
+{_ocp_azure(env)}      PLATFORM_APP_PRIVATE_KEY: {E('secrets.PLATFORM_APP_PRIVATE_KEY')}
 """
 
 

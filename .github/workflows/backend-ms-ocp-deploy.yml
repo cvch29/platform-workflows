@@ -39,9 +39,45 @@ on:
         type: string
         required: false
         default: ""
+      platform-client-id:
+        description: "Client ID de la GitHub App de plataforma (variable PLATFORM_APP_CLIENT_ID)."
+        type: string
+        required: false
+        default: ""
+      secrets-provider:
+        description: "Origen de los secretos (variable SECRETS_PROVIDER): hv = HashiCorp Vault | kv = Azure Key Vault | none."
+        type: string
+        required: false
+        default: "hv"
+      app-config:
+        description: "App en platform-workflows (env-vars, secrets-hv y secrets-kv por capas). Vacío = el nombre del repo."
+        type: string
+        required: false
+        default: ""
     secrets:
       OCP_TOKEN:
         description: "Token de la service account de despliegue en OCP (por environment)."
+        required: false
+      AZURE_CLIENT_ID:
+        description: "Client ID OIDC con acceso al Key Vault del ambiente (secrets-provider kv)."
+        required: false
+      AZURE_TENANT_ID:
+        description: "Tenant ID (secrets-provider kv)."
+        required: false
+      AZURE_SUBSCRIPTION_ID:
+        description: "Subscription ID del ambiente (secrets-provider kv)."
+        required: false
+      PLATFORM_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de plataforma."
+        required: false
+      GH_TOKEN:
+        description: "Token de GitHub (reemplazo temporal de la GitHub App de plataforma)."
+        required: false
+      VAULT_ROLE_ID:
+        description: "AppRole role_id de HashiCorp Vault del ambiente (secrets-provider hv)."
+        required: false
+      VAULT_SECRET_ID:
+        description: "AppRole secret_id de HashiCorp Vault del ambiente (secrets-provider hv)."
         required: false
     outputs:
       url:
@@ -54,12 +90,15 @@ permissions:
 jobs:
   deploy:
     name: "${{ inputs.change-type == 'rollback' && 'Rollback' || 'Deploy' }} · ${{ inputs.environment }} (OCP)"
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
     timeout-minutes: 10
     environment:
       name: ${{ inputs.environment }}
     permissions:
       contents: read
+      id-token: write
+    env:
+      CONFIG_ENVIRONMENT: ${{ inputs.environment == 'prod' && 'produccion' || (inputs.environment == 'qa' && 'calidad' || 'desarrollo') }}
     outputs:
       url: ""
     steps:
@@ -75,6 +114,57 @@ jobs:
           [[ "$CHANGE" =~ ^(deploy|rollback)$ ]] || { echo "::error::change-type debe ser deploy|rollback"; exit 1; }
           [[ "$NAMESPACE" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || { echo "::error::namespace inválido"; exit 1; }
           [[ "$IMAGE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(dev|rc)\.[0-9]+)?$ ]] || { echo "::error::image-tag inválido: '$IMAGE_TAG'"; exit 1; }
+
+      - name: Validate secrets-provider
+        shell: bash
+        env:
+          PROVIDER: ${{ inputs.secrets-provider }}
+        run: '[[ "$PROVIDER" =~ ^(hv|kv|none)$ ]] || { echo "::error::secrets-provider debe ser hv | kv | none"; exit 1; }'
+
+      - name: Platform config
+        uses: cvch29/platform-actions/shared/platform-config@main
+        with:
+          app-config: ${{ inputs.app-config }}
+          type: backend-ms
+          environment: ${{ env.CONFIG_ENVIRONMENT }}
+          platform-client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          github-token: ${{ secrets.GH_TOKEN }}
+          config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+
+      - name: Platform secrets · HashiCorp Vault
+        if: inputs.secrets-provider == 'hv'
+        uses: cvch29/platform-actions/shared/platform-secrets-hv@main
+        with:
+          app-config: ${{ inputs.app-config }}
+          type: backend-ms
+          environment: ${{ env.CONFIG_ENVIRONMENT }}
+          platform-client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          github-token: ${{ secrets.GH_TOKEN }}
+          config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+          vault-url: ${{ vars.VAULT_URL }}
+          vault-prefix: ${{ vars.VAULT_PREFIX }}
+          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
+          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+
+      - name: Platform secrets · Key Vault
+        if: inputs.secrets-provider == 'kv'
+        uses: cvch29/platform-actions/shared/platform-secrets-kv@main
+        with:
+          app-config: ${{ inputs.app-config }}
+          type: backend-ms
+          environment: ${{ env.CONFIG_ENVIRONMENT }}
+          platform-client-id: ${{ inputs.platform-client-id }}
+          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+          github-token: ${{ secrets.GH_TOKEN }}
+          config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+          azure-auth-type: oidc
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          identities: ${{ vars.AZURE_GH_IDENTITIES }}
+          fail-on-missing: ${{ vars.KV_FAIL_ON_MISSING || 'false' }}
 
       - name: OCP deploy
         env:
