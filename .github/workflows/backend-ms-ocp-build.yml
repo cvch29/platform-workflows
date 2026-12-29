@@ -313,17 +313,7 @@ jobs:
         uses: cvch29/platform-actions/shared/platform-azure-login@main
         with:
           secrets-provider: ${{ inputs.secrets-provider }}
-          app-config: ${{ inputs.app-config }}
-          type: backend-ms
           environment: ${{ inputs.config-environment }}
-          platform-client-id: ${{ inputs.platform-client-id }}
-          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-          github-token: ${{ secrets.GH_TOKEN }}
-          config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
-          vault-url: ${{ vars.VAULT_URL }}
-          vault-prefix: ${{ vars.VAULT_PREFIX }}
-          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
-          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
