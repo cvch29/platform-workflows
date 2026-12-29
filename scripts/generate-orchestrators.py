@@ -1036,8 +1036,10 @@ def _ocp_azure(env):
         return secrets_block(AZ_NONPROD('AZURE_CLIENT_ID_QA')).split('\n', 1)[1]
     if env == 'prod':
         return f"      AZURE_TENANT_ID: {E('secrets.AZURE_TENANT_ID')}\n"
-    return (f"      AZURE_CLIENT_ID: {E(\"inputs.environment == 'qa' && secrets.AZURE_CLIENT_ID_QA || (inputs.environment == 'dev' && secrets.AZURE_CLIENT_ID_DEV || '')\")}\n"
-            f"      AZURE_SUBSCRIPTION_ID: {E(\"inputs.environment != 'prod' && secrets.AZURE_SUBSCRIPTION_ID_NONPROD || ''\")}\n"
+    cid = E("inputs.environment == 'qa' && secrets.AZURE_CLIENT_ID_QA || (inputs.environment == 'dev' && secrets.AZURE_CLIENT_ID_DEV || '')")
+    sub = E("inputs.environment != 'prod' && secrets.AZURE_SUBSCRIPTION_ID_NONPROD || ''")
+    return (f"      AZURE_CLIENT_ID: {cid}\n"
+            f"      AZURE_SUBSCRIPTION_ID: {sub}\n"
             f"      AZURE_TENANT_ID: {E('secrets.AZURE_TENANT_ID')}\n")
 
 

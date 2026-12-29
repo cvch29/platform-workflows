@@ -118,8 +118,11 @@ jobs:
     needs: [validation, tag-rc]
     permissions:
       contents: read
+      id-token: write
     uses: cvch29/platform-workflows/.github/workflows/backend-ms-ocp-deploy.yml@main
     with:
+      secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}
+      app-config: ${{ inputs.app-config || github.event.repository.name }}
       environment: qa
       change-type: deploy
       service-name: ${{ needs.validation.outputs.service-name }}
@@ -128,8 +131,16 @@ jobs:
       image-tag: ${{ needs.validation.outputs.tag }}
       registry: ${{ needs.validation.outputs.registry }}
       test-suite: ${{ inputs.test-suite }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
     secrets:
+      VAULT_ROLE_ID: ${{ secrets.QA_VAULT_ROLE_ID }}
+      VAULT_SECRET_ID: ${{ secrets.QA_VAULT_SECRET_ID }}
       OCP_TOKEN: ${{ secrets.OCP_TOKEN }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_QA }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
 
   dast-qa:
     name: DAST qa
