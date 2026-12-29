@@ -245,6 +245,7 @@ jobs:
           slot: ${{ inputs.environment == 'prod' && 'staging' || '' }}
 
       - name: Smoke test
+        id: karate
         if: inputs.package-source != 'swap'
         uses: cvch29/platform-actions/testing-automation/karate-tests@main
         with:
@@ -258,6 +259,16 @@ jobs:
           testing-ref: ${{ inputs.testing-ref }}
           repo-token: ${{ steps.testing-token.outputs.token }}
           function-key: ${{ steps.fnkey.outputs.key }}
+
+      - name: Upload Karate reports
+        if: ${{ !cancelled() && steps.karate.outputs.reports-artifact-path != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.karate.outputs.reports-artifact-name }}
+          path: ${{ steps.karate.outputs.reports-artifact-path }}
+          retention-days: 14
+          if-no-files-found: warn
+          include-hidden-files: true
 
       - name: Swap slots
         if: inputs.environment == 'prod'

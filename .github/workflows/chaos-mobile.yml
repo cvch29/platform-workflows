@@ -114,6 +114,16 @@ jobs:
           testing-ref: ${{ inputs.testing-ref }}
           repo-token: ${{ steps.token.outputs.token }}
 
+      - name: Upload reports
+        if: ${{ !cancelled() && steps.exp.outputs.reports-artifact-path != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.exp.outputs.reports-artifact-name }}
+          path: ${{ steps.exp.outputs.reports-artifact-path }}
+          retention-days: 14
+          if-no-files-found: warn
+          include-hidden-files: true
+
       - name: Record verdict
         if: always()
         env:

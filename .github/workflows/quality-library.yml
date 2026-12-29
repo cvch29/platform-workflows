@@ -160,6 +160,43 @@ jobs:
           sonar-token: ${{ secrets.SONAR_TOKEN }}
           sonar-project-key: ${{ inputs.sonar-project-key }}
 
+      - name: Upload test reports
+        if: ${{ !cancelled() && steps.sonar.outputs.reports-artifact-path != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.sonar.outputs.reports-artifact-name }}
+          path: ${{ steps.sonar.outputs.reports-artifact-path }}
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Upload test results
+        if: ${{ !cancelled() && steps.sonar.outputs.test-results-artifact-path != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.sonar.outputs.test-results-artifact-name }}
+          path: ${{ steps.sonar.outputs.test-results-artifact-path }}
+          retention-days: 30
+
+      - name: Upload Sonar report
+        if: ${{ !cancelled() && steps.sonar.outputs.sonar-report-artifact-path != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.sonar.outputs.sonar-report-artifact-name }}
+          path: ${{ steps.sonar.outputs.sonar-report-artifact-path }}
+          retention-days: 7
+          if-no-files-found: ignore
+          overwrite: true
+
+      - name: Upload JaCoCo report
+        if: ${{ !cancelled() && steps.sonar.outputs.jacoco-report-artifact-path != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.sonar.outputs.jacoco-report-artifact-name }}
+          path: ${{ steps.sonar.outputs.jacoco-report-artifact-path }}
+          retention-days: 7
+          if-no-files-found: ignore
+          overwrite: true
+
       - name: Build, test and Sonar · android
         id: sonar-android
         if: inputs.stack == 'android'
@@ -170,6 +207,43 @@ jobs:
           sonar-allow-http: ${{ vars.SONAR_ALLOW_HTTP == 'true' }}
           sonar-token: ${{ secrets.SONAR_TOKEN }}
           sonar-project-key: ${{ inputs.sonar-project-key }}
+
+      - name: Upload test reports
+        if: ${{ !cancelled() && steps.sonar-android.outputs.reports-artifact-path != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.sonar-android.outputs.reports-artifact-name }}
+          path: ${{ steps.sonar-android.outputs.reports-artifact-path }}
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Upload test results
+        if: ${{ !cancelled() && steps.sonar-android.outputs.test-results-artifact-path != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.sonar-android.outputs.test-results-artifact-name }}
+          path: ${{ steps.sonar-android.outputs.test-results-artifact-path }}
+          retention-days: 30
+
+      - name: Upload Sonar report
+        if: ${{ !cancelled() && steps.sonar-android.outputs.sonar-report-artifact-path != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.sonar-android.outputs.sonar-report-artifact-name }}
+          path: ${{ steps.sonar-android.outputs.sonar-report-artifact-path }}
+          retention-days: 7
+          if-no-files-found: ignore
+          overwrite: true
+
+      - name: Upload JaCoCo report
+        if: ${{ !cancelled() && steps.sonar-android.outputs.jacoco-report-artifact-path != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.sonar-android.outputs.jacoco-report-artifact-name }}
+          path: ${{ steps.sonar-android.outputs.jacoco-report-artifact-path }}
+          retention-days: 7
+          if-no-files-found: ignore
+          overwrite: true
 
       - name: Build, test and Sonar · ios
         id: sonar-ios
@@ -183,6 +257,43 @@ jobs:
           sonar-allow-http: ${{ vars.SONAR_ALLOW_HTTP == 'true' }}
           sonar-token: ${{ secrets.SONAR_TOKEN }}
           sonar-project-key: ${{ inputs.sonar-project-key }}
+
+      - name: Upload test reports
+        if: ${{ !cancelled() && steps.sonar-ios.outputs.reports-artifact-path != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.sonar-ios.outputs.reports-artifact-name }}
+          path: ${{ steps.sonar-ios.outputs.reports-artifact-path }}
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Upload test results
+        if: ${{ !cancelled() && steps.sonar-ios.outputs.test-results-artifact-path != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.sonar-ios.outputs.test-results-artifact-name }}
+          path: ${{ steps.sonar-ios.outputs.test-results-artifact-path }}
+          retention-days: 30
+
+      - name: Upload Sonar report
+        if: ${{ !cancelled() && steps.sonar-ios.outputs.sonar-report-artifact-path != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.sonar-ios.outputs.sonar-report-artifact-name }}
+          path: ${{ steps.sonar-ios.outputs.sonar-report-artifact-path }}
+          retention-days: 7
+          if-no-files-found: ignore
+          overwrite: true
+
+      - name: Upload JaCoCo report
+        if: ${{ !cancelled() && steps.sonar-ios.outputs.jacoco-report-artifact-path != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.sonar-ios.outputs.jacoco-report-artifact-name }}
+          path: ${{ steps.sonar-ios.outputs.jacoco-report-artifact-path }}
+          retention-days: 7
+          if-no-files-found: ignore
+          overwrite: true
 
       - name: Lint
         if: ${{ !cancelled() && !contains(fromJSON('["gradle","android"]'), inputs.stack) }}

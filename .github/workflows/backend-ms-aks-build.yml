@@ -226,12 +226,24 @@ jobs:
           technology: ${{ inputs.stack == 'java' && 'maven' || (inputs.stack == 'nodejs' && 'npm' || 'go') }}
 
       - name: Build
+        id: build
         uses: cvch29/platform-actions/domains/backend-ms/build@main
         with:
           build-task: ${{ steps.task.outputs.task }}
           stack: ${{ inputs.stack }}
           cache: ${{ inputs.config-environment == 'desarrollo' && 'write' || inputs.config-environment == 'produccion' && 'none' || 'read' }}
           version: ${{ inputs.version }}
+
+      - name: Upload runtime
+        if: ${{ !cancelled() && steps.build.outputs.dist-artifact-path != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.build.outputs.dist-artifact-name }}
+          path: ${{ steps.build.outputs.dist-artifact-path }}
+          include-hidden-files: true
+          retention-days: 3
+          if-no-files-found: error
+          overwrite: true
 
       - name: Build info
         if: inputs.config-environment == 'calidad'

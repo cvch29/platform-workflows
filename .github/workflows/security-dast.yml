@@ -47,11 +47,21 @@ jobs:
         run: '[[ "$ENGINE" =~ ^(zap|fortify-sc-dast|fortify-fod)$ ]] || { echo "::error::DAST_ENGINE debe ser zap | fortify-sc-dast | fortify-fod"; exit 1; }'
 
       - name: DAST · ZAP
+        id: zap
         if: vars.DAST_ENGINE == 'zap'
         uses: cvch29/platform-actions/security/dast-zap@main
         with:
           target-url: ${{ inputs.target-url }}
           scan-type: ${{ inputs.scan-type }}
+
+      - name: Upload ZAP report
+        if: ${{ !cancelled() && steps.zap.outputs.reports-artifact-path != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.zap.outputs.reports-artifact-name }}
+          path: ${{ steps.zap.outputs.reports-artifact-path }}
+          retention-days: 30
+          if-no-files-found: warn
 
       - name: DAST · Fortify ScanCentral
         if: vars.DAST_ENGINE == 'fortify-sc-dast'

@@ -123,6 +123,43 @@ jobs:
           sonar-token: ${{ secrets.SONAR_TOKEN }}
           sonar-project-key: ${{ inputs.sonar-project-key }}
 
+      - name: Upload test reports
+        if: ${{ !cancelled() && steps.sonar.outputs.reports-artifact-path != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.sonar.outputs.reports-artifact-name }}
+          path: ${{ steps.sonar.outputs.reports-artifact-path }}
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Upload test results
+        if: ${{ !cancelled() && steps.sonar.outputs.test-results-artifact-path != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.sonar.outputs.test-results-artifact-name }}
+          path: ${{ steps.sonar.outputs.test-results-artifact-path }}
+          retention-days: 30
+
+      - name: Upload Sonar report
+        if: ${{ !cancelled() && steps.sonar.outputs.sonar-report-artifact-path != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.sonar.outputs.sonar-report-artifact-name }}
+          path: ${{ steps.sonar.outputs.sonar-report-artifact-path }}
+          retention-days: 7
+          if-no-files-found: ignore
+          overwrite: true
+
+      - name: Upload JaCoCo report
+        if: ${{ !cancelled() && steps.sonar.outputs.jacoco-report-artifact-path != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.sonar.outputs.jacoco-report-artifact-name }}
+          path: ${{ steps.sonar.outputs.jacoco-report-artifact-path }}
+          retention-days: 7
+          if-no-files-found: ignore
+          overwrite: true
+
       - name: Lint
         if: ${{ !cancelled() }}
         uses: cvch29/platform-actions/quality/code-lint@main
@@ -141,6 +178,7 @@ jobs:
       #     permission-contents: read
 
       # - name: E2E with mocks
+      #   id: e2e
       #   if: hashFiles('e2e/e2e.yaml') != ''
       #   timeout-minutes: 20
       #   uses: cvch29/platform-actions/testing-automation/e2e-mocks@main
@@ -148,3 +186,12 @@ jobs:
       #     stack: ios
       #     ios-scheme: ${{ inputs.ios-scheme }}
       #     repo-token: ${{ steps.contracts-token.outputs.token }}
+
+      # - name: Upload E2E logs
+      #   if: ${{ !cancelled() && steps.e2e.outputs.reports-artifact-path != '' }}
+      #   uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      #   with:
+      #     name: ${{ steps.e2e.outputs.reports-artifact-name }}
+      #     path: ${{ steps.e2e.outputs.reports-artifact-path }}
+      #     retention-days: 7
+      #     if-no-files-found: ignore
