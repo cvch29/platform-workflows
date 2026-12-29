@@ -126,6 +126,7 @@ jobs:
       AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
       ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
+      GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
 
   build-ios:
     name: Build ios
@@ -165,6 +166,7 @@ jobs:
       AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
       ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
+      GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
 
   approval:
     name: Approval

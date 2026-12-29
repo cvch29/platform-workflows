@@ -30,6 +30,9 @@ on:
       ARTIFACT_PASSWORD:
         description: "Password o token del registro de artefactos."
         required: false
+      GH_PACKAGES_TOKEN:
+        description: "PAT (classic) con read:packages: los paquetes internos se descargan directo de GitHub Packages."
+        required: false
 
 permissions:
   contents: read
@@ -55,6 +58,7 @@ jobs:
         env:
           ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
           ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
+          GITHUB_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
         with:
           provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
           url: ${{ vars.ARTIFACT_URL }}
@@ -95,6 +99,7 @@ jobs:
         env:
           ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
           ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
+          GITHUB_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
         with:
           provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
           url: ${{ vars.ARTIFACT_URL }}
@@ -141,6 +146,7 @@ jobs:
         env:
           ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
           ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
+          GITHUB_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
         with:
           provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
           url: ${{ vars.ARTIFACT_URL }}
@@ -171,6 +177,7 @@ jobs:
         env:
           ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
           ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
+          GITHUB_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
         with:
           provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
           url: ${{ vars.ARTIFACT_URL }}

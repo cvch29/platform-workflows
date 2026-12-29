@@ -323,7 +323,7 @@ AZ_NONPROD = lambda client: [('AZURE_CLIENT_ID', client), ('AZURE_TENANT_ID', 'A
 AZ_PROD = lambda client: [('AZURE_CLIENT_ID', client), ('AZURE_TENANT_ID', 'AZURE_TENANT_ID'),
                           ('AZURE_SUBSCRIPTION_ID', 'AZURE_SUBSCRIPTION_ID_PROD')]
 PLAT = [('PLATFORM_APP_PRIVATE_KEY', 'PLATFORM_APP_PRIVATE_KEY')]
-ARTIFACT = [('ARTIFACT_USERNAME', 'ARTIFACT_USERNAME'), ('ARTIFACT_PASSWORD', 'ARTIFACT_PASSWORD')]
+ARTIFACT = [('ARTIFACT_USERNAME', 'ARTIFACT_USERNAME'), ('ARTIFACT_PASSWORD', 'ARTIFACT_PASSWORD'), ('GH_PACKAGES_TOKEN', 'GH_PACKAGES_TOKEN')]
 SONAR = [('SONAR_TOKEN', 'SONAR_TOKEN')]
 PACT = [('PACT_BROKER_TOKEN', 'PACT_BROKER_TOKEN')]
 NOTIFY = [('JIRA_API_TOKEN', 'JIRA_API_TOKEN'), ('TEAMS_WEBHOOK_URL', 'TEAMS_WEBHOOK_URL')]
@@ -1718,7 +1718,7 @@ def lib_publish_job(jid, name, job, needs, tag_expr):
       artifact: {E('needs.build.outputs.artifact')}
       runner: {C('runner')}
       platform-client-id: {CLIENT_ID}
-{secrets_block(ARTIFACT + PLAT)}"""
+{secrets_block(ARTIFACT[:2] + PLAT)}"""
 
 
 LIB_QUALITY_JOB = f"""
