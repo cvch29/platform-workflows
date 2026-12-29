@@ -787,7 +787,7 @@ def with_analysis(rel_text, pr_text, before, gated):
 ms_pr = header(f"{NAMES['aks']}-pr", MS_PR_TASK_IN + PR_COMMON_IN + OPENAPI_IN) \
     + validation_job('pr', 'backend-ms') + PR_LINT_JOB \
     + ms_quality_job(cond=APP_CHANGED) \
-    + security_job('security-backend-ms', f"      stack: {C('stack')}\n") + API_CONTRACT_JOB \
+    + security_job('security-backend-ms', f"      stack: {C('stack')}\n", artifacts=True) + API_CONTRACT_JOB \
     + pr_gate_job(['validation', 'pr-lint', 'quality', 'security'])
 ms_pr = pr_after_lint(ms_pr)
 emit(f"{OUT}/{NAMES['aks']}-pr.yml", ms_pr)

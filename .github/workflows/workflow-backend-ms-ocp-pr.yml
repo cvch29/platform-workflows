@@ -107,6 +107,10 @@ jobs:
     uses: cvch29/platform-workflows/.github/workflows/security-backend-ms.yml@main
     with:
       stack: ${{ needs.validation.outputs.stack }}
+    secrets:
+      ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
+      ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
+      GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
 
   gate:
     name: PR gate
