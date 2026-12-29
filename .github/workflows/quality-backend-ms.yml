@@ -304,4 +304,5 @@ jobs:
           environments: ${{ inputs.environments }}
           platform-charts-path: .platform-charts
           gitops-path: .platform-gitops-aks
+          registry: ${{ vars.ACR_LOGIN_SERVER }}
           output-dir: .rendered

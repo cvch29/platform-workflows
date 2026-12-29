@@ -306,6 +306,7 @@ jobs:
           service-values: helm/values.yaml
           environments: ${{ inputs.environments }}
           platform-charts-path: .platform-charts
+          registry: ${{ inputs.registry || (inputs.config-environment == 'produccion' && vars.ACR_LOGIN_SERVER_PROD) || vars.ACR_LOGIN_SERVER }}
           gitops-path: .platform-gitops-aks
           output-dir: .rendered
 

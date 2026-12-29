@@ -296,6 +296,7 @@ jobs:
           service-values: helm/values.yaml
           environments: ${{ inputs.environments }}
           platform-charts-path: .platform-charts
+          registry: ${{ inputs.registry || (inputs.config-environment == 'produccion' && vars.ACR_LOGIN_SERVER_PROD) || vars.ACR_LOGIN_SERVER }}
           output-dir: .rendered
 
       # - name: IaC · Hadolint y Trivy config
