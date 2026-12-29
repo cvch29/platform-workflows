@@ -91,7 +91,8 @@ jobs:
       sonar-quality-gate: ${{ steps.sonar.outputs.sonar-quality-gate || steps.sonar-android.outputs.sonar-quality-gate || steps.sonar-ios.outputs.sonar-quality-gate }}
       sonar-dashboard-url: ${{ steps.sonar.outputs.sonar-dashboard-url || steps.sonar-android.outputs.sonar-dashboard-url || steps.sonar-ios.outputs.sonar-dashboard-url }}
       sonar-summary: ${{ steps.sonar.outputs.sonar-summary || steps.sonar-android.outputs.sonar-summary || steps.sonar-ios.outputs.sonar-summary }}
-    runs-on: ${{ inputs.stack == 'ios' && inputs.macos-runner || inputs.runner }}
+    # runs-on: ${{ inputs.stack == 'ios' && inputs.macos-runner || inputs.runner }}
+    runs-on: sonar-01
     timeout-minutes: 45
     permissions:
       contents: read
