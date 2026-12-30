@@ -47,6 +47,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Clean dependency config
+        uses: cvch29/platform-actions/shared/clean-dependency-config@main
+        with:
+          technology: spm
+
       - name: Artifact registry
         uses: cvch29/platform-actions/shared/setup-artifact-registry@main
         env:

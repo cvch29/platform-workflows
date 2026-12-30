@@ -111,6 +111,11 @@ jobs:
           ref: ${{ inputs.workflow == 'prod' && inputs.tag || github.sha }}
           persist-credentials: false
 
+      - name: Clean dependency config
+        uses: cvch29/platform-actions/shared/clean-dependency-config@main
+        with:
+          technology: ${{ inputs.stack == 'android' && 'gradle' || (inputs.stack == 'ios' && 'spm' || inputs.stack) }}
+
       - name: Artifact registry
         uses: cvch29/platform-actions/shared/setup-artifact-registry@main
         env:

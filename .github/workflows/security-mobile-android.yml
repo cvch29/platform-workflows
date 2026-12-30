@@ -53,6 +53,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Clean dependency config
+        uses: cvch29/platform-actions/shared/clean-dependency-config@main
+        with:
+          technology: gradle
+
       - name: Artifact registry
         id: artifacts
         uses: cvch29/platform-actions/shared/setup-artifact-registry@main
@@ -100,6 +105,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Clean dependency config
+        uses: cvch29/platform-actions/shared/clean-dependency-config@main
+        with:
+          technology: gradle
+
       - name: Artifact registry
         id: artifacts
         uses: cvch29/platform-actions/shared/setup-artifact-registry@main
@@ -135,6 +145,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Clean dependency config
+        uses: cvch29/platform-actions/shared/clean-dependency-config@main
+        with:
+          technology: gradle
 
       - name: Artifact registry
         id: artifacts

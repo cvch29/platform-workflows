@@ -255,6 +255,11 @@ jobs:
         if: always() && inputs.app-config != ''
         run: rm -rf .platform-config
 
+      - name: Clean dependency config
+        uses: cvch29/platform-actions/shared/clean-dependency-config@main
+        with:
+          technology: spm
+
       - name: Artifact registry
         id: artifacts
         uses: cvch29/platform-actions/shared/setup-artifact-registry@main
