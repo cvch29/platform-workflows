@@ -222,7 +222,7 @@ jobs:
 
   dast-qa:
     name: DAST qa
-    needs: deploy-qa
+    needs: [validation, deploy-qa]
     permissions:
       contents: read
       id-token: write
@@ -230,6 +230,8 @@ jobs:
     with:
       target-url: ${{ needs.deploy-qa.outputs.url }}
       scan-type: api
+      openapi-path: ${{ needs.validation.outputs.openapi-path }}
+      openapi-file: ${{ inputs.openapi-path || needs.validation.outputs.openapi-file }}
     secrets:
       FORTIFY_SSC_TOKEN: ${{ secrets.FORTIFY_SSC_TOKEN }}
       FORTIFY_FOD_CLIENT_SECRET: ${{ secrets.FORTIFY_FOD_CLIENT_SECRET }}

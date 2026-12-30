@@ -186,6 +186,24 @@ on:
       chaos-ref:
         description: "Tag de platform-chaos-engineering."
         value: ${{ jobs.validation.outputs.chaos-ref }}
+      framework:
+        description: "Framework del servicio (backend): spring | quarkus | node | go (vacío si no se reconoce)."
+        value: ${{ jobs.validation.outputs.framework }}
+      readiness-path:
+        description: "Ruta de readiness esperada según el framework y su configuración."
+        value: ${{ jobs.validation.outputs.readiness-path }}
+      liveness-path:
+        description: "Ruta de liveness esperada según el framework y su configuración."
+        value: ${{ jobs.validation.outputs.liveness-path }}
+      openapi-path:
+        description: "Ruta donde el servicio publica su OpenAPI (vacío en Node.js y Go)."
+        value: ${{ jobs.validation.outputs.openapi-path }}
+      port-env:
+        description: "Variable con la que el servicio recibe el puerto (SERVER_PORT | QUARKUS_HTTP_PORT | PORT)."
+        value: ${{ jobs.validation.outputs.port-env }}
+      openapi-file:
+        description: "OpenAPI del repo (api/openapi.yaml, .yml o .json; vacío si no hay)."
+        value: ${{ jobs.validation.outputs.openapi-file }}
 
 permissions:
   contents: read
@@ -248,6 +266,12 @@ jobs:
       platform-charts-ref: ${{ steps.cfg-ms.outputs.platform-charts-ref }}
       testing-ref: ${{ steps.cfg.outputs.testing-ref }}
       chaos-ref: ${{ steps.cfg.outputs.chaos-ref }}
+      framework: ${{ steps.profile.outputs.framework }}
+      readiness-path: ${{ steps.profile.outputs.readiness-path }}
+      liveness-path: ${{ steps.profile.outputs.liveness-path }}
+      openapi-path: ${{ steps.profile.outputs.openapi-path }}
+      port-env: ${{ steps.profile.outputs.port-env }}
+      openapi-file: ${{ steps.profile.outputs.openapi-file }}
       # resolved-environment: ${{ steps.resolve-env.outputs.environment }}
       # runner-devsecops: ${{ steps.resolve-runners.outputs.runner_devsecops }}
       # runner-ncd: ${{ steps.resolve-runners.outputs.runner_ncd }}
@@ -511,6 +535,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Service profile
+        id: profile
+        if: contains(fromJSON('["backend-ms","backend-fun"]'), steps.ctx.outputs.dominio)
+        uses: cvch29/platform-actions/shared/service-profile@main
+        with:
+          stack: ${{ steps.ctx.outputs.stack }}
 
       - name: Check CHANGELOG
         if: contains(fromJSON('["pr","dev","qa","feat"]'), inputs.workflow)

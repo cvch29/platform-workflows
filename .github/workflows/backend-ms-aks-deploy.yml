@@ -29,6 +29,21 @@ on:
         type: string
         required: false
         default: ""
+      framework:
+        description: "Framework del servicio (output framework de shared-validation): spring | quarkus | node | go."
+        type: string
+        required: false
+        default: ""
+      readiness-path:
+        description: "Ruta de readiness del servicio (output readiness-path de shared-validation)."
+        type: string
+        required: false
+        default: ""
+      liveness-path:
+        description: "Ruta de liveness del servicio (output liveness-path de shared-validation)."
+        type: string
+        required: false
+        default: ""
       aks-resource-group:
         description: "Resource group del AKS del ambiente."
         type: string
@@ -302,6 +317,8 @@ jobs:
           environment: ${{ inputs.environment }}
           image-tag: ${{ inputs.image-tag }}
           argocd-namespace: ${{ steps.deployer.outputs.deployer == 'argocd' && 'argocd' || '' }}
+          readiness-path: ${{ inputs.readiness-path }}
+          liveness-path: ${{ inputs.liveness-path }}
 
       - name: Smoke test
         id: karate
@@ -317,6 +334,9 @@ jobs:
           testing-repository: ${{ github.repository_owner }}/platform-testing-automation
           testing-ref: ${{ inputs.testing-ref }}
           repo-token: ${{ steps.platform-token.outputs.token }}
+          framework: ${{ inputs.framework }}
+          readiness-path: ${{ inputs.readiness-path }}
+          liveness-path: ${{ inputs.liveness-path }}
 
       - name: Upload Karate reports
         if: ${{ !cancelled() && steps.karate.outputs.reports-artifact-path != '' }}
@@ -327,6 +347,35 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
           include-hidden-files: true
+
+      - name: Checkout service collection
+        if: inputs.run-smoke
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.environment == 'dev' && github.sha || format('refs/tags/{0}', inputs.image-tag) }}
+          path: .service-tests
+          sparse-checkout: collections
+          persist-credentials: false
+
+      - name: Smoke test · collection
+        id: newman
+        if: inputs.run-smoke && hashFiles('.service-tests/collections/smoke.postman_collection.json') != ''
+        uses: cvch29/platform-actions/testing-automation/newman-tests@main
+        with:
+          collection: .service-tests/collections/smoke.postman_collection.json
+          service-name: ${{ inputs.service-name }}
+          environment: ${{ inputs.environment }}
+          namespace: ${{ inputs.namespace }}
+          service-port: ${{ inputs.service-port }}
+
+      - name: Upload Newman reports
+        if: ${{ !cancelled() && steps.newman.outputs.reports-artifact-path != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.newman.outputs.reports-artifact-name }}
+          path: ${{ steps.newman.outputs.reports-artifact-path }}
+          retention-days: 14
+          if-no-files-found: warn
 
       - name: Dynatrace · deployment
         if: success() && env.HAS_DYNATRACE == 'true' && vars.DYNATRACE_URL != ''

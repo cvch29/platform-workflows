@@ -61,10 +61,10 @@ on:
         type: string
         required: true
       chaos-probe-path:
-        description: "Endpoint de negocio a mantener durante el caos."
+        description: "Endpoint a mantener durante el caos (vacío = readiness del perfil del servicio)."
         type: string
         required: false
-        default: "/actuator/health/readiness"
+        default: ""
       chaos-experiments:
         description: "Lista JSON de plantillas Litmus."
         type: string
@@ -194,6 +194,9 @@ jobs:
       service-port: ${{ inputs.service-port }}
       image-tag: ${{ needs.validation.outputs.tag }}
       test-suite: ${{ inputs.test-suite }}
+      framework: ${{ needs.validation.outputs.framework }}
+      readiness-path: ${{ needs.validation.outputs.readiness-path }}
+      liveness-path: ${{ needs.validation.outputs.liveness-path }}
       aks-resource-group: ${{ needs.validation.outputs.aks-resource-group-qa }}
       aks-cluster-name: ${{ needs.validation.outputs.aks-cluster-name-qa }}
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
@@ -278,7 +281,7 @@ jobs:
       experiments: ${{ inputs.chaos-experiments }}
       service-name: ${{ needs.validation.outputs.service-name }}
       service-port: ${{ inputs.service-port }}
-      probe-path: ${{ inputs.chaos-probe-path }}
+      probe-path: ${{ inputs.chaos-probe-path || needs.validation.outputs.readiness-path || '/actuator/health/readiness' }}
       target-namespace: ${{ inputs.namespace }}
       aks-resource-group: ${{ needs.validation.outputs.aks-resource-group-qa }}
       aks-cluster-name: ${{ needs.validation.outputs.aks-cluster-name-qa }}
@@ -295,7 +298,7 @@ jobs:
 
   dast-qa:
     name: DAST qa
-    needs: deploy-qa
+    needs: [validation, deploy-qa]
     permissions:
       contents: read
       id-token: write
@@ -303,6 +306,8 @@ jobs:
     with:
       target-url: ${{ inputs.qa-base-url }}
       scan-type: api
+      openapi-path: ${{ needs.validation.outputs.openapi-path }}
+      openapi-file: ${{ inputs.openapi-path || needs.validation.outputs.openapi-file }}
     secrets:
       FORTIFY_SSC_TOKEN: ${{ secrets.FORTIFY_SSC_TOKEN }}
       FORTIFY_FOD_CLIENT_SECRET: ${{ secrets.FORTIFY_FOD_CLIENT_SECRET }}

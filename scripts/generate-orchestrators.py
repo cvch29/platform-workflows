@@ -460,6 +460,9 @@ def ms_deploy_job(jid, name, env, needs, tag_expr, client, cond=None):
       service-port: {E('inputs.service-port')}
       image-tag: {tag_expr}
       test-suite: {E('inputs.test-suite')}
+      framework: {C('framework')}
+      readiness-path: {C('readiness-path')}
+      liveness-path: {C('liveness-path')}
       aks-resource-group: {C('aks-resource-group-' + env)}
       aks-cluster-name: {C('aks-cluster-name-' + env)}
       platform-client-id: {CLIENT_ID}
@@ -558,7 +561,7 @@ def dast_job(needs, url):
     return f"""
   dast-qa:
     name: DAST qa
-    needs: {needs}
+    needs: [validation, {needs}]
     permissions:
       contents: read
       id-token: write
@@ -566,6 +569,8 @@ def dast_job(needs, url):
     with:
       target-url: {url}
       scan-type: api
+      openapi-path: {C('openapi-path')}
+      openapi-file: {E('inputs.openapi-path || needs.validation.outputs.openapi-file')}
 {secrets_block([('FORTIFY_SSC_TOKEN', 'FORTIFY_SSC_TOKEN'), ('FORTIFY_FOD_CLIENT_SECRET', 'FORTIFY_FOD_CLIENT_SECRET')])}"""
 
 
@@ -607,7 +612,7 @@ def chaos_dev_job(needs):
       experiments: {E('inputs.chaos-experiments')}
       service-name: {C('service-name')}
       service-port: {E('inputs.service-port')}
-      probe-path: {E('inputs.chaos-probe-path')}
+      probe-path: {E("inputs.chaos-probe-path || needs.validation.outputs.readiness-path || '/actuator/health/readiness'")}
       target-namespace: {E('inputs.namespace')}
       aks-resource-group: {C('aks-resource-group-dev')}
       aks-cluster-name: {C('aks-cluster-name-dev')}
@@ -629,6 +634,10 @@ def dast_pf_job(jid, name, env, needs, client):
     with:
       target-mode: port-forward
       scan-type: api
+      openapi-path: {C('openapi-path')}
+      openapi-file: {E('inputs.openapi-path || needs.validation.outputs.openapi-file')}
+      zap-max-minutes: "10"
+      zap-threads: "5"
       environment: {env}
       service-name: {C('service-name')}
       namespace: {E('inputs.namespace')}
@@ -888,7 +897,7 @@ emit(f"{OUT}/{NAMES['fn']}-pr.yml", pr_after_lint(fn_pr))
 
 MS_DEV_TEMP_IN = (inp('k6-script', 'Script k6 en platform-testing-automation (vacío = performance/<servicio>/load-test.js). Temporal: pruebas de carga en dev mientras no hay AKS de qa.', req=False, default='')
                   + inp('k6-profile', 'Perfil de carga (smoke | load | stress | spike).', req=False, default='smoke')
-                  + inp('chaos-probe-path', 'Endpoint de negocio a mantener durante el caos.', req=False, default='/actuator/health/readiness')
+                  + inp('chaos-probe-path', 'Endpoint a mantener durante el caos (vacío = readiness del perfil del servicio).', req=False, default='')
                   + inp('chaos-experiments', 'Lista JSON de plantillas Litmus.', req=False, default='["experiments/web-api/pod-delete.yaml","experiments/web-api/pod-cpu-hog.yaml","experiments/web-api/pod-network-latency.yaml"]'))
 ms_dev = header(f"{NAMES['aks']}-dev", MS_IN + MS_DEV_TEMP_IN) + validation_job('dev', 'backend-ms') \
     + ms_build_job(E('needs.validation.outputs.tag'), environments='dev', cond=APP_CHANGED) \
@@ -905,7 +914,7 @@ REL_EXTRA = (inp('k6-script', 'Script k6 en platform-testing-automation.')
              + inp('k6-profile', 'Perfil de carga (smoke | load | stress | spike).', req=False, default='load')
              + inp('run-performance-on-hotfix', 'Ejecutar pruebas de carga/caos también en hotfix/*.', 'boolean', False, 'false'))
 ms_rel_in = MS_IN + REL_EXTRA + inp('qa-base-url', 'URL https del servicio en qa (DAST).') \
-    + inp('chaos-probe-path', 'Endpoint de negocio a mantener durante el caos.', req=False, default='/actuator/health/readiness') \
+    + inp('chaos-probe-path', 'Endpoint a mantener durante el caos (vacío = readiness del perfil del servicio).', req=False, default='') \
     + inp('chaos-experiments', 'Lista JSON de plantillas Litmus.', req=False, default='["experiments/web-api/pod-delete.yaml","experiments/web-api/pod-cpu-hog.yaml","experiments/web-api/pod-network-latency.yaml"]')
 ms_rel = header(f"{NAMES['aks']}-qa", ms_rel_in) \
     + validation_job('qa', 'backend-ms') \
@@ -926,7 +935,7 @@ ms_rel = header(f"{NAMES['aks']}-qa", ms_rel_in) \
       experiments: {E('inputs.chaos-experiments')}
       service-name: {C('service-name')}
       service-port: {E('inputs.service-port')}
-      probe-path: {E('inputs.chaos-probe-path')}
+      probe-path: {E("inputs.chaos-probe-path || needs.validation.outputs.readiness-path || '/actuator/health/readiness'")}
       target-namespace: {E('inputs.namespace')}
       aks-resource-group: {C('aks-resource-group-qa')}
       aks-cluster-name: {C('aks-cluster-name-qa')}
@@ -1131,6 +1140,9 @@ ms_rb = header(f"{NAMES['aks']}-rollback", ms_rb_in) + rollback_validation('back
       image-tag: {E('needs.resolve.outputs.target-tag')}
       source-revision: {E('needs.resolve.outputs.source-revision')}
       test-suite: {E('inputs.test-suite')}
+      framework: {C('framework')}
+      readiness-path: {C('readiness-path')}
+      liveness-path: {C('liveness-path')}
       aks-resource-group: {C('aks-resource-group')}
       aks-cluster-name: {C('aks-cluster-name')}
       platform-client-id: {CLIENT_ID}

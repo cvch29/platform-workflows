@@ -209,7 +209,7 @@ jobs:
 
       # - name: Token · contracts
       #   id: contracts-token
-      #   if: hashFiles('e2e/e2e.yaml') != ''
+      #   if: hashFiles('e2e/e2e.yaml', 'e2e/e2e.yml') != ''
       #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
       #   with:
       #     client-id: ${{ inputs.platform-client-id }}
@@ -219,7 +219,7 @@ jobs:
 
       # - name: E2E with mocks
       #   id: e2e
-      #   if: hashFiles('e2e/e2e.yaml') != ''
+      #   if: hashFiles('e2e/e2e.yaml', 'e2e/e2e.yml') != ''
       #   timeout-minutes: 20
       #   uses: cvch29/platform-actions/testing-automation/e2e-mocks@main
       #   with:

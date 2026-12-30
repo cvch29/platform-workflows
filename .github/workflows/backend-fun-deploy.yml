@@ -302,6 +302,36 @@ jobs:
           if-no-files-found: warn
           include-hidden-files: true
 
+      - name: Checkout service collection
+        if: inputs.package-source != 'swap'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.environment == 'dev' && github.sha || format('refs/tags/{0}', inputs.version) }}
+          path: .service-tests
+          sparse-checkout: collections
+          persist-credentials: false
+
+      - name: Smoke test · collection
+        id: newman
+        if: inputs.package-source != 'swap' && hashFiles('.service-tests/collections/smoke.postman_collection.json') != ''
+        uses: cvch29/platform-actions/testing-automation/newman-tests@main
+        with:
+          collection: .service-tests/collections/smoke.postman_collection.json
+          service-name: ${{ inputs.service-name }}
+          environment: ${{ inputs.environment }}
+          target-mode: url
+          base-url: ${{ steps.deploy.outputs.url }}
+          function-key: ${{ steps.fnkey.outputs.key }}
+
+      - name: Upload Newman reports
+        if: ${{ !cancelled() && steps.newman.outputs.reports-artifact-path != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.newman.outputs.reports-artifact-name }}
+          path: ${{ steps.newman.outputs.reports-artifact-path }}
+          retention-days: 14
+          if-no-files-found: warn
+
       - name: Swap slots
         if: inputs.environment == 'prod'
         uses: cvch29/platform-actions/domains/backend-fun/azure-functions/slot-swap@main

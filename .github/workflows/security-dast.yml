@@ -13,6 +13,26 @@ on:
         type: string
         required: false
         default: "api"
+      openapi-path:
+        description: "Ruta donde el servicio publica su OpenAPI (output openapi-path de shared-validation). Vacío = no publica: ZAP usa el del repo."
+        type: string
+        required: false
+        default: ""
+      openapi-file:
+        description: "OpenAPI del repo (ej. api/openapi.yaml) que ZAP usa si el servicio no publica el suyo. Vacío = api/openapi.yaml, .yml o .json si existe."
+        type: string
+        required: false
+        default: ""
+      zap-max-minutes:
+        description: "ZAP API scan: máximo de minutos del escaneo activo (1-120)."
+        type: string
+        required: false
+        default: "20"
+      zap-threads:
+        description: "ZAP API scan: conexiones simultáneas contra el servicio (1-10)."
+        type: string
+        required: false
+        default: "2"
       target-mode:
         description: "Cómo llegar al servicio: url (URL https publicada) | port-forward (kubectl port-forward al Service en AKS, para ambientes sin URL accesible)."
         type: string
@@ -230,6 +250,10 @@ jobs:
         with:
           target-url: ${{ steps.pf.outputs.url || inputs.target-url }}
           scan-type: ${{ inputs.scan-type }}
+          openapi-path: ${{ inputs.openapi-path }}
+          openapi-file: ${{ inputs.openapi-file }}
+          max-minutes: ${{ inputs.zap-max-minutes }}
+          threads: ${{ inputs.zap-threads }}
 
       - name: Upload ZAP report
         if: ${{ !cancelled() && steps.zap.outputs.reports-artifact-path != '' }}
@@ -249,6 +273,12 @@ jobs:
           ssc-token: ${{ secrets.FORTIFY_SSC_TOKEN }}
           settings: ${{ vars.FORTIFY_SCDAST_SETTINGS }}
           policy: ${{ vars.FORTIFY_SCDAST_POLICY }}
+          collection: ${{ vars.FORTIFY_SCDAST_URL != '' && (hashFiles('collections/dast.postman_collection.json') != '' && 'collections/dast.postman_collection.json' || hashFiles('collections/smoke.postman_collection.json') != '' && 'collections/smoke.postman_collection.json') || '' }}
+          scdast-url: ${{ vars.FORTIFY_SCDAST_URL }}
+          application: ${{ vars.FORTIFY_SCDAST_APPLICATION || github.event.repository.name }}
+          application-version: ${{ vars.FORTIFY_SCDAST_APPLICATION_VERSION }}
+          environment: ${{ inputs.environment }}
+          service-name: ${{ inputs.service-name }}
 
       - name: DAST · Fortify on Demand
         if: vars.DAST_ENGINE == 'fortify-fod'
