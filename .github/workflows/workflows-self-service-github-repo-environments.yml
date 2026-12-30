@@ -12,11 +12,11 @@ on:
         type: string
         required: false
         default: "dev,qa,release-approval,prod"
-      requested-by:
-        description: "Solo para Port: solicitante real."
-        type: string
-        required: false
-        default: ""
+      # requested-by:
+      #   description: "Solo para Port: solicitante real."
+      #   type: string
+      #   required: false
+      #   default: ""
     secrets:
       SELFSERVICE_APP_PRIVATE_KEY:
         description: "Llave privada de la GitHub App de autoservicio."
@@ -87,8 +87,8 @@ jobs:
           teams: ${{ needs.config.outputs.admin-team }}
           role: member
           admin-team: ${{ needs.config.outputs.admin-team }}
-          trusted-dispatchers: ${{ needs.config.outputs.trusted-dispatchers }}
-          requested-by: ${{ inputs.requested-by }}
+          # trusted-dispatchers: ${{ needs.config.outputs.trusted-dispatchers }}
+          # requested-by: ${{ inputs.requested-by }}
 
       - name: Environments
         uses: cvch29/platform-actions/self-service/github-repo-environments@main

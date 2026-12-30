@@ -68,7 +68,7 @@ jobs:
           teams: ${{ needs.config.outputs.admin-team }}
           role: member
           admin-team: ${{ needs.config.outputs.admin-team }}
-          trusted-dispatchers: ""
+          # trusted-dispatchers: ""
 
   inventory:
     name: Inventario

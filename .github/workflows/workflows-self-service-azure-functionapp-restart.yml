@@ -25,11 +25,11 @@ on:
         description: "Motivo del reinicio (10-200 caracteres)."
         type: string
         required: true
-      requested-by:
-        description: "Solo para Port: solicitante real."
-        type: string
-        required: false
-        default: ""
+      # requested-by:
+      #   description: "Solo para Port: solicitante real."
+      #   type: string
+      #   required: false
+      #   default: ""
     secrets:
       AZURE_CLIENT_ID:
         description: "Client ID de Azure (OIDC). Si el environment del job lo define, prevalece el del environment."
@@ -117,8 +117,8 @@ jobs:
           teams: ${{ inputs.environment == 'prod' && needs.config.outputs.operator-team || steps.owner.outputs.dev-team }}
           role: member
           admin-team: ${{ needs.config.outputs.admin-team }}
-          trusted-dispatchers: ${{ needs.config.outputs.trusted-dispatchers }}
-          requested-by: ${{ inputs.requested-by }}
+          # trusted-dispatchers: ${{ needs.config.outputs.trusted-dispatchers }}
+          # requested-by: ${{ inputs.requested-by }}
 
   restart:
     name: Reiniciar func-${{ inputs.service }}-${{ inputs.environment }}

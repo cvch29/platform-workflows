@@ -1,0 +1,115 @@
+name: workflows-self-service-github-actions-cache-clean
+
+on:
+  workflow_call:
+    inputs:
+      repository:
+        description: "Repositorio (sin owner)."
+        type: string
+        required: true
+      key-prefix:
+        description: "Solo cachés cuya key empieza con este texto (ej. setup-java-Linux-maven). Vacío = cualquier key."
+        type: string
+        required: false
+        default: ""
+      ref:
+        description: "Solo cachés de esta ref: rama (main, feat/x), refs/pull/<N>/merge o refs/tags/<tag>. Vacío = cualquier ref."
+        type: string
+        required: false
+        default: ""
+      unused-days:
+        description: "Solo cachés sin uso hace al menos N días (0-90). 0 = sin filtro de antigüedad."
+        type: string
+        required: false
+        default: "0"
+      dry-run:
+        description: "Solo lista lo que borraría."
+        type: boolean
+        required: false
+        default: false
+      # requested-by:
+      #   description: "Solo para Port: solicitante real."
+      #   type: string
+      #   required: false
+      #   default: ""
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de autoservicio."
+        required: true
+      GH_TOKEN:
+        description: "Token de GitHub (reemplazo temporal de la GitHub App de plataforma)."
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    name: Config
+    uses: cvch29/platform-workflows/.github/workflows/workflows-self-service-shared-config.yml@main
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
+
+  clean:
+    name: Limpiar caché
+    needs: config
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Validate inputs
+        env:
+          REPO: ${{ inputs.repository }}
+          DAYS: ${{ inputs.unused-days }}
+        run: |
+          [[ "$REPO" =~ ^[A-Za-z0-9_.-]{1,100}$ ]] || { echo "::error::repository inválido"; exit 1; }
+          [[ "$DAYS" =~ ^[0-9]{1,2}$ ]] && (( 10#$DAYS <= 90 )) || { echo "::error::unused-days debe ser un número entre 0 y 90"; exit 1; }
+
+      # - name: Token
+      #   id: token
+      #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      #   with:
+      #     client-id: ${{ needs.config.outputs.client-id }}
+      #     private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+      #     owner: ${{ needs.config.outputs.organization }}
+      #     repositories: ${{ inputs.repository }}
+      #     permission-actions: write
+      #     permission-members: read
+      #     permission-repository-custom-properties: read
+
+      - name: Token
+        id: token
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+
+      - name: Repo owner
+        id: owner
+        uses: cvch29/platform-actions/self-service/ownership-resolve@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          repository: ${{ inputs.repository }}
+
+      - name: Authorize
+        uses: cvch29/platform-actions/self-service/authorize@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          actor: ${{ github.actor }}
+          teams: ${{ steps.owner.outputs.dev-team }}
+          role: member
+          admin-team: ${{ needs.config.outputs.admin-team }}
+          # trusted-dispatchers: ${{ needs.config.outputs.trusted-dispatchers }}
+          # requested-by: ${{ inputs.requested-by }}
+
+      - name: Clean cache
+        uses: cvch29/platform-actions/self-service/github-actions-cache-clean@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          repository: ${{ inputs.repository }}
+          key-prefix: ${{ inputs.key-prefix }}
+          ref: ${{ inputs.ref }}
+          unused-days: ${{ inputs.unused-days }}
+          dry-run: ${{ inputs.dry-run }}

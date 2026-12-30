@@ -75,7 +75,7 @@ jobs:
           teams: ${{ needs.config.outputs.admin-team }}
           role: member
           admin-team: ${{ needs.config.outputs.admin-team }}
-          trusted-dispatchers: ""
+          # trusted-dispatchers: ""
 
   report:
     name: Reporte ${{ inputs.environment }} (${{ inputs.section }})

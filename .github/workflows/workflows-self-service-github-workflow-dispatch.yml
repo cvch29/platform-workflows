@@ -26,11 +26,11 @@ on:
         type: boolean
         required: false
         default: false
-      requested-by:
-        description: "Solo para Port: solicitante real."
-        type: string
-        required: false
-        default: ""
+      # requested-by:
+      #   description: "Solo para Port: solicitante real."
+      #   type: string
+      #   required: false
+      #   default: ""
     secrets:
       SELFSERVICE_APP_PRIVATE_KEY:
         description: "Llave privada de la GitHub App de autoservicio."
@@ -100,8 +100,8 @@ jobs:
           teams: ${{ steps.owner.outputs.dev-team }}
           role: member
           admin-team: ${{ needs.config.outputs.admin-team }}
-          trusted-dispatchers: ${{ needs.config.outputs.trusted-dispatchers }}
-          requested-by: ${{ inputs.requested-by }}
+          # trusted-dispatchers: ${{ needs.config.outputs.trusted-dispatchers }}
+          # requested-by: ${{ inputs.requested-by }}
 
       - name: Dispatch
         uses: cvch29/platform-actions/self-service/github-workflow-dispatch@main

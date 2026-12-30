@@ -11,11 +11,11 @@ on:
         description: "maven: groupId:artifactId · npm: nombre o @org/nombre · container: imagen (ghcr.io/<org>/<imagen>)."
         type: string
         required: true
-      requested-by:
-        description: "Solo para Port: solicitante real."
-        type: string
-        required: false
-        default: ""
+      # requested-by:
+      #   description: "Solo para Port: solicitante real."
+      #   type: string
+      #   required: false
+      #   default: ""
     secrets:
       PACKAGES_READ_TOKEN:
         description: "Token de lectura de GitHub Packages (opcional)."
@@ -106,8 +106,8 @@ jobs:
           teams: ${{ steps.owner.outputs.dev-team || needs.config.outputs.admin-team }}
           role: member
           admin-team: ${{ needs.config.outputs.admin-team }}
-          trusted-dispatchers: ${{ needs.config.outputs.trusted-dispatchers }}
-          requested-by: ${{ inputs.requested-by }}
+          # trusted-dispatchers: ${{ needs.config.outputs.trusted-dispatchers }}
+          # requested-by: ${{ inputs.requested-by }}
 
       - name: Descargar última versión
         id: download

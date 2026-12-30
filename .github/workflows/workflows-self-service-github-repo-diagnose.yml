@@ -7,11 +7,11 @@ on:
         description: "Repositorio (sin owner)."
         type: string
         required: true
-      requested-by:
-        description: "Solo para Port: solicitante real."
-        type: string
-        required: false
-        default: ""
+      # requested-by:
+      #   description: "Solo para Port: solicitante real."
+      #   type: string
+      #   required: false
+      #   default: ""
     secrets:
       SELFSERVICE_APP_PRIVATE_KEY:
         description: "Llave privada de la GitHub App de autoservicio."
@@ -75,8 +75,8 @@ jobs:
           teams: ${{ steps.owner.outputs.dev-team }}
           role: member
           admin-team: ${{ needs.config.outputs.admin-team }}
-          trusted-dispatchers: ${{ needs.config.outputs.trusted-dispatchers }}
-          requested-by: ${{ inputs.requested-by }}
+          # trusted-dispatchers: ${{ needs.config.outputs.trusted-dispatchers }}
+          # requested-by: ${{ inputs.requested-by }}
 
       - name: Diagnose
         uses: cvch29/platform-actions/self-service/github-repo-diagnose@main

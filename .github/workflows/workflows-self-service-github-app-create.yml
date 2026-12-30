@@ -16,11 +16,11 @@ on:
         description: "Motivo (10-200 caracteres): alta inicial, recreación, rotación…"
         type: string
         required: true
-      requested-by:
-        description: "Solo para Port: solicitante real (aquí no se delega: siempre se autoriza al actor)."
-        type: string
-        required: false
-        default: ""
+      # requested-by:
+      #   description: "Solo para Port: solicitante real (aquí no se delega: siempre se autoriza al actor)."
+      #   type: string
+      #   required: false
+      #   default: ""
     secrets:
       BOOTSTRAP_APP_PRIVATE_KEY:
         description: "Llave de la App de bootstrap (environment github-apps)."
@@ -87,8 +87,8 @@ jobs:
           teams: ${{ needs.config.outputs.admin-team }}
           role: member
           admin-team: ${{ needs.config.outputs.admin-team }}
-          trusted-dispatchers: ""
-          requested-by: ${{ inputs.requested-by }}
+          # trusted-dispatchers: ""
+          # requested-by: ${{ inputs.requested-by }}
 
   prepare:
     name: Paso 1 · página para confirmar en GitHub
