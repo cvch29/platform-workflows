@@ -561,11 +561,36 @@ def dast_job(needs, url):
     needs: {needs}
     permissions:
       contents: read
+      id-token: write
     uses: {wf('security-dast')}
     with:
       target-url: {url}
       scan-type: api
 {secrets_block([('FORTIFY_SSC_TOKEN', 'FORTIFY_SSC_TOKEN'), ('FORTIFY_FOD_CLIENT_SECRET', 'FORTIFY_FOD_CLIENT_SECRET')])}"""
+
+
+def dast_pf_job(jid, name, env, needs, client):
+    vault = _SP_ENV[env]
+    return f"""
+  {jid}:
+    name: {name}
+    needs: {needs}
+    permissions:
+      contents: read
+      id-token: write
+    uses: {wf('security-dast')}
+    with:
+      target-mode: port-forward
+      scan-type: api
+      environment: {env}
+      service-name: {C('service-name')}
+      namespace: {E('inputs.namespace')}
+      service-port: {E('inputs.service-port')}
+      aks-resource-group: {C('aks-resource-group-' + env)}
+      aks-cluster-name: {C('aks-cluster-name-' + env)}
+      secrets-provider: {SECRETS_PROVIDER}
+      app-config: {E('inputs.app-config || github.event.repository.name')}
+{secrets_block(AZ_NONPROD(client) + [('GH_TOKEN', 'GH_TOKEN'), ('VAULT_ROLE_ID', vault + '_VAULT_ROLE_ID'), ('VAULT_SECRET_ID', vault + '_VAULT_SECRET_ID')])}"""
 
 
 def gates_job(needs, results, tag='needs.validation.outputs.tag', anchor='deploy-qa'):
@@ -819,6 +844,7 @@ ms_dev = header(f"{NAMES['aks']}-dev", MS_IN) + validation_job('dev', 'backend-m
     + ms_deploy_job('deploy-dev', 'Deploy dev', 'dev', '[validation, build]', E('needs.validation.outputs.tag'), 'AZURE_CLIENT_ID_DEV') \
     + api_publish_job('api-dev', 'dev', '[validation, deploy-dev]', f"http://{C('service-name')}.{E('inputs.namespace')}.svc.cluster.local:{E('inputs.service-port')}", E('needs.validation.outputs.tag'), 'AZURE_CLIENT_ID_DEV') \
     + regression_job('regression-dev', 'Regression dev', 'dev', '[validation, deploy-dev]', 'AZURE_CLIENT_ID_DEV') \
+    + dast_pf_job('dast-dev', 'DAST dev', 'dev', '[validation, deploy-dev]', 'AZURE_CLIENT_ID_DEV') \
     + CHERRY_PICK_JOB
 emit(f"{OUT}/{NAMES['aks']}-dev.yml", ms_dev)
 

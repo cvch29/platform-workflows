@@ -298,6 +298,7 @@ jobs:
     needs: deploy-qa
     permissions:
       contents: read
+      id-token: write
     uses: cvch29/platform-workflows/.github/workflows/security-dast.yml@main
     with:
       target-url: ${{ inputs.qa-base-url }}

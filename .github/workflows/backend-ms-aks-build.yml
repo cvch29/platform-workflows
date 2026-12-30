@@ -314,7 +314,7 @@ jobs:
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
           identities: ${{ vars.AZURE_GH_IDENTITIES }}
 
-      - name: Build image
+      - name: Build and push image
         id: image
         uses: cvch29/platform-actions/delivery/container-build@main
         with:

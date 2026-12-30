@@ -112,7 +112,7 @@ jobs:
         run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
 
       - name: Checkout platform config
-        if: inputs.secrets-provider == 'hv'
+        if: inputs.secrets-provider != 'none'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.repository_owner }}/platform-workflows
@@ -120,7 +120,9 @@ jobs:
           token: ${{ secrets.GH_TOKEN }}
           path: .platform-config
           persist-credentials: false
-          sparse-checkout: secrets-hv
+          sparse-checkout: |
+            secrets-hv
+            secrets-kv
 
       - name: Platform secrets · HashiCorp Vault
         if: inputs.secrets-provider == 'hv'
@@ -134,8 +136,22 @@ jobs:
           vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
           vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
 
+      - name: Platform secrets · Key Vault
+        if: inputs.secrets-provider == 'kv'
+        uses: cvch29/platform-actions/shared/platform-secrets-kv@main
+        with:
+          app-config: ${{ inputs.app-config || github.event.repository.name }}
+          type: backend-ms
+          environment: calidad
+          azure-auth-type: oidc
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          identities: ${{ vars.AZURE_GH_IDENTITIES }}
+          fail-on-missing: ${{ vars.KV_FAIL_ON_MISSING || 'false' }}
+
       - name: Clean platform config
-        if: always() && inputs.secrets-provider == 'hv'
+        if: always() && inputs.secrets-provider != 'none'
         run: rm -rf .platform-config
 
       - name: Azure login

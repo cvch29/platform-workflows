@@ -4,15 +4,79 @@ on:
   workflow_call:
     inputs:
       target-url:
-        description: "URL https del servicio en QA."
+        description: "URL https del servicio (target-mode url)."
         type: string
-        required: true
+        required: false
+        default: ""
       scan-type:
-        description: "baseline | api."
+        description: "baseline | api (port-forward solo admite api)."
         type: string
         required: false
         default: "api"
+      target-mode:
+        description: "Cómo llegar al servicio: url (URL https publicada) | port-forward (kubectl port-forward al Service en AKS, para ambientes sin URL accesible)."
+        type: string
+        required: false
+        default: "url"
+      environment:
+        description: "Ambiente (dev | qa). Con port-forward elige la configuración y los secretos del ambiente."
+        type: string
+        required: false
+        default: "qa"
+      service-name:
+        description: "Nombre del Service de Kubernetes (port-forward)."
+        type: string
+        required: false
+        default: ""
+      namespace:
+        description: "Namespace del servicio (port-forward)."
+        type: string
+        required: false
+        default: ""
+      service-port:
+        description: "Puerto del Service (port-forward)."
+        type: number
+        required: false
+        default: 8080
+      aks-resource-group:
+        description: "Resource group del AKS (port-forward)."
+        type: string
+        required: false
+        default: ""
+      aks-cluster-name:
+        description: "Nombre del AKS (port-forward)."
+        type: string
+        required: false
+        default: ""
+      secrets-provider:
+        description: "Origen de los secretos (variable SECRETS_PROVIDER): hv | kv | none. Solo port-forward."
+        type: string
+        required: false
+        default: "hv"
+      app-config:
+        description: "App en platform-workflows (secrets-hv/apps/<app-config>.yml). Vacío = el nombre del repo. Solo port-forward."
+        type: string
+        required: false
+        default: ""
     secrets:
+      AZURE_CLIENT_ID:
+        description: "Client ID OIDC con lectura en el AKS (port-forward)."
+        required: false
+      AZURE_TENANT_ID:
+        description: "Tenant ID (port-forward)."
+        required: false
+      AZURE_SUBSCRIPTION_ID:
+        description: "Subscription ID (port-forward)."
+        required: false
+      GH_TOKEN:
+        description: "Token de GitHub con lectura de platform-workflows (port-forward con hv o kv)."
+        required: false
+      VAULT_ROLE_ID:
+        description: "AppRole role_id de HashiCorp Vault del ambiente (port-forward con hv)."
+        required: false
+      VAULT_SECRET_ID:
+        description: "AppRole secret_id de HashiCorp Vault del ambiente (port-forward con hv)."
+        required: false
       FORTIFY_SSC_TOKEN:
         description: "CIToken de SSC con acceso a ScanCentral DAST (DAST_ENGINE=fortify-sc-dast)."
         required: false
@@ -25,11 +89,15 @@ permissions:
 
 jobs:
   dast:
-    name: DAST
-    runs-on: ubuntu-24.04
+    name: DAST${{ inputs.target-mode == 'port-forward' && format(' · {0}', inputs.environment) || '' }}
+    # runs-on: ${{ inputs.target-mode == 'port-forward' && 'sonar-01' || 'ubuntu-24.04' }}
+    runs-on: 'sonar-01'
     timeout-minutes: 180
     permissions:
       contents: read
+      id-token: write
+    env:
+      PF: ${{ inputs.target-mode == 'port-forward' && vars.DAST_ENGINE != '' }}
     steps:
       - name: Checkout app
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,14 +112,123 @@ jobs:
         if: vars.DAST_ENGINE != ''
         env:
           ENGINE: ${{ vars.DAST_ENGINE }}
-        run: '[[ "$ENGINE" =~ ^(zap|fortify-sc-dast|fortify-fod)$ ]] || { echo "::error::DAST_ENGINE debe ser zap | fortify-sc-dast | fortify-fod"; exit 1; }'
+          MODE: ${{ inputs.target-mode }}
+          URL: ${{ inputs.target-url }}
+          TYPE: ${{ inputs.scan-type }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          SVC: ${{ inputs.service-name }}
+          NS: ${{ inputs.namespace }}
+          PORT: ${{ inputs.service-port }}
+          RG: ${{ inputs.aks-resource-group }}
+          AKS: ${{ inputs.aks-cluster-name }}
+          PROVIDER: ${{ inputs.secrets-provider }}
+        run: |
+          set -euo pipefail
+          [[ "$ENGINE" =~ ^(zap|fortify-sc-dast|fortify-fod)$ ]] || { echo "::error::DAST_ENGINE debe ser zap | fortify-sc-dast | fortify-fod"; exit 1; }
+          [[ "$MODE" =~ ^(url|port-forward)$ ]] || { echo "::error::target-mode debe ser url | port-forward"; exit 1; }
+          if [[ "$MODE" == "url" ]]; then
+            [[ -n "$URL" ]] || { echo "::error::target-url es obligatorio con target-mode url"; exit 1; }
+            exit 0
+          fi
+          [[ "$ENGINE" == "zap" ]] || { echo "::error::target-mode port-forward solo funciona con DAST_ENGINE=zap: Fortify escanea desde sus propios servidores y necesita una URL accesible"; exit 1; }
+          [[ "$TYPE" == "api" ]] || { echo "::error::target-mode port-forward solo admite scan-type api"; exit 1; }
+          [[ "$ENVIRONMENT" =~ ^(dev|qa)$ ]] || { echo "::error::Con port-forward, environment debe ser dev | qa"; exit 1; }
+          [[ "$PROVIDER" =~ ^(hv|kv|none)$ ]] || { echo "::error::secrets-provider debe ser hv | kv | none"; exit 1; }
+          DNS='^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+          [[ "$SVC" =~ $DNS && "$NS" =~ $DNS ]] || { echo "::error::service-name y namespace son obligatorios con port-forward"; exit 1; }
+          [[ "$PORT" =~ ^[0-9]+$ ]] && (( PORT >= 1 && PORT <= 65535 )) || { echo "::error::service-port fuera de rango"; exit 1; }
+          [[ -n "$RG" && -n "$AKS" ]] || { echo "::error::aks-resource-group y aks-cluster-name son obligatorios con port-forward"; exit 1; }
+
+      - name: Checkout platform config
+        if: env.PF == 'true' && inputs.secrets-provider != 'none'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/platform-workflows
+          ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+          token: ${{ secrets.GH_TOKEN }}
+          path: .platform-config
+          persist-credentials: false
+          sparse-checkout: |
+            secrets-hv
+            secrets-kv
+
+      - name: Platform secrets · HashiCorp Vault
+        if: env.PF == 'true' && inputs.secrets-provider == 'hv'
+        uses: cvch29/platform-actions/shared/platform-secrets-hv@main
+        with:
+          app-config: ${{ inputs.app-config || github.event.repository.name }}
+          type: backend-ms
+          environment: ${{ inputs.environment == 'qa' && 'calidad' || 'desarrollo' }}
+          vault-url: ${{ vars.VAULT_URL }}
+          vault-prefix: ${{ vars.VAULT_PREFIX }}
+          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
+          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+
+      - name: Platform secrets · Key Vault
+        if: env.PF == 'true' && inputs.secrets-provider == 'kv'
+        uses: cvch29/platform-actions/shared/platform-secrets-kv@main
+        with:
+          app-config: ${{ inputs.app-config || github.event.repository.name }}
+          type: backend-ms
+          environment: ${{ inputs.environment == 'qa' && 'calidad' || 'desarrollo' }}
+          azure-auth-type: oidc
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          identities: ${{ vars.AZURE_GH_IDENTITIES }}
+          fail-on-missing: ${{ vars.KV_FAIL_ON_MISSING || 'false' }}
+
+      - name: Clean platform config
+        if: always() && env.PF == 'true' && inputs.secrets-provider != 'none'
+        run: rm -rf .platform-config
+
+      - name: Azure login
+        if: env.PF == 'true'
+        uses: cvch29/platform-actions/shared/platform-azure-login@main
+        with:
+          secrets-provider: ${{ inputs.secrets-provider }}
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          identities: ${{ vars.AZURE_GH_IDENTITIES }}
+
+      - name: AKS credentials
+        if: env.PF == 'true'
+        uses: cvch29/platform-actions/shared/aks-connect@main
+        with:
+          resource-group: ${{ inputs.aks-resource-group }}
+          cluster-name: ${{ inputs.aks-cluster-name }}
+
+      - name: Port-forward
+        id: pf
+        if: env.PF == 'true'
+        env:
+          NS: ${{ inputs.namespace }}
+          SVC: ${{ inputs.service-name }}
+          PORT: ${{ inputs.service-port }}
+        run: |
+          set -euo pipefail
+          nohup kubectl -n "$NS" port-forward "svc/$SVC" 18081:"$PORT" > "$RUNNER_TEMP/pf-dast.log" 2>&1 &
+          echo "pid=$!" >> "$GITHUB_OUTPUT"
+          CODE=000
+          for _ in $(seq 1 30); do
+            CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:18081/ || true)
+            [[ "$CODE" != "000" ]] && break
+            sleep 2
+          done
+          if [[ "$CODE" == "000" ]]; then
+            echo "::error::El port-forward a svc/$SVC:$PORT en $NS no respondió en 60 s"
+            cat "$RUNNER_TEMP/pf-dast.log" || true
+            exit 1
+          fi
+          echo "url=http://127.0.0.1:18081" >> "$GITHUB_OUTPUT"
 
       - name: DAST · ZAP
         id: zap
         if: vars.DAST_ENGINE == 'zap'
         uses: cvch29/platform-actions/security/dast-zap@main
         with:
-          target-url: ${{ inputs.target-url }}
+          target-url: ${{ steps.pf.outputs.url || inputs.target-url }}
           scan-type: ${{ inputs.scan-type }}
 
       - name: Upload ZAP report
@@ -82,3 +259,9 @@ jobs:
           client-id: ${{ vars.FORTIFY_FOD_CLIENT_ID }}
           client-secret: ${{ secrets.FORTIFY_FOD_CLIENT_SECRET }}
           release: ${{ vars.FORTIFY_FOD_RELEASE }}
+
+      - name: Stop port-forward
+        if: always() && steps.pf.outputs.pid != ''
+        env:
+          PID: ${{ steps.pf.outputs.pid }}
+        run: kill "$PID" 2>/dev/null || true
