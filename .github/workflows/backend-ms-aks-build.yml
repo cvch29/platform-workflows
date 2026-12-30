@@ -307,7 +307,6 @@ jobs:
         uses: cvch29/platform-actions/delivery/helm-validate@main
         with:
           service-name: ${{ inputs.service-name }}
-          service-values: helm/values.yaml
           environments: ${{ inputs.environments }}
           platform-charts-path: .platform-charts
           registry: ${{ inputs.registry || (inputs.config-environment == 'produccion' && vars.ACR_LOGIN_SERVER_PROD) || vars.ACR_LOGIN_SERVER }}
