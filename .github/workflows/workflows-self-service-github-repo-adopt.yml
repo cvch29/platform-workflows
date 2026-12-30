@@ -7,25 +7,27 @@ on:
         description: "Repositorio existente (sin owner)."
         type: string
         required: true
-      unidad:
-        description: "Unidad dueña. Valores: canales-digitales | canales-tradicionales | coe-ingenieria."
+      vertical:
+        description: "Vertical dueña (cp_vertical). Valores: tribu-canales-digitales | tribu-canales-tradicionales | tribu-datos | coe-ing-ia | coe-cloud."
         type: string
         required: true
-      equipo:
-        description: "Equipo dueño dentro de la unidad: squad o equipo del CoE (kebab-case)."
+      squad:
+        description: "Squad dueño (cp_squad). Excluyente con team."
         type: string
-        required: true
+        required: false
+        default: ""
+      team:
+        description: "Team dueño (cp_team). Excluyente con squad."
+        type: string
+        required: false
+        default: ""
       proyecto:
         description: "Proyecto (opcional, informativo; kebab-case). Vacío = sin proyecto."
         type: string
         required: false
         default: ""
-      dominio:
-        description: "Dominio del componente. Valores: backend-ms | backend-fun | backend-api | mobile | library | infra."
-        type: string
-        required: true
-      stack:
-        description: "Stack del dominio (backend-ms: java|nodejs|golang · backend-fun: python · backend-api: openapi · mobile: android|ios|react-native · library: maven|gradle|npm|android|ios · infra: terraform|none)."
+      technology:
+        description: "Technology (cp_technology), válida para el dominio del prefijo del nombre (ms-: java|nodejs|golang · fun-/fn-: python · api-: openapi · app-: android|ios|react-native · lib-: maven|gradle|npm|android|ios · iac-: terraform|none)."
         type: string
         required: true
       description:
@@ -71,21 +73,12 @@ jobs:
       - name: Validate inputs
         env:
           REPO: ${{ inputs.repository }}
-          DOMINIO: ${{ inputs.dominio }}
-          STACK: ${{ inputs.stack }}
+          SQUAD: ${{ inputs.squad }}
+          TEAM: ${{ inputs.team }}
         run: |
           set -euo pipefail
           [[ "$REPO" =~ ^[A-Za-z0-9_.-]{1,100}$ ]] || { echo "::error::repository inválido"; exit 1; }
-          case "$DOMINIO" in
-            backend-ms)  STACKS='java|nodejs|golang' ;;
-            backend-fun) STACKS='python' ;;
-            backend-api) STACKS='openapi' ;;
-            mobile)      STACKS='android|ios|react-native' ;;
-            library)     STACKS='maven|gradle|npm|android|ios' ;;
-            infra)       STACKS='terraform|none' ;;
-            *) echo "::error::dominio inválido"; exit 1 ;;
-          esac
-          [[ "$STACK" =~ ^($STACKS)$ ]] || { echo "::error::$STACK no es un stack válido para $DOMINIO ($STACKS)"; exit 1; }
+          [[ -n "$SQUAD" && -z "$TEAM" || -z "$SQUAD" && -n "$TEAM" ]] || { echo "::error::Indica squad o team (excluyentes)"; exit 1; }
 
       # - name: Token (administración del repo y equipos)
       #   id: token
@@ -122,14 +115,15 @@ jobs:
           trusted-dispatchers: ""
           requested-by: ${{ inputs.requested-by }}
 
-      - name: Resolver unidad / equipo
+      - name: Resolver vertical / squad o team
         id: owner
         uses: cvch29/platform-actions/self-service/ownership-resolve@main
         with:
           token: ${{ steps.token.outputs.token }}
           organization: ${{ needs.config.outputs.organization }}
-          unidad: ${{ inputs.unidad }}
-          equipo: ${{ inputs.equipo }}
+          vertical: ${{ inputs.vertical }}
+          squad: ${{ inputs.squad }}
+          team: ${{ inputs.team }}
 
       - name: Adoptar (propiedad, permisos, seguridad y CODEOWNERS)
         id: repo
@@ -141,11 +135,11 @@ jobs:
           repository: ${{ inputs.repository }}
           description: ${{ inputs.description }}
           visibility: ""
-          unidad: ${{ steps.owner.outputs.unidad }}
-          equipo: ${{ steps.owner.outputs.equipo }}
+          vertical: ${{ steps.owner.outputs.vertical }}
+          squad: ${{ inputs.squad }}
+          team: ${{ inputs.team }}
           proyecto: ${{ inputs.proyecto }}
-          dominio: ${{ inputs.dominio }}
-          stack: ${{ inputs.stack }}
+          technology: ${{ inputs.technology }}
           admin-team: ${{ needs.config.outputs.admin-team }}
           security-team: ${{ needs.config.outputs.security-team }}
           operator-team: ${{ needs.config.outputs.operator-team }}
@@ -173,7 +167,6 @@ jobs:
           token: ${{ steps.token.outputs.token }}
           organization: ${{ needs.config.outputs.organization }}
           repository: ${{ inputs.repository }}
-          dominio: ${{ inputs.dominio }}
           requester: ${{ steps.authz.outputs.requester }}
 
       - name: Resumen

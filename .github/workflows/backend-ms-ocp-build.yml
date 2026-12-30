@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       build-task:
-        description: "Task de build (java: goals y perfiles de Maven · nodejs: scripts npm · golang: build …), solo los que DevSecOps permite para el ambiente, la unidad y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista."
+        description: "Task de build (java: goals y perfiles de Maven · nodejs: scripts npm · golang: build …), solo los que DevSecOps permite para el ambiente, la vertical y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista."
         type: string
         required: false
         default: ""

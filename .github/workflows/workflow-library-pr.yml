@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       build-task:
-        description: "Task de build y pruebas (maven: goals · gradle y android: tasks · npm: scripts; ios: test -scheme <ios-scheme>), solo los que DevSecOps permite para el ambiente, la unidad y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista."
+        description: "Task de build y pruebas (maven: goals · gradle y android: tasks · npm: scripts; ios: test -scheme <ios-scheme>), solo los que DevSecOps permite para el ambiente, la vertical y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista."
         type: string
         required: false
         default: ""

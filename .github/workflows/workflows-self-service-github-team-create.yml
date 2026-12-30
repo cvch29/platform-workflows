@@ -3,12 +3,12 @@ name: workflows-self-service-github-team-create
 on:
   workflow_call:
     inputs:
-      unidad:
-        description: "Unidad (kebab-case, ej. canales-digitales)."
+      vertical:
+        description: "Vertical (cp_vertical, kebab-case, ej. tribu-canales-digitales)."
         type: string
         required: true
       team-role:
-        description: "Equipo de la unidad (<unidad>-<rol>). Valores: dev | dev-lt | qa."
+        description: "Equipo de la vertical (<vertical>-<rol>). Valores: dev | dev-lt | qa."
         type: string
         required: true
       description:
@@ -87,7 +87,7 @@ jobs:
         with:
           token: ${{ steps.token.outputs.token }}
           organization: ${{ needs.config.outputs.organization }}
-          unidad: ${{ inputs.unidad }}
+          vertical: ${{ inputs.vertical }}
           team-role: ${{ inputs.team-role }}
           operation: create
           users: ${{ inputs.members }}

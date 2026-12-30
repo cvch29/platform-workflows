@@ -17,7 +17,7 @@ on:
         required: false
         default: ""
       build-task:
-        description: "Tasks de Gradle del release, solo los que DevSecOps permite para el ambiente, la unidad y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista."
+        description: "Tasks de Gradle del release, solo los que DevSecOps permite para el ambiente, la vertical y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista."
         type: string
         required: false
         default: ""

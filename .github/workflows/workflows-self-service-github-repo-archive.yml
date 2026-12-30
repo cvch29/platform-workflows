@@ -85,7 +85,7 @@ jobs:
           organization: ${{ needs.config.outputs.organization }}
           repository: ${{ inputs.repository }}
 
-      - name: Autorizar (maintainer del equipo o de la unidad)
+      - name: Autorizar (maintainer del equipo o de la vertical)
         id: authz
         uses: cvch29/platform-actions/self-service/authorize@main
         with:

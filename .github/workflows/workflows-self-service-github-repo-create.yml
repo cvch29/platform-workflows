@@ -3,25 +3,31 @@ name: workflows-self-service-github-repo-create
 on:
   workflow_call:
     inputs:
-      unidad:
-        description: "Unidad dueña. Valores: canales-digitales | canales-tradicionales | coe-ingenieria."
+      vertical:
+        description: "Vertical dueña (cp_vertical). Valores: tribu-canales-digitales | tribu-canales-tradicionales | tribu-datos | coe-ing-ia | coe-cloud."
         type: string
         required: true
-      equipo:
-        description: "Equipo dueño dentro de la unidad: squad o equipo del CoE (kebab-case)."
+      squad:
+        description: "Squad dueño (cp_squad). Excluyente con team."
         type: string
-        required: true
+        required: false
+        default: ""
+      team:
+        description: "Team dueño (cp_team). Excluyente con squad."
+        type: string
+        required: false
+        default: ""
       proyecto:
         description: "Proyecto (opcional, informativo; kebab-case). Vacío = sin proyecto."
         type: string
         required: false
         default: ""
       dominio:
-        description: "Dominio del componente. Valores: backend-ms | backend-fun | backend-api | mobile | library | infra."
+        description: "Dominio del componente: define el prefijo del nombre. Valores: backend-ms (ms-) | backend-fun (fun-) | backend-api (api-) | mobile (app-) | library (lib-) | infra (iac-)."
         type: string
         required: true
-      stack:
-        description: "Stack del dominio (backend-ms: java|nodejs|golang · backend-fun: python · backend-api: openapi · mobile: android|ios|react-native · library: maven|gradle|npm|android|ios · infra: terraform|none)."
+      technology:
+        description: "Technology (cp_technology) del dominio (backend-ms: java|nodejs|golang · backend-fun: python · backend-api: openapi · mobile: android|ios|react-native · library: maven|gradle|npm|android|ios · infra: terraform|none)."
         type: string
         required: true
       name:
@@ -79,8 +85,8 @@ jobs:
     outputs:
       repository: ${{ steps.plan.outputs.repository }}
       template: ${{ steps.plan.outputs.template }}
-      unidad: ${{ steps.owner.outputs.unidad }}
-      equipo: ${{ steps.owner.outputs.equipo }}
+      vertical: ${{ steps.owner.outputs.vertical }}
+      grupo: ${{ steps.owner.outputs.grupo }}
       owner-team: ${{ steps.owner.outputs.dev-team }}
       requester: ${{ steps.authz.outputs.requester }}
     steps:
@@ -108,7 +114,7 @@ jobs:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           ORG: ${{ needs.config.outputs.organization }}
           DOMINIO: ${{ inputs.dominio }}
-          STACK: ${{ inputs.stack }}
+          STACK: ${{ inputs.technology }}
           NAME: ${{ inputs.name }}
           USE_TEMPLATE: ${{ inputs.use-template }}
           TEMPLATE_PREFIX: ${{ needs.config.outputs.template-prefix }}
@@ -117,14 +123,14 @@ jobs:
           github_api() { bash "$GITHUB_API_SH" "$@"; }
           case "$DOMINIO" in
             backend-ms)  PREFIX=ms;  STACKS='java|nodejs|golang' ;;
-            backend-fun) PREFIX=fn;  STACKS='python' ;;
+            backend-fun) PREFIX=fun; STACKS='python' ;;
             backend-api) PREFIX=api; STACKS='openapi' ;;
             mobile)      PREFIX=app; STACKS='android|ios|react-native' ;;
             library)     PREFIX=lib; STACKS='maven|gradle|npm|android|ios' ;;
             infra)       PREFIX=iac; STACKS='terraform|none' ;;
             *) echo "::error::dominio inválido"; exit 1 ;;
           esac
-          [[ "$STACK" =~ ^($STACKS)$ ]] || { echo "::error::$STACK no es un stack válido para $DOMINIO ($STACKS)"; exit 1; }
+          [[ "$STACK" =~ ^($STACKS)$ ]] || { echo "::error::$STACK no es una technology válida para $DOMINIO ($STACKS)"; exit 1; }
           [[ "$NAME" =~ ^[a-z][a-z0-9-]{1,40}[a-z0-9]$ ]] || { echo "::error::name inválido (kebab-case, 3-42)"; exit 1; }
           [[ "$NAME" != "$PREFIX"-* ]] || { echo "::error::No incluyas el prefijo $PREFIX- en name: se agrega solo"; exit 1; }
           REPO="$PREFIX-$NAME"; TEMPLATE=""
@@ -136,16 +142,17 @@ jobs:
           echo "repository=$REPO" >> "$GITHUB_OUTPUT"
           echo "template=$TEMPLATE" >> "$GITHUB_OUTPUT"
 
-      - name: Resolver unidad / equipo
+      - name: Resolver vertical / squad o team
         id: owner
         uses: cvch29/platform-actions/self-service/ownership-resolve@main
         with:
           token: ${{ steps.token.outputs.token }}
           organization: ${{ needs.config.outputs.organization }}
-          unidad: ${{ inputs.unidad }}
-          equipo: ${{ inputs.equipo }}
+          vertical: ${{ inputs.vertical }}
+          squad: ${{ inputs.squad }}
+          team: ${{ inputs.team }}
 
-      - name: Autorizar (miembro del equipo o maintainer de la unidad)
+      - name: Autorizar (equipo de plataforma)
         id: authz
         uses: cvch29/platform-actions/self-service/authorize@main
         with:
@@ -170,17 +177,17 @@ jobs:
         env:
           REPO: ${{ needs.authorize.outputs.repository }}
           TEMPLATE: ${{ needs.authorize.outputs.template }}
-          UNIDAD: ${{ needs.authorize.outputs.unidad }}
-          EQUIPO: ${{ needs.authorize.outputs.equipo }}
+          VERTICAL: ${{ needs.authorize.outputs.vertical }}
+          GRUPO: ${{ needs.authorize.outputs.grupo }}
           VISIBILITY: ${{ inputs.visibility }}
           DRY_RUN: ${{ inputs.dry-run }}
         run: |
           TITLE="Plan"; [[ "$DRY_RUN" != "true" ]] || TITLE="Plan (dry-run: no se crea nada)"
           {
             echo "### $TITLE"
-            echo "| Repositorio | Template | Unidad / equipo | Visibilidad |"
+            echo "| Repositorio | Template | Vertical / squad o team | Visibilidad |"
             echo "|---|---|---|---|"
-            echo "| $REPO | ${TEMPLATE:-vacío} | $UNIDAD / $EQUIPO | $VISIBILITY |"
+            echo "| $REPO | ${TEMPLATE:-vacío} | $VERTICAL / $GRUPO | $VISIBILITY |"
           } >> "$GITHUB_STEP_SUMMARY"
 
       # - name: Token (administración de repos y equipos)
@@ -214,8 +221,9 @@ jobs:
         with:
           token: ${{ steps.token.outputs.token }}
           organization: ${{ needs.config.outputs.organization }}
-          unidad: ${{ needs.authorize.outputs.unidad }}
-          equipo: ${{ needs.authorize.outputs.equipo }}
+          vertical: ${{ needs.authorize.outputs.vertical }}
+          squad: ${{ inputs.squad }}
+          team: ${{ inputs.team }}
 
       - name: Repositorio (propiedad, permisos, seguridad y CODEOWNERS)
         if: ${{ !inputs.dry-run }}
@@ -229,11 +237,11 @@ jobs:
           description: ${{ inputs.description }}
           visibility: ${{ inputs.visibility }}
           template-repository: ${{ needs.authorize.outputs.template }}
-          unidad: ${{ needs.authorize.outputs.unidad }}
-          equipo: ${{ needs.authorize.outputs.equipo }}
+          vertical: ${{ needs.authorize.outputs.vertical }}
+          squad: ${{ inputs.squad }}
+          team: ${{ inputs.team }}
           proyecto: ${{ inputs.proyecto }}
-          dominio: ${{ inputs.dominio }}
-          stack: ${{ inputs.stack }}
+          technology: ${{ inputs.technology }}
           admin-team: ${{ needs.config.outputs.admin-team }}
           security-team: ${{ needs.config.outputs.security-team }}
           operator-team: ${{ needs.config.outputs.operator-team }}

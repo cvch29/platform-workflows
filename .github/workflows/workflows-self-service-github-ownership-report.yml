@@ -58,38 +58,46 @@ jobs:
           mkdir -p report
           TEAMS=$(github_api --paginate "orgs/$ORG/teams?per_page=100" --jq '.[] | {slug, parent: (.parent.slug // "")}' | jq -s .)
           ACTIVE=$(github_api --paginate "orgs/$ORG/repos?type=all&per_page=100" --jq '.[] | select(.archived | not) | .name' | sort)
-          PROPS=$(github_api --paginate "orgs/$ORG/properties/values?per_page=100" --jq '.[] | {repo: .repository_name,
-                  unidad: ([.properties[] | select(.property_name == "unidad") | .value][0] // ""),
-                  equipo: ([.properties[] | select(.property_name == "equipo") | .value][0] // ""),
-                  dominio: ([.properties[] | select(.property_name == "dominio") | .value][0] // ""),
-                  stack: ([.properties[] | select(.property_name == "stack") | .value][0] // "")}' | jq -s .)
+          PROPS=$(github_api --paginate "orgs/$ORG/properties/values?per_page=100" --jq '.[] | (.properties | map({(.property_name): (.value // "")}) | add // {}) as $p | {repo: .repository_name,
+                  vertical: ($p.cp_vertical // ""), squad: ($p.cp_squad // ""), team: ($p.cp_team // ""), technology: ($p.cp_technology // ""),
+                  legacy: ([("unidad", "equipo", "dominio", "stack") as $k | select(($p[$k] // "") != "") | $k] | join("/"))}' | jq -s .)
           has_team() { jq -e --arg s "$1" 'any(.[]; .slug == $s)' <<<"$TEAMS" >/dev/null; }
+          dominio_of() {
+            case "$1" in
+              ms-*|mic-*) echo backend-ms ;; fn-*|fun-*) echo backend-fun ;; api-*) echo backend-api ;;
+              app-*) echo mobile ;; lib-*) echo library ;; db-*) echo database ;; iac-*) echo infra ;; *) echo - ;;
+            esac
+          }
           echo "tipo,objeto,hallazgo" > report/findings.csv
-          echo "repositorio,unidad,equipo,dominio,stack" > report/ownership.csv
-          UNIDADES=()
+          echo "repositorio,vertical,squad,team,technology,dominio" > report/ownership.csv
+          VERTICALES=()
           while read -r repo; do
             [[ -n "$repo" && "$repo" != platform-* && "$repo" != template-* && "$repo" != .github ]] || continue
-            read -r T S F K <<<"$(jq -r --arg r "$repo" '(map(select(.repo == $r))[0] // {}) | [.unidad, .equipo, .dominio, .stack] | map(if (. // "") == "" then "-" else . end) | join(" ")' <<<"$PROPS")"
-            echo "$repo,${T/#-/},${S/#-/},${F/#-/},${K/#-/}" >> report/ownership.csv
-            if [[ "$T" == "-" || "$S" == "-" ]]; then echo "repo,$repo,sin unidad/equipo (custom properties)" >> report/findings.csv; continue; fi
-            UNIDADES+=("$T")
+            read -r V SQ TM K L <<<"$(jq -r --arg r "$repo" '(map(select(.repo == $r))[0] // {}) | [.vertical, .squad, .team, .technology, .legacy] | map(if (. // "") == "" then "-" else . end) | join(" ")' <<<"$PROPS")"
+            D=$(dominio_of "$repo")
+            echo "$repo,${V/#-/},${SQ/#-/},${TM/#-/},${K/#-/},${D/#-/}" >> report/ownership.csv
+            [[ "$L" == "-" ]] || echo "repo,$repo,propiedades del modelo anterior ($L): borrar" >> report/findings.csv
+            [[ "$D" != "-" ]] || echo "repo,$repo,sin prefijo de dominio en el nombre" >> report/findings.csv
+            if [[ "$SQ" != "-" && "$TM" != "-" ]]; then echo "repo,$repo,cp_squad y cp_team a la vez (excluyentes)" >> report/findings.csv; fi
+            if [[ "$V" == "-" || ( "$SQ" == "-" && "$TM" == "-" ) ]]; then echo "repo,$repo,sin cp_vertical o sin cp_squad / cp_team" >> report/findings.csv; continue; fi
+            VERTICALES+=("$V")
           done <<<"$ACTIVE"
-          for T in $(printf '%s\n' "${UNIDADES[@]}" | sort -u); do
+          for V in $(printf '%s\n' "${VERTICALES[@]}" | sort -u); do
             for r in dev dev-lt qa; do
-              if ! has_team "$T-$r"; then echo "unidad,$T,falta el equipo $T-$r" >> report/findings.csv; continue; fi
-              N=$(github_api "orgs/$ORG/teams/$T-$r/members?per_page=100" --jq 'length')
-              (( N > 0 )) || echo "team,$T-$r,sin miembros" >> report/findings.csv
-              [[ "$r" != "dev-lt" ]] || (( N >= 2 )) || echo "team,$T-$r,menos de 2 líderes técnicos: sus propios PRs no se pueden aprobar" >> report/findings.csv
+              if ! has_team "$V-$r"; then echo "vertical,$V,falta el equipo $V-$r" >> report/findings.csv; continue; fi
+              N=$(github_api "orgs/$ORG/teams/$V-$r/members?per_page=100" --jq 'length')
+              (( N > 0 )) || echo "team,$V-$r,sin miembros" >> report/findings.csv
+              [[ "$r" != "dev-lt" ]] || (( N >= 2 )) || echo "team,$V-$r,menos de 2 líderes técnicos: sus propios PRs no se pueden aprobar" >> report/findings.csv
             done
           done
           for g in $GLOBAL_TEAMS; do has_team "$g" || echo "team,$g,no existe (equipo global)" >> report/findings.csv; done
           for t in $(jq -r '.[] | select(.parent != "" and (.slug | test("^(tribu|squad)-") | not)) | .slug' <<<"$TEAMS"); do echo "team,$t,equipo anidado: el modelo es plano" >> report/findings.csv; done
-          for t in $(jq -r '.[] | select(.slug | test("^(tribu|squad)-")) | .slug' <<<"$TEAMS"); do echo "team,$t,equipo jerárquico antiguo: migrar a <unidad>-dev/-dev-lt/-qa y eliminar" >> report/findings.csv; done
+          for t in $(jq -r '.[] | select(.slug | test("^(tribu|squad)-")) | .slug' <<<"$TEAMS"); do echo "team,$t,equipo jerárquico antiguo: migrar a <vertical>-dev/-dev-lt/-qa y eliminar" >> report/findings.csv; done
           N=$(( $(wc -l < report/findings.csv) - 1 ))
           {
-            echo "### Repositorios por unidad y equipo"
-            echo "| Unidad | Equipo | Repos |"; echo "|---|---|---|"
-            tail -n +2 report/ownership.csv | awk -F, '{k=($2==""?"(sin unidad)":$2) "|" ($3==""?"(sin equipo)":$3); n[k]++} END {for (k in n) {split(k,a,"|"); printf "| %s | %s | %d |\n", a[1], a[2], n[k]}}' | sort
+            echo "### Repositorios por vertical y squad o team"
+            echo "| Vertical | Squad o team | Repos |"; echo "|---|---|---|"
+            tail -n +2 report/ownership.csv | awk -F, '{g=($3!=""?$3:$4); k=($2==""?"(sin vertical)":$2) "|" (g==""?"(sin squad ni team)":g); n[k]++} END {for (k in n) {split(k,a,"|"); printf "| %s | %s | %d |\n", a[1], a[2], n[k]}}' | sort
             echo
             echo "### Gobierno de $ORG · $N hallazgo(s)"
             echo "| Tipo | Objeto | Hallazgo |"; echo "|---|---|---|"
