@@ -274,6 +274,7 @@ jobs:
           echo "Despliega: $D"
 
       - name: Helm deploy
+        id: helm
         if: steps.deployer.outputs.deployer == 'helm'
         uses: cvch29/platform-actions/delivery/helm-deploy@main
         with:
@@ -292,6 +293,16 @@ jobs:
           gitops-revision: ${{ steps.gitops.outputs.gitops-revision }}
           image-tag: ${{ inputs.image-tag }}
           trigger-sync: ${{ inputs.environment == 'prod' }}
+
+      - name: Deploy checks
+        if: ${{ !cancelled() && steps.deployer.outputs.deployer != '' }}
+        uses: cvch29/platform-actions/delivery/deploy-checks@main
+        with:
+          namespace: ${{ steps.helm.outputs.namespace || inputs.namespace }}
+          service-name: ${{ inputs.service-name }}
+          environment: ${{ inputs.environment }}
+          image-tag: ${{ inputs.image-tag }}
+          argocd-namespace: ${{ steps.deployer.outputs.deployer == 'argocd' && 'argocd' || '' }}
 
       - name: Smoke test
         id: karate
