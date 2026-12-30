@@ -91,8 +91,8 @@ jobs:
             done
           done
           for g in $GLOBAL_TEAMS; do has_team "$g" || echo "team,$g,no existe (equipo global)" >> report/findings.csv; done
-          for t in $(jq -r '.[] | select(.parent != "" and (.slug | test("^(tribu|squad)-") | not)) | .slug' <<<"$TEAMS"); do echo "team,$t,equipo anidado: el modelo es plano" >> report/findings.csv; done
-          for t in $(jq -r '.[] | select(.slug | test("^(tribu|squad)-")) | .slug' <<<"$TEAMS"); do echo "team,$t,equipo jerárquico antiguo: migrar a <vertical>-dev/-dev-lt/-qa y eliminar" >> report/findings.csv; done
+          for t in $(jq -r '.[] | select(.parent != "" and ((.slug | test("^(tribu|squad)-")) and (.slug | test("-(dev|dev-lt|qa)$") | not) | not)) | .slug' <<<"$TEAMS"); do echo "team,$t,equipo anidado: el modelo es plano" >> report/findings.csv; done
+          for t in $(jq -r '.[] | select((.slug | test("^(tribu|squad)-")) and (.slug | test("-(dev|dev-lt|qa)$") | not)) | .slug' <<<"$TEAMS"); do echo "team,$t,equipo jerárquico antiguo: migrar a <vertical>-dev/-dev-lt/-qa y eliminar" >> report/findings.csv; done
           N=$(( $(wc -l < report/findings.csv) - 1 ))
           {
             echo "### Repositorios por vertical y squad o team"
