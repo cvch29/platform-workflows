@@ -19,7 +19,7 @@ on:
         required: false
         default: ""
       openapi-file:
-        description: "OpenAPI del repo (ej. api/openapi.yaml) que ZAP usa si el servicio no publica el suyo. Vacío = api/openapi.yaml, .yml o .json si existe."
+        description: "OpenAPI del repo (ej. api/openapi.yml) que ZAP usa si el servicio no publica el suyo. Vacío = api/openapi.yml o api/openapi.json si existe."
         type: string
         required: false
         default: ""

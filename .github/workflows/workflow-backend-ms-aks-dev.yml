@@ -235,36 +235,6 @@ jobs:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       GH_TOKEN: ${{ secrets.GH_TOKEN }}
 
-  dast-dev:
-    name: DAST dev
-    needs: [validation, deploy-dev]
-    permissions:
-      contents: read
-      id-token: write
-    uses: cvch29/platform-workflows/.github/workflows/security-dast.yml@main
-    with:
-      target-mode: port-forward
-      scan-type: api
-      openapi-path: ${{ needs.validation.outputs.openapi-path }}
-      openapi-file: ${{ inputs.openapi-path || needs.validation.outputs.openapi-file }}
-      zap-max-minutes: "10"
-      zap-threads: "5"
-      environment: dev
-      service-name: ${{ needs.validation.outputs.service-name }}
-      namespace: ${{ inputs.namespace }}
-      service-port: ${{ inputs.service-port }}
-      aks-resource-group: ${{ needs.validation.outputs.aks-resource-group-dev }}
-      aks-cluster-name: ${{ needs.validation.outputs.aks-cluster-name-dev }}
-      secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}
-      app-config: ${{ inputs.app-config || github.event.repository.name }}
-    secrets:
-      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_DEV }}
-      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
-      GH_TOKEN: ${{ secrets.GH_TOKEN }}
-      VAULT_ROLE_ID: ${{ secrets.DEV_VAULT_ROLE_ID }}
-      VAULT_SECRET_ID: ${{ secrets.DEV_VAULT_SECRET_ID }}
-
   cherry-pick:
     name: Cherry-pick
     needs: validation

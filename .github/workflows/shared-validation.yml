@@ -202,7 +202,7 @@ on:
         description: "Variable con la que el servicio recibe el puerto (SERVER_PORT | QUARKUS_HTTP_PORT | PORT)."
         value: ${{ jobs.validation.outputs.port-env }}
       openapi-file:
-        description: "OpenAPI del repo (api/openapi.yaml, .yml o .json; vacío si no hay)."
+        description: "OpenAPI del repo (api/openapi.yml o api/openapi.json; vacío si no hay)."
         value: ${{ jobs.validation.outputs.openapi-file }}
 
 permissions:
@@ -535,6 +535,17 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Check YAML extensions
+        shell: bash
+        run: |
+          set -euo pipefail
+          BAD=$(find helm api apim e2e -type f -iname '*.yaml' 2>/dev/null | sort || true)
+          [[ -z "$BAD" ]] && exit 0
+          while IFS= read -r f; do
+            echo "::error file=$f::Renombra $f a ${f%.*}.yml: en helm/, api/, apim/ y e2e/ plataforma solo acepta .yml"
+          done <<< "$BAD"
+          exit 1
 
       - name: Service profile
         id: profile

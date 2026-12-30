@@ -17,7 +17,7 @@ on:
         type: string
         required: true
       platform-client-id:
-        description: "Client ID de la GitHub App de plataforma (lectura de contratos remotos de e2e/e2e.yaml)."
+        description: "Client ID de la GitHub App de plataforma (lectura de contratos remotos de e2e/e2e.yml)."
         type: string
         required: false
         default: ""
@@ -155,7 +155,7 @@ jobs:
 
       # - name: Token · contracts
       #   id: contracts-token
-      #   if: hashFiles('e2e/e2e.yaml', 'e2e/e2e.yml') != '' && inputs.platform-client-id != ''
+      #   if: hashFiles('e2e/e2e.yml') != '' && inputs.platform-client-id != ''
       #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
       #   with:
       #     client-id: ${{ inputs.platform-client-id }}
@@ -165,7 +165,7 @@ jobs:
 
       # - name: E2E with mocks
       #   id: e2e
-      #   if: hashFiles('e2e/e2e.yaml', 'e2e/e2e.yml') != ''
+      #   if: hashFiles('e2e/e2e.yml') != ''
       #   timeout-minutes: 20
       #   uses: cvch29/platform-actions/testing-automation/e2e-mocks@main
       #   with:

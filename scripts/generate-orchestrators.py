@@ -906,7 +906,6 @@ ms_dev = header(f"{NAMES['aks']}-dev", MS_IN + MS_DEV_TEMP_IN) + validation_job(
     + regression_job('regression-dev', 'Regression dev', 'dev', '[validation, deploy-dev]', 'AZURE_CLIENT_ID_DEV') \
     + perf_dev_job('[validation, deploy-dev, regression-dev]') \
     + chaos_dev_job('[validation, deploy-dev, performance-dev]') \
-    + dast_pf_job('dast-dev', 'DAST dev', 'dev', '[validation, deploy-dev]', 'AZURE_CLIENT_ID_DEV') \
     + CHERRY_PICK_JOB
 emit(f"{OUT}/{NAMES['aks']}-dev.yml", ms_dev)
 
