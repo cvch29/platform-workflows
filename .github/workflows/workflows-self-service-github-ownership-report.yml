@@ -60,7 +60,7 @@ jobs:
           ACTIVE=$(github_api --paginate "orgs/$ORG/repos?type=all&per_page=100" --jq '.[] | select(.archived | not) | .name' | sort)
           PROPS=$(github_api --paginate "orgs/$ORG/properties/values?per_page=100" --jq '.[] | (.properties | map({(.property_name): (.value // "")}) | add // {}) as $p | {repo: .repository_name,
                   vertical: ($p.cp_vertical // ""), squad: ($p.cp_squad // ""), team: ($p.cp_team // ""), technology: ($p.cp_technology // ""),
-                  legacy: ([("unidad", "equipo", "dominio", "stack") as $k | select(($p[$k] // "") != "") | $k] | join("/"))}' | jq -s .)
+                  legacy: ([("unidad", "equipo", "dominio", "stack", "proyecto", "sonar_quality_gate", "property_sonar_quality_gate") as $k | select(($p[$k] // "") != "") | $k] | join("/"))}' | jq -s .)
           has_team() { jq -e --arg s "$1" 'any(.[]; .slug == $s)' <<<"$TEAMS" >/dev/null; }
           dominio_of() {
             case "$1" in

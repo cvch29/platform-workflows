@@ -65,12 +65,30 @@ Un solo job, el único que lee `vars.*` y comprueba secretos. Recibe `workflow` 
 |---|---|
 | Custom properties | Primer paso, en todos los jobs: `shared/repo-properties` lee las custom properties del repo, las muestra en el summary y las expone como outputs (`properties` en JSON, `vertical`, `grupo`, `technology`, `dominio`). El dominio sale del prefijo del nombre del repo (`ms-`/`mic-` → `backend-ms`, `fun-`/`fn-` → `backend-fun`, `api-` → `backend-api`, `app-` → `mobile`, `lib-` → `library`) y debe coincidir con el orquestador llamado; `cp_technology` debe ser válida para ese dominio y los jobs la reciben como `needs.validation.outputs.stack`. La estrategia de ramas es siempre TBD: ya no existe la propiedad `branching` |
 | Contexto | Evento y rama por etapa (`main` en dev; `release/X.Y.Z` en qa), stack válido para el dominio → **ambiente** (`dev`, `qa`, `prod` o el del rollback), etiqueta `pr-N \| nightly-N \| manual-N`, versión esperada y hotfix (`release/X.Y.Z` con Z mayor que 0) |
-| Configuración | Sonar, ACR, AKS y Functions **del ambiente destino** (y de los tres), APIM, Firebase, **runner** (`RUNNER_LINUX`, `MACOS_RUNNER`), refs de repos de plataforma; falla si falta un secreto requerido por la familia |
+| Configuración | Un step común y uno por dominio, que corre solo si el dominio del repo lo necesita (ver *Configuración por dominio*). Los secretos faltantes se avisan con un warning, por ahora no bloqueante |
 | Ejecutor | `shared/actor-validate`: push → permiso write/maintain/admin; `workflow_dispatch`, prod y rollback → miembro de un equipo de la vertical dueña (`<vertical>-dev`, `-dev-lt` o `-qa`, desde la custom property `cp_vertical`), de `PLATFORM_OPERATOR_TEAM` (`operator-glb`) o de `PLATFORM_ADMIN_TEAM` (`devsecops-glb`); bots solo de `PIPELINE_TRUSTED_BOTS` o el de la App de pipelines (cherry-pick directo, merges automáticos), y nunca en prod/rollback; `schedule` = sistema |
 | Environments | Existe el GitHub Environment destino (release: `qa` y `release-approval`; prod: `prod` y `prod-approval`) |
 | Cambios | PR y dev: app / CI / docs (`changed-files`); dev sin cambios de app no construye |
 | Versión | dev `vX.Y.Z-dev.N` (X.Y.Z = la del CHANGELOG o, si ya se liberó, la siguiente según los commits desde su tag, igual que release-cut; N = número de run de `workflow-dev.yml`) · release `vX.Y.Z-rc.N` (versión de la rama `release/X.Y.Z` o `release/vX.Y.Z`; el pipeline agrega la `v` a los tags) · prod: `vX.Y.Z` (input `release-tag` o el tag del run) + **release readiness** (tag y Release pre-release de la App, rc de origen y, si se pide, integrado en `require-merged-to`) → `final-tag`, `rc-tag` |
 | PR | gitleaks (commits del PR; historial completo de noche/manual) · linters de `.github/` si cambió (también en dev) |
+
+#### Configuración por dominio
+
+La configuración del job `validation` está separada en steps: uno común y uno por dominio. Cada step específico tiene solo las variables y secretos de su dominio y se salta en los demás, así el log de un repo muestra solo lo que le aplica. El dominio es el de `steps.ctx.outputs.dominio`, que sale del prefijo del nombre del repo y ya está validado contra el orquestador.
+
+| Step | Corre en | Variables y secretos | Outputs |
+|---|---|---|---|
+| `Check secrets and vars` (`cfg`) | Todos | `RUNNER_LINUX`, `MACOS_RUNNER`, `SONAR_HOST_URL`, `PLATFORM_APP_CLIENT_ID`, `PLATFORM_TESTING_REF`, `PLATFORM_CHAOS_REF` · comprueba `GH_TOKEN`, `SONAR_TOKEN` (pr) y, según `SECRETS_PROVIDER`, Vault (`VAULT_URL`, `*_VAULT_ROLE_ID`, `*_VAULT_SECRET_ID`) o `AZURE_TENANT_ID` | `service-name`, `runner`, `macos-runner`, `sonar-host-url`, `sonar-project-key`, `platform-client-id`, `testing-ref`, `chaos-ref` |
+| `Check secrets · Azure` | `backend-*`, salvo pr, con `SECRETS_PROVIDER` distinto de `hv` | Comprueba `AZURE_SUBSCRIPTION_ID_NONPROD`, `AZURE_CLIENT_ID_CI` (no en `backend-api`), `AZURE_CLIENT_ID_DEV`, `AZURE_CLIENT_ID_QA` | — |
+| `Config · AKS` (`cfg-aks`) | `backend-ms`, `backend-fun` | `AKS_RESOURCE_GROUP_*`, `AKS_CLUSTER_NAME_*` (`DEV`, `QA`, `PROD`). `backend-fun` los usa para las pruebas de carga en qa | `aks-resource-group`, `aks-cluster-name` (del ambiente destino) y los de cada ambiente (`-dev`, `-qa`, `-prod`) |
+| `Config · backend-ms` (`cfg-ms`) | `backend-ms` | `ACR_LOGIN_SERVER`, `ACR_LOGIN_SERVER_PROD` (en prod, si existe), `PLATFORM_CHARTS_REF` | `registry`, `platform-charts-ref` |
+| `Config · backend-fun` (`cfg-fun`) | `backend-fun` | `FUNC_RESOURCE_GROUP_*` | `func-resource-group` (del ambiente destino) y los de cada ambiente |
+| `Config · backend-api` (`cfg-api`) | `backend-api` | `APIM_RESOURCE_GROUP`, `APIM_NAME_PREFIX` | `apim-resource-group`, `apim-name-prefix` |
+| `Config · mobile` (`cfg-mobile`) | `mobile` | `GCP_WIF_PROVIDER`, `GCP_FIREBASE_SERVICE_ACCOUNT`, `DYNATRACE_URL`, `DYNATRACE_DSSCLIENT_URL`, `DYNATRACE_DSSCLIENT_SHA256` | `gcp-wif-provider`, `gcp-service-account`, `dynatrace-url`, `dynatrace-dssclient-url`, `dynatrace-dssclient-sha256` |
+
+Los outputs del job conservan sus nombres (`needs.validation.outputs.registry`, `aks-cluster-name`…): los orquestadores no cambian. En un dominio que no usa un valor, su output queda vacío.
+
+Para agregar una variable de un dominio, se agrega en el `env:` de su step y en el bloque `outputs` del job apuntando a ese step (`steps.cfg-<dominio>.outputs.<nombre>`). Una variable que usan varios dominios va en el step común o en uno compartido como `Config · AKS`.
 
 Cambiar Sonar o el registro de artefactos (`ARTIFACT_*`) para toda la organización = cambiar una variable de org (o el default aquí).
 

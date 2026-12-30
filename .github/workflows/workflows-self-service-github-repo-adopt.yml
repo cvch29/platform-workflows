@@ -21,11 +21,6 @@ on:
         type: string
         required: false
         default: ""
-      proyecto:
-        description: "Proyecto (opcional, informativo; kebab-case). Vacío = sin proyecto."
-        type: string
-        required: false
-        default: ""
       technology:
         description: "Technology (cp_technology), válida para el dominio del prefijo del nombre (ms-: java|nodejs|golang · fun-/fn-: python · api-: openapi · app-: android|ios|react-native · lib-: maven|gradle|npm|android|ios · iac-: terraform|none)."
         type: string
@@ -138,7 +133,6 @@ jobs:
           vertical: ${{ steps.owner.outputs.vertical }}
           squad: ${{ inputs.squad }}
           team: ${{ inputs.team }}
-          proyecto: ${{ inputs.proyecto }}
           technology: ${{ inputs.technology }}
           admin-team: ${{ needs.config.outputs.admin-team }}
           security-team: ${{ needs.config.outputs.security-team }}

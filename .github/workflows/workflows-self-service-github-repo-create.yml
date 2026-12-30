@@ -17,11 +17,6 @@ on:
         type: string
         required: false
         default: ""
-      proyecto:
-        description: "Proyecto (opcional, informativo; kebab-case). Vacío = sin proyecto."
-        type: string
-        required: false
-        default: ""
       dominio:
         description: "Dominio del componente: define el prefijo del nombre. Valores: backend-ms (ms-) | backend-fun (fun-) | backend-api (api-) | mobile (app-) | library (lib-) | infra (iac-)."
         type: string
@@ -240,7 +235,6 @@ jobs:
           vertical: ${{ needs.authorize.outputs.vertical }}
           squad: ${{ inputs.squad }}
           team: ${{ inputs.team }}
-          proyecto: ${{ inputs.proyecto }}
           technology: ${{ inputs.technology }}
           admin-team: ${{ needs.config.outputs.admin-team }}
           security-team: ${{ needs.config.outputs.security-team }}
