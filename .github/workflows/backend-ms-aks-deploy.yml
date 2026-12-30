@@ -103,7 +103,8 @@ permissions:
 jobs:
   deploy:
     name: ${{ inputs.change-type == 'rollback' && 'Rollback' || 'Deploy' }} · ${{ inputs.environment }}
-    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
+    # runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
+    runs-on: sonar-01
     timeout-minutes: 45
     environment:
       name: ${{ inputs.environment }}
