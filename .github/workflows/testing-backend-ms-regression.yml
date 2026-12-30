@@ -116,8 +116,6 @@ jobs:
           app-config: ${{ inputs.app-config }}
           type: backend-ms
           environment: ${{ inputs.environment }}
-          platform-client-id: ${{ inputs.platform-client-id }}
-          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
           github-token: ${{ secrets.GH_TOKEN }}
           config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
           vault-url: ${{ vars.VAULT_URL }}

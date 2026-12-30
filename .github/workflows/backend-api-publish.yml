@@ -85,7 +85,7 @@ jobs:
           ENVIRONMENT: ${{ inputs.environment }}
         run: '[[ "$ENVIRONMENT" =~ ^(dev|qa|prod)$ ]] || { echo "::error::environment inválido"; exit 1; }'
 
-      - name: Checkout
+      - name: Checkout app
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -97,8 +97,6 @@ jobs:
           app-config: ${{ inputs.app-config }}
           type: ""
           environment: ${{ inputs.environment }}
-          platform-client-id: ""
-          private-key: ""
           github-token: ${{ secrets.GH_TOKEN }}
           config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
           vault-url: ${{ vars.VAULT_URL }}

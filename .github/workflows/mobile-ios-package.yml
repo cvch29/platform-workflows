@@ -152,18 +152,42 @@ jobs:
       has-crashlytics: ${{ inputs.crashlytics-app-id != '' && steps.ipa.outputs.dsyms-path != '' && steps.symbols.outputs.crashlytics == 'true' }}
       has-chaos: ${{ steps.chaos.outcome == 'success' }}
     steps:
-      - name: Validate inputs
+      - name: Validate pre-build
         env:
+          APP: ${{ inputs.app-config }}
+          CONFIG_ENV: ${{ inputs.config-environment }}
+          CONFIG_REF: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+          PROVIDER: ${{ inputs.secrets-provider }}
           RUNNER_LABEL: ${{ inputs.macos-runner }}
           CHAOS: ${{ inputs.chaos-build }}
           VN: ${{ inputs.version-name }}
           BN: ${{ inputs.build-number }}
         run: |
           set -euo pipefail
+          [[ -z "$APP" || ( "$APP" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$ && "$APP" != *..* ) ]] || { echo "::error::app-config inválido: '$APP'. Debe ser el nombre del archivo apps/<app-config>.yml sin extensión ni ruta: letras, números, guion medio, guion bajo o punto (por defecto, el nombre del repo)"; exit 1; }
+          [[ "$CONFIG_ENV" =~ ^(desarrollo|calidad|produccion)$ ]] || { echo "::error::config-environment debe ser desarrollo | calidad | produccion"; exit 1; }
+          [[ "$CONFIG_REF" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "::error::La variable PLATFORM_CONFIG_REF es inválida: '$CONFIG_REF'"; exit 1; }
+          [[ "$PROVIDER" =~ ^(hv|kv|none)$ ]] || { echo "::error::secrets-provider debe ser hv | kv | none"; exit 1; }
           [[ "$CHAOS" =~ ^(true|false)$ ]] || { echo "::error::chaos-build debe ser true o false"; exit 1; }
           [[ "$VN" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version-name debe ser X.Y.Z"; exit 1; }
           [[ "$BN" =~ ^[0-9]+$ ]] || { echo "::error::build-number debe ser entero"; exit 1; }
           [[ "$RUNNER_LABEL" =~ ^[A-Za-z0-9._-]{1,60}$ ]] || { echo "::error::macos-runner inválido"; exit 1; }
+
+      # - name: Token · platform
+      #   id: platform-token
+      #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      #   with:
+      #     client-id: ${{ inputs.platform-client-id }}
+      #     private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      #     owner: ${{ github.repository_owner }}
+      #     repositories: platform-workflows
+      #     permission-contents: read
+
+      - name: Token · platform
+        id: platform-token
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
 
       - name: Check build task
         id: task
@@ -174,17 +198,25 @@ jobs:
           environment: ${{ inputs.config-environment }}
           task: archive -scheme ${{ inputs.ios-scheme }}
 
-      - name: Checkout
+      - name: Checkout app
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: ${{ inputs.ref }}
 
-      - name: Validate secrets-provider
-        shell: bash
-        env:
-          PROVIDER: ${{ inputs.secrets-provider }}
-        run: '[[ "$PROVIDER" =~ ^(hv|kv|none)$ ]] || { echo "::error::secrets-provider debe ser hv | kv | none"; exit 1; }'
+      - name: Checkout platform config
+        if: inputs.app-config != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/platform-workflows
+          ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+          token: ${{ steps.platform-token.outputs.token }}
+          path: .platform-config
+          persist-credentials: false
+          sparse-checkout: |
+            env-vars
+            secrets-hv
+            secrets-kv
 
       - name: Platform config
         uses: cvch29/platform-actions/shared/platform-config@main
@@ -192,10 +224,6 @@ jobs:
           app-config: ${{ inputs.app-config }}
           type: mobile-ios
           environment: ${{ inputs.config-environment }}
-          platform-client-id: ${{ inputs.platform-client-id }}
-          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-          github-token: ${{ secrets.GH_TOKEN }}
-          config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
 
       - name: Platform secrets · HashiCorp Vault
         if: inputs.secrets-provider == 'hv'
@@ -204,10 +232,6 @@ jobs:
           app-config: ${{ inputs.app-config }}
           type: mobile-ios
           environment: ${{ inputs.config-environment }}
-          platform-client-id: ${{ inputs.platform-client-id }}
-          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-          github-token: ${{ secrets.GH_TOKEN }}
-          config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
           vault-url: ${{ vars.VAULT_URL }}
           vault-prefix: ${{ vars.VAULT_PREFIX }}
           vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
@@ -220,16 +244,16 @@ jobs:
           app-config: ${{ inputs.app-config }}
           type: mobile-ios
           environment: ${{ inputs.config-environment }}
-          platform-client-id: ${{ inputs.platform-client-id }}
-          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-          github-token: ${{ secrets.GH_TOKEN }}
-          config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
           azure-auth-type: oidc
           azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
           azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           azure-subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
           identities: ${{ vars.AZURE_GH_IDENTITIES }}
           fail-on-missing: ${{ vars.KV_FAIL_ON_MISSING || 'false' }}
+
+      - name: Clean platform config
+        if: always() && inputs.app-config != ''
+        run: rm -rf .platform-config
 
       - name: Artifact registry
         id: artifacts

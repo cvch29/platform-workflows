@@ -110,7 +110,7 @@ jobs:
       gateway-url: ${{ steps.publish.outputs.gateway-url }}
       revision: ${{ steps.publish.outputs.revision }}
     steps:
-      - name: Validate inputs
+      - name: Validate pre-deploy
         env:
           ENVIRONMENT: ${{ inputs.environment }}
           CHANGE: ${{ inputs.change-type }}
@@ -128,7 +128,7 @@ jobs:
           [[ "$VERSION" =~ $RE ]] || { echo "::error::Versión $VERSION no permitida en $ENVIRONMENT"; exit 1; }
           [[ -z "$REF" || "$REF" == "$VERSION" ]] || { echo "::error::ref debe ser el tag de la versión ($VERSION)"; exit 1; }
 
-      - name: Checkout
+      - name: Checkout app
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref && format('refs/tags/{0}', inputs.ref) || '' }}
@@ -141,8 +141,6 @@ jobs:
           app-config: ${{ inputs.app-config }}
           type: ""
           environment: ${{ inputs.environment }}
-          platform-client-id: ""
-          private-key: ""
           github-token: ${{ secrets.GH_TOKEN }}
           config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
           vault-url: ${{ vars.VAULT_URL }}

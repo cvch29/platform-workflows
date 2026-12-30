@@ -86,7 +86,7 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       artifact: ${{ steps.v.outputs.artifact }}
     steps:
-      - name: Validate inputs
+      - name: Validate pre-build
         id: v
         env:
           WORKFLOW: ${{ inputs.workflow }}
@@ -105,7 +105,7 @@ jobs:
           V="${TAG#v}"
           { echo "version=$V"; echo "artifact=library-$V"; echo "cache=$CACHE"; echo "days=$DAYS"; echo "stage=$RUNNER_TEMP/platform-stage"; } >> "$GITHUB_OUTPUT"
 
-      - name: Checkout
+      - name: Checkout app
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.workflow == 'prod' && inputs.tag || github.sha }}

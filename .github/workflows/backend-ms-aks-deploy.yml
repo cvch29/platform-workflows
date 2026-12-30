@@ -120,18 +120,40 @@ jobs:
     outputs:
       gitops-revision: ${{ steps.gitops.outputs.gitops-revision }}
     steps:
-      - name: Validate inputs
+      - name: Validate pre-deploy
         env:
+          APP: ${{ inputs.app-config }}
+          CONFIG_REF: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+          PROVIDER: ${{ inputs.secrets-provider }}
           ENVIRONMENT: ${{ inputs.environment }}
           NS: ${{ inputs.namespace }}
           PORT: ${{ inputs.service-port }}
           MODE: ${{ vars.DEPLOY_MODE || 'helm' }}
         run: |
           set -euo pipefail
+          [[ -z "$APP" || ( "$APP" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$ && "$APP" != *..* ) ]] || { echo "::error::app-config inválido: '$APP'. Debe ser el nombre del archivo apps/<app-config>.yml sin extensión ni ruta: letras, números, guion medio, guion bajo o punto (por defecto, el nombre del repo)"; exit 1; }
+          [[ "$CONFIG_REF" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "::error::La variable PLATFORM_CONFIG_REF es inválida: '$CONFIG_REF'"; exit 1; }
+          [[ "$PROVIDER" =~ ^(hv|kv|none)$ ]] || { echo "::error::secrets-provider debe ser hv | kv | none"; exit 1; }
           [[ "$ENVIRONMENT" =~ ^(dev|qa|prod)$ ]] || { echo "::error::environment debe ser dev|qa|prod"; exit 1; }
           [[ "$MODE" =~ ^(helm|gitops)$ ]] || { echo "::error::La variable DEPLOY_MODE debe ser helm|gitops (valor: '$MODE')"; exit 1; }
           [[ "$NS" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || { echo "::error::namespace inválido"; exit 1; }
           (( PORT >= 1 && PORT <= 65535 )) || { echo "::error::service-port fuera de rango"; exit 1; }
+
+      # - name: Token · platform
+      #   id: platform-token
+      #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      #   with:
+      #     client-id: ${{ inputs.platform-client-id }}
+      #     private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      #     owner: ${{ github.repository_owner }}
+      #     repositories: platform-workflows,platform-charts,platform-testing-automation,${{ github.event.repository.name }}
+      #     permission-contents: read
+
+      - name: Token · platform
+        id: platform-token
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
 
       # - name: Token · GitOps
       #   id: gitops-token
@@ -149,11 +171,19 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
         run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
 
-      - name: Validate secrets-provider
-        shell: bash
-        env:
-          PROVIDER: ${{ inputs.secrets-provider }}
-        run: '[[ "$PROVIDER" =~ ^(hv|kv|none)$ ]] || { echo "::error::secrets-provider debe ser hv | kv | none"; exit 1; }'
+      - name: Checkout platform config
+        if: inputs.app-config != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/platform-workflows
+          ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+          token: ${{ steps.platform-token.outputs.token }}
+          path: .platform-config
+          persist-credentials: false
+          sparse-checkout: |
+            env-vars
+            secrets-hv
+            secrets-kv
 
       - name: Platform config
         uses: cvch29/platform-actions/shared/platform-config@main
@@ -161,10 +191,6 @@ jobs:
           app-config: ${{ inputs.app-config }}
           type: backend-ms
           environment: ${{ env.CONFIG_ENVIRONMENT }}
-          platform-client-id: ${{ inputs.platform-client-id }}
-          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-          github-token: ${{ secrets.GH_TOKEN }}
-          config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
 
       - name: Platform secrets · HashiCorp Vault
         if: inputs.secrets-provider == 'hv'
@@ -173,10 +199,6 @@ jobs:
           app-config: ${{ inputs.app-config }}
           type: backend-ms
           environment: ${{ env.CONFIG_ENVIRONMENT }}
-          platform-client-id: ${{ inputs.platform-client-id }}
-          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-          github-token: ${{ secrets.GH_TOKEN }}
-          config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
           vault-url: ${{ vars.VAULT_URL }}
           vault-prefix: ${{ vars.VAULT_PREFIX }}
           vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
@@ -189,16 +211,16 @@ jobs:
           app-config: ${{ inputs.app-config }}
           type: backend-ms
           environment: ${{ env.CONFIG_ENVIRONMENT }}
-          platform-client-id: ${{ inputs.platform-client-id }}
-          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-          github-token: ${{ secrets.GH_TOKEN }}
-          config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
           azure-auth-type: oidc
           azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
           azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           azure-subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
           identities: ${{ vars.AZURE_GH_IDENTITIES }}
           fail-on-missing: ${{ vars.KV_FAIL_ON_MISSING || 'false' }}
+
+      - name: Clean platform config
+        if: always() && inputs.app-config != ''
+        run: rm -rf .platform-config
 
       - name: Azure login
         uses: cvch29/platform-actions/shared/platform-azure-login@main
@@ -251,24 +273,6 @@ jobs:
           echo "deployer=$D" >> "$GITHUB_OUTPUT"
           echo "Despliega: $D"
 
-      # - name: Token · charts y servicio
-      #   id: helm-token
-      #   if: steps.deployer.outputs.deployer == 'helm'
-      #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-      #   with:
-      #     client-id: ${{ inputs.platform-client-id }}
-      #     private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-      #     owner: ${{ github.repository_owner }}
-      #     repositories: platform-charts,${{ github.event.repository.name }}
-      #     permission-contents: read
-
-      - name: Token · charts y servicio
-        id: helm-token
-        if: steps.deployer.outputs.deployer == 'helm'
-        env:
-          GH_TOKEN: ${{ secrets.GH_TOKEN }}
-        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
-
       - name: Helm deploy
         if: steps.deployer.outputs.deployer == 'helm'
         uses: cvch29/platform-actions/delivery/helm-deploy@main
@@ -276,7 +280,7 @@ jobs:
           gitops-path: .platform-gitops-aks
           environment: ${{ inputs.environment }}
           service-name: ${{ inputs.service-name }}
-          token: ${{ steps.helm-token.outputs.token }}
+          token: ${{ steps.platform-token.outputs.token }}
 
       - name: Argo CD sync
         if: steps.deployer.outputs.deployer == 'argocd'
@@ -288,24 +292,6 @@ jobs:
           gitops-revision: ${{ steps.gitops.outputs.gitops-revision }}
           image-tag: ${{ inputs.image-tag }}
           trigger-sync: ${{ inputs.environment == 'prod' }}
-
-      # - name: Token · testing repo
-      #   id: testing-token
-      #   if: inputs.run-smoke
-      #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-      #   with:
-      #     client-id: ${{ inputs.platform-client-id }}
-      #     private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-      #     owner: ${{ github.repository_owner }}
-      #     repositories: platform-testing-automation
-      #     permission-contents: read
-
-      - name: Token · testing repo
-        id: testing-token
-        if: inputs.run-smoke
-        env:
-          GH_TOKEN: ${{ secrets.GH_TOKEN }}
-        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
 
       - name: Smoke test
         id: karate
@@ -320,7 +306,7 @@ jobs:
           service-port: ${{ inputs.service-port }}
           testing-repository: ${{ github.repository_owner }}/platform-testing-automation
           testing-ref: ${{ inputs.testing-ref }}
-          repo-token: ${{ steps.testing-token.outputs.token }}
+          repo-token: ${{ steps.platform-token.outputs.token }}
 
       - name: Upload Karate reports
         if: ${{ !cancelled() && steps.karate.outputs.reports-artifact-path != '' }}

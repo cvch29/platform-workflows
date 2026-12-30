@@ -102,24 +102,54 @@ jobs:
     outputs:
       url: ""
     steps:
-      - name: Validate inputs
+      - name: Validate pre-deploy
         env:
+          APP: ${{ inputs.app-config }}
+          CONFIG_REF: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+          PROVIDER: ${{ inputs.secrets-provider }}
           ENVIRONMENT: ${{ inputs.environment }}
           CHANGE: ${{ inputs.change-type }}
           NAMESPACE: ${{ inputs.namespace }}
           IMAGE_TAG: ${{ inputs.image-tag }}
         run: |
           set -euo pipefail
+          [[ -z "$APP" || ( "$APP" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$ && "$APP" != *..* ) ]] || { echo "::error::app-config inválido: '$APP'. Debe ser el nombre del archivo apps/<app-config>.yml sin extensión ni ruta: letras, números, guion medio, guion bajo o punto (por defecto, el nombre del repo)"; exit 1; }
+          [[ "$CONFIG_REF" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "::error::La variable PLATFORM_CONFIG_REF es inválida: '$CONFIG_REF'"; exit 1; }
+          [[ "$PROVIDER" =~ ^(hv|kv|none)$ ]] || { echo "::error::secrets-provider debe ser hv | kv | none"; exit 1; }
           [[ "$ENVIRONMENT" =~ ^(dev|qa|prod)$ ]] || { echo "::error::environment debe ser dev|qa|prod"; exit 1; }
           [[ "$CHANGE" =~ ^(deploy|rollback)$ ]] || { echo "::error::change-type debe ser deploy|rollback"; exit 1; }
           [[ "$NAMESPACE" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || { echo "::error::namespace inválido"; exit 1; }
           [[ "$IMAGE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(dev|rc)\.[0-9]+)?$ ]] || { echo "::error::image-tag inválido: '$IMAGE_TAG'"; exit 1; }
 
-      - name: Validate secrets-provider
-        shell: bash
+      # - name: Token · platform
+      #   id: platform-token
+      #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      #   with:
+      #     client-id: ${{ inputs.platform-client-id }}
+      #     private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      #     owner: ${{ github.repository_owner }}
+      #     repositories: platform-workflows
+      #     permission-contents: read
+
+      - name: Token · platform
+        id: platform-token
         env:
-          PROVIDER: ${{ inputs.secrets-provider }}
-        run: '[[ "$PROVIDER" =~ ^(hv|kv|none)$ ]] || { echo "::error::secrets-provider debe ser hv | kv | none"; exit 1; }'
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout platform config
+        if: inputs.app-config != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/platform-workflows
+          ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+          token: ${{ steps.platform-token.outputs.token }}
+          path: .platform-config
+          persist-credentials: false
+          sparse-checkout: |
+            env-vars
+            secrets-hv
+            secrets-kv
 
       - name: Platform config
         uses: cvch29/platform-actions/shared/platform-config@main
@@ -127,10 +157,6 @@ jobs:
           app-config: ${{ inputs.app-config }}
           type: backend-ms
           environment: ${{ env.CONFIG_ENVIRONMENT }}
-          platform-client-id: ${{ inputs.platform-client-id }}
-          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-          github-token: ${{ secrets.GH_TOKEN }}
-          config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
 
       - name: Platform secrets · HashiCorp Vault
         if: inputs.secrets-provider == 'hv'
@@ -139,10 +165,6 @@ jobs:
           app-config: ${{ inputs.app-config }}
           type: backend-ms
           environment: ${{ env.CONFIG_ENVIRONMENT }}
-          platform-client-id: ${{ inputs.platform-client-id }}
-          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-          github-token: ${{ secrets.GH_TOKEN }}
-          config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
           vault-url: ${{ vars.VAULT_URL }}
           vault-prefix: ${{ vars.VAULT_PREFIX }}
           vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
@@ -155,16 +177,16 @@ jobs:
           app-config: ${{ inputs.app-config }}
           type: backend-ms
           environment: ${{ env.CONFIG_ENVIRONMENT }}
-          platform-client-id: ${{ inputs.platform-client-id }}
-          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-          github-token: ${{ secrets.GH_TOKEN }}
-          config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
           azure-auth-type: oidc
           azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
           azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           azure-subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
           identities: ${{ vars.AZURE_GH_IDENTITIES }}
           fail-on-missing: ${{ vars.KV_FAIL_ON_MISSING || 'false' }}
+
+      - name: Clean platform config
+        if: always() && inputs.app-config != ''
+        run: rm -rf .platform-config
 
       - name: OCP deploy
         env:

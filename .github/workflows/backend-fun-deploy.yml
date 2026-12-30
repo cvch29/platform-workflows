@@ -111,7 +111,7 @@ jobs:
     outputs:
       url: ${{ steps.url.outputs.url }}
     steps:
-      - name: Validate inputs
+      - name: Validate pre-deploy
         env:
           ENVIRONMENT: ${{ inputs.environment }}
           SOURCE: ${{ inputs.package-source }}
@@ -192,8 +192,6 @@ jobs:
           app-config: ${{ inputs.app-config }}
           type: backend-fun
           environment: ${{ inputs.environment }}
-          platform-client-id: ${{ inputs.platform-client-id }}
-          private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
           github-token: ${{ secrets.GH_TOKEN }}
           config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
           vault-url: ${{ vars.VAULT_URL }}
