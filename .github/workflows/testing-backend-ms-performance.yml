@@ -111,19 +111,37 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
         run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
 
-      - name: Azure login
-        uses: cvch29/platform-actions/shared/platform-azure-login@main
+      - name: Checkout platform config
+        if: inputs.secrets-provider == 'hv'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          secrets-provider: ${{ inputs.secrets-provider }}
-          app-config: ${{ inputs.app-config }}
+          repository: ${{ github.repository_owner }}/platform-workflows
+          ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+          token: ${{ secrets.GH_TOKEN }}
+          path: .platform-config
+          persist-credentials: false
+          sparse-checkout: secrets-hv
+
+      - name: Platform secrets · HashiCorp Vault
+        if: inputs.secrets-provider == 'hv'
+        uses: cvch29/platform-actions/shared/platform-secrets-hv@main
+        with:
+          app-config: ${{ inputs.app-config || github.event.repository.name }}
           type: backend-ms
-          environment: qa
-          github-token: ${{ secrets.GH_TOKEN }}
-          config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+          environment: calidad
           vault-url: ${{ vars.VAULT_URL }}
           vault-prefix: ${{ vars.VAULT_PREFIX }}
           vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
           vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+
+      - name: Clean platform config
+        if: always() && inputs.secrets-provider == 'hv'
+        run: rm -rf .platform-config
+
+      - name: Azure login
+        uses: cvch29/platform-actions/shared/platform-azure-login@main
+        with:
+          secrets-provider: ${{ inputs.secrets-provider }}
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}

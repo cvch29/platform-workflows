@@ -87,8 +87,16 @@ jobs:
       - name: Validate inputs
         env:
           ENVIRONMENT: ${{ inputs.environment }}
+          URL: ${{ inputs.base-url }}
+          FN: ${{ inputs.function-app }}
+          RG: ${{ inputs.function-resource-group }}
+          PROVIDER: ${{ inputs.secrets-provider }}
         run: |
+          set -euo pipefail
           [[ "$ENVIRONMENT" =~ ^(dev|qa)$ ]] || { echo "::error::La regresión corre solo en dev|qa"; exit 1; }
+          [[ "$URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/.*)?$ ]] || { echo "::error::base-url debe ser https (output url del deploy). Valor: '$URL'"; exit 1; }
+          [[ "$PROVIDER" =~ ^(hv|kv|none)$ ]] || { echo "::error::secrets-provider debe ser hv | kv | none"; exit 1; }
+          [[ -z "$FN" || -n "$RG" ]] || { echo "::error::function-app '$FN' necesita function-resource-group"; exit 1; }
 
       # - name: Token · testing repo
       #   id: token
@@ -106,20 +114,38 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
         run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
 
+      - name: Checkout platform config
+        if: inputs.secrets-provider == 'hv' && inputs.function-app != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/platform-workflows
+          ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+          token: ${{ secrets.GH_TOKEN }}
+          path: .platform-config
+          persist-credentials: false
+          sparse-checkout: secrets-hv
+
+      - name: Platform secrets · HashiCorp Vault
+        if: inputs.secrets-provider == 'hv' && inputs.function-app != ''
+        uses: cvch29/platform-actions/shared/platform-secrets-hv@main
+        with:
+          app-config: ${{ inputs.app-config || github.event.repository.name }}
+          type: backend-fun
+          environment: ${{ inputs.environment == 'qa' && 'calidad' || 'desarrollo' }}
+          vault-url: ${{ vars.VAULT_URL }}
+          vault-prefix: ${{ vars.VAULT_PREFIX }}
+          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
+          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+
+      - name: Clean platform config
+        if: always() && inputs.secrets-provider == 'hv' && inputs.function-app != ''
+        run: rm -rf .platform-config
+
       - name: Azure login
         if: inputs.function-app != ''
         uses: cvch29/platform-actions/shared/platform-azure-login@main
         with:
           secrets-provider: ${{ inputs.secrets-provider }}
-          app-config: ${{ inputs.app-config }}
-          type: backend-fun
-          environment: ${{ inputs.environment }}
-          github-token: ${{ secrets.GH_TOKEN }}
-          config-ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
-          vault-url: ${{ vars.VAULT_URL }}
-          vault-prefix: ${{ vars.VAULT_PREFIX }}
-          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
-          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
