@@ -93,7 +93,6 @@ jobs:
       ios-scheme: ${{ inputs.ios-scheme }}
       macos-runner: ${{ needs.validation.outputs.macos-runner }}
       ref: ${{ needs.validation.outputs.final-tag }}
-      certified-tag: ${{ needs.validation.outputs.rc-tag }}
       app-config: ${{ inputs.app-config || github.event.repository.name }}
       config-environment: produccion
       secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}

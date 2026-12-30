@@ -16,7 +16,7 @@ on:
         type: string
         required: true
       assets-artifact:
-        description: "Patrón de artifacts del run (ej. mobile-*) cuyos archivos reemplazan a los del Release final (prod compila: binarios y build-info de prod). Vacío = no toca los assets."
+        description: "Patrón de artifacts del run (ej. mobile-*) cuyos archivos reemplazan a los del Release final (prod compila: binarios y SHA256SUMS de prod). Vacío = no toca los assets."
         type: string
         required: false
         default: ""

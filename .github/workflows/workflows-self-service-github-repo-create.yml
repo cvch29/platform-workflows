@@ -282,7 +282,7 @@ jobs:
             echo "- Habilitar el repo en los secrets/vars de organización de la plataforma (\"selected repositories\")."
             [[ -z "$CONFIG_PR" ]] || echo "- Completar variables y secretos de plataforma en \`apps/<repo>.yml\` (env-vars, secrets-hv, secrets-kv): $CONFIG_PR"
             case "$DOMINIO" in
-              backend-ms)  echo "- Registrar el servicio en platform-gitops-aks: \`envs/<env>/<servicio>/{app.yaml,values.yaml}\` y su namespace en el AppProject." ;;
+              backend-ms)  echo "- Registrar el servicio en platform-gitops-aks: \`envs/<env>/<servicio>/{app.yml,values.yml}\` y su namespace en el AppProject." ;;
               backend-fun) echo "- Crear las Function Apps \`func-<servicio>-{dev,qa,prod}\` (slot \`staging\` en prod) y sus federated credentials." ;;
               mobile)      echo "- Registrar la app en Firebase / Play Console / App Store Connect y cargar los secretos de firma." ;;
             esac

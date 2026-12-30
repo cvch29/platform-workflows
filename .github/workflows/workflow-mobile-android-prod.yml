@@ -91,7 +91,6 @@ jobs:
       crashlytics-app-id: ${{ inputs.crashlytics != 'false' && (inputs.firebase-app-id-android || needs.validation.outputs.firebase-app-id-android) || '' }}
       ref: ${{ needs.validation.outputs.final-tag }}
       build-task: ${{ inputs.build-task }}
-      certified-tag: ${{ needs.validation.outputs.rc-tag }}
       app-config: ${{ inputs.app-config || github.event.repository.name }}
       config-environment: produccion
       secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}

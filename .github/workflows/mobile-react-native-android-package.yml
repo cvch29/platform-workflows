@@ -21,11 +21,6 @@ on:
         type: string
         required: false
         default: ""
-      certified-tag:
-        description: "Solo prod (obligatorio): rc certificado por QA (vX.Y.Z-rc.N). El job falla si se compiló con otro task."
-        type: string
-        required: false
-        default: ""
       ref:
         description: "Ref a compilar (prod: tag vX.Y.Z certificado por QA). Vacío = el commit del run."
         type: string
@@ -97,7 +92,7 @@ on:
         description: "applicationId leído del APK."
         value: ${{ jobs.package.outputs.bundle-id }}
       artifact:
-        description: "Artifact con AAB, APK y build-info-android.json."
+        description: "Artifact con AAB, APK y SHA256SUMS-android."
         value: ${{ jobs.package.outputs.artifact }}
       has-dynatrace:
         description: "true si hay símbolos para Dynatrace en el artifact symbols-android."
@@ -144,8 +139,6 @@ jobs:
           stack: android
           environment: ${{ inputs.config-environment }}
           task: ${{ inputs.build-task }}
-          certified-tag: ${{ inputs.certified-tag }}
-          certified-file: build-info-android.json
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -248,11 +241,8 @@ jobs:
 
       - name: Package binaries
         env:
-          VN: ${{ inputs.version-name }}
-          BN: ${{ inputs.build-number }}
           BID: ${{ steps.aab.outputs.application-id }}
           EXPECTED_BID: ${{ inputs.bundle-id }}
-          TASK: ${{ steps.aab.outputs.build-task }}
           AAB: ${{ steps.aab.outputs.aab-path }}
           APK: ${{ steps.aab.outputs.apk-path }}
         run: |
@@ -260,8 +250,6 @@ jobs:
           [[ -z "$EXPECTED_BID" || "$EXPECTED_BID" == "$BID" ]] || { echo "::error::El APK tiene applicationId $BID y se esperaba $EXPECTED_BID"; exit 1; }
           mkdir -p mobile-dist
           cp "$AAB" mobile-dist/app-release.aab; cp "$APK" mobile-dist/app-release.apk
-          jq -n --arg v "$VN" --arg b "$BN" --arg id "$BID" --arg sha "$GITHUB_SHA" --arg task "$TASK" \
-            '{platform:"android", versionName:$v, buildNumber:$b, bundleId:$id, commit:$sha, buildTask:$task}' > mobile-dist/build-info-android.json
           (cd mobile-dist && shasum -a 256 -- * > SHA256SUMS-android)
 
       - name: Provenance

@@ -41,55 +41,9 @@ jobs:
       reason: ${{ inputs.reason }}
     secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
 
-  resolve:
-    name: Resolve prod build
-    needs: validation
-    runs-on: ${{ needs.validation.outputs.runner }}
-    timeout-minutes: 3
-    permissions:
-      contents: read
-    outputs:
-      build-number: ${{ steps.r.outputs.build }}
-      bundle-id: ${{ steps.r.outputs.bundle-id }}
-    steps:
-      # - name: Token · read release
-      #   id: read-token
-      #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-      #   with:
-      #     client-id: ${{ needs.validation.outputs.platform-client-id }}
-      #     private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-      #     owner: ${{ github.repository_owner }}
-      #     repositories: ${{ github.event.repository.name }}
-      #     permission-contents: read
-
-      - name: Token · read release
-        id: read-token
-        env:
-          GH_TOKEN: ${{ secrets.GH_TOKEN }}
-        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
-
-      - name: GitHub API client
-        uses: cvch29/platform-actions/shared/github-api@main
-
-      - name: Read prod build info
-        id: r
-        env:
-          GH_TOKEN: ${{ steps.read-token.outputs.token }}
-          VERSION: ${{ inputs.version }}
-          PLATFORM: ios
-          REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version debe ser X.Y.Z"; exit 1; }
-          [[ "$PLATFORM" =~ ^(android|ios)$ ]] || { echo "::error::platform inválida"; exit 1; }
-          github_api() { bash "$GITHUB_API_SH" "$@"; }
-          github_api release download "v$VERSION" --repo "$REPO" --pattern "build-info-$PLATFORM.json" --dir bi
-          jq -r '"build=\(.buildNumber)", "bundle-id=\(.bundleId // "")"' "bi/build-info-$PLATFORM.json" >> "$GITHUB_OUTPUT"
-          echo "### Halt $PLATFORM v$VERSION" >> "$GITHUB_STEP_SUMMARY"
-
   approval:
     name: Approval
-    needs: [validation, resolve]
+    needs: validation
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment:
@@ -104,7 +58,7 @@ jobs:
 
   rollback-ios:
     name: Rollback ios (halt rollout)
-    needs: [validation, resolve, approval]
+    needs: [validation, approval]
     permissions:
       contents: read
       id-token: write
@@ -115,7 +69,6 @@ jobs:
       service-name: ${{ needs.validation.outputs.service-name }}
       bundle-id: ${{ inputs.ios-bundle-id }}
       version-name: ${{ inputs.version }}
-      build-number: ${{ needs.resolve.outputs.build-number }}
     secrets:
       APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
       APPSTORE_API_ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}

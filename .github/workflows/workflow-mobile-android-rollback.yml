@@ -17,7 +17,7 @@ on:
         required: false
         default: ""
       android-package:
-        description: "applicationId Android. Vacío = el de build-info-android.json del Release."
+        description: "applicationId Android. Vacío = el del APK adjunto al Release."
         type: string
         required: false
         default: ""
@@ -45,7 +45,7 @@ jobs:
     name: Resolve prod build
     needs: validation
     runs-on: ${{ needs.validation.outputs.runner }}
-    timeout-minutes: 3
+    timeout-minutes: 10
     permissions:
       contents: read
     outputs:
@@ -71,25 +71,38 @@ jobs:
       - name: GitHub API client
         uses: cvch29/platform-actions/shared/github-api@main
 
-      - name: Read prod build info
+      - name: Android SDK
+        uses: cvch29/platform-actions/domains/mobile/android/config/sdk-setup@main
+        with:
+          packages: build-tools;35.0.0
+
+      - name: Read prod APK
         id: r
         env:
           GH_TOKEN: ${{ steps.read-token.outputs.token }}
           VERSION: ${{ inputs.version }}
-          PLATFORM: android
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version debe ser X.Y.Z"; exit 1; }
-          [[ "$PLATFORM" =~ ^(android|ios)$ ]] || { echo "::error::platform inválida"; exit 1; }
           github_api() { bash "$GITHUB_API_SH" "$@"; }
-          github_api release download "v$VERSION" --repo "$REPO" --pattern "build-info-$PLATFORM.json" --dir bi
-          jq -r '"build=\(.buildNumber)", "bundle-id=\(.bundleId // "")"' "bi/build-info-$PLATFORM.json" >> "$GITHUB_OUTPUT"
-          echo "### Halt $PLATFORM v$VERSION" >> "$GITHUB_STEP_SUMMARY"
+          github_api release download "v$VERSION" --repo "$REPO" --pattern app-release.apk --dir bin
+          github_api release download "v$VERSION" --repo "$REPO" --pattern SHA256SUMS-android --dir bin
+          (cd bin && grep -E '[[:space:]]\*?app-release\.apk$' SHA256SUMS-android | sha256sum -c --quiet -) || { echo "::error::app-release.apk de v$VERSION no coincide con SHA256SUMS-android"; exit 1; }
+          AAPT2=$(find "$ANDROID_HOME/build-tools" -mindepth 2 -maxdepth 2 -name aapt2 -type f | sort -V | tail -1)
+          [[ -x "$AAPT2" ]] || { echo "::error::No se encontró aapt2 en $ANDROID_HOME/build-tools"; exit 1; }
+          LINE=$("$AAPT2" dump badging bin/app-release.apk | head -1)
+          PKG=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<<"$LINE")
+          BUILD=$(sed -n "s/.* versionCode='\([0-9]*\)'.*/\1/p" <<<"$LINE")
+          VN=$(sed -n "s/.* versionName='\([^']*\)'.*/\1/p" <<<"$LINE")
+          [[ "$PKG" =~ ^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$ && "$BUILD" =~ ^[0-9]+$ ]] || { echo "::error::No se pudo leer applicationId / versionCode del APK"; exit 1; }
+          [[ "$VN" == "$VERSION" ]] || { echo "::error::El APK de v$VERSION tiene versionName $VN"; exit 1; }
+          { echo "build=$BUILD"; echo "bundle-id=$PKG"; } >> "$GITHUB_OUTPUT"
+          echo "### Halt android v$VERSION · $PKG · versionCode $BUILD" >> "$GITHUB_STEP_SUMMARY"
 
   approval:
     name: Approval
-    needs: [validation, resolve]
+    needs: validation
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment:

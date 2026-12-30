@@ -402,7 +402,7 @@ def ms_build_job(version_expr, needs='[validation]', environments='dev', cond=No
       id-token: write
     uses: {wf(f'backend-ms-{target}-build')}
     with:
-      stack: {C('stack')}{BUILD_TASK}{CERTIFIED if job == 'prod' else ''}
+      stack: {C('stack')}{BUILD_TASK}
       service-name: {C('service-name')}
       version: {version_expr}
       publish: true
@@ -650,7 +650,6 @@ def build_task_in(what, same=True):
                + (' Usa el mismo en dev, release y prod.' if same else ''), req=False, default='')
 
 
-CERTIFIED = f"\n      certified-tag: {C('rc-tag')}"
 BUILD_TASK = f"\n      build-task: {E('inputs.build-task')}"
 MS_BUILD_TASK_IN = build_task_in('Task de build (java: goals y perfiles de Maven · nodejs: scripts npm · golang: build …)')
 MS_PR_TASK_IN = build_task_in('Task de build y pruebas (java: goals y perfiles de Maven · nodejs: scripts npm · golang: test …)', False)
@@ -832,7 +831,7 @@ ms_rel_in = MS_IN + REL_EXTRA + inp('qa-base-url', 'URL https del servicio en qa
 ms_rel = header(f"{NAMES['aks']}-qa", ms_rel_in) \
     + validation_job('qa', 'backend-ms') \
     + ms_build_job(E('needs.validation.outputs.tag'), environments='qa prod', job='release') \
-    + tag_rc_job('[validation, build]', 'build-info-ms', 'assets') \
+    + tag_rc_job('[validation, build]') \
     + ms_deploy_job('deploy-qa', 'Deploy qa', 'qa', '[validation, tag-rc]', E('needs.validation.outputs.tag'), 'AZURE_CLIENT_ID_QA') \
     + api_publish_job('api-qa', 'qa', '[validation, deploy-qa]', f"http://{C('service-name')}.{E('inputs.namespace')}.svc.cluster.local:{E('inputs.service-port')}", E('needs.validation.outputs.tag'), 'AZURE_CLIENT_ID_QA') \
     + regression_job('regression-qa', 'Regression qa', 'qa', '[validation, deploy-qa]', 'AZURE_CLIENT_ID_QA') \
@@ -1118,7 +1117,7 @@ ocp_rel_in = OCP_IN + inp('qa-base-url', 'URL https del servicio en qa (DAST).')
 ocp_rel = header(f"{NAMES['ocp']}-qa", ocp_rel_in) \
     + validation_job('qa', 'backend-ms') \
     + ms_build_job(E('needs.validation.outputs.tag'), environments='qa prod', target='ocp', job='release') \
-    + tag_rc_job('[validation, build]', 'build-info-ms', 'assets') \
+    + tag_rc_job('[validation, build]') \
     + ocp_deploy_job('deploy-qa', 'qa', '[validation, tag-rc]', E('needs.validation.outputs.tag')) \
     + dast_job('deploy-qa', E('inputs.qa-base-url')) \
     + gates_job('[validation, deploy-qa, dast-qa]', ['dast-qa']) \
@@ -1422,8 +1421,6 @@ def mobile_build_job(platform, framework, job, cond=None, symbols=True, needs='v
     prod = f"\n      ref: {ref}" if ref else ''
     chaos_in = f"\n      chaos-build: {E('inputs.chaos-sdk')}" if chaos else ''
     task = BUILD_TASK if platform == 'android' else ''
-    if job == 'prod':
-        task += CERTIFIED
     chaos_sec = [('CHAOS_SDK_KEY', 'CHAOS_SDK_KEY')] if chaos else []
     package = f'mobile-react-native-{platform}-package' if framework == 'react-native' else f'mobile-{platform}-package'
     return f"""
@@ -1529,10 +1526,11 @@ def mobile_chaos_job(platform):
 def halt_job(platform, multi):
     """Rollback móvil: un job por plataforma (uses no puede ser dinámico); en react-native solo corre el de inputs.platform."""
     cond = f"\n    if: inputs.platform == '{platform}'" if multi else ''
+    build = f"\n      build-number: {E('needs.resolve.outputs.build-number')}" if platform == 'android' else ''
     return f"""
   rollback-{platform}:
     name: Rollback {platform} (halt rollout)
-    needs: [validation, resolve, approval]{cond}
+    needs: {'[validation, resolve, approval]' if platform == 'android' else '[validation, approval]'}{cond}
     permissions:
       contents: read
       id-token: write
@@ -1542,8 +1540,7 @@ def halt_job(platform, multi):
       workflow: halt
       service-name: {C('service-name')}
       bundle-id: {E(BUNDLE_HALT[platform])}
-      version-name: {E('inputs.version')}
-      build-number: {E('needs.resolve.outputs.build-number')}
+      version-name: {E('inputs.version')}{build}
 {secrets_block([(s, s) for s in STORE_SECRETS[platform]])}"""
 
 
@@ -1678,15 +1675,15 @@ def gen_mobile(stack):
     plat_expr = E('inputs.platform') if multi else plats[0]
     rb_in = (inp('platform', 'Plataforma (android | ios).') if multi else '') + inp('version', 'Versión en producción a detener (X.Y.Z).') \
         + inp('reason', 'Motivo (incidente / ticket).') + inp('service-name', 'Nombre de la app (vacío = repositorio).', req=False, default='') \
-        + (inp('android-package', 'applicationId Android. Vacío = el de build-info-android.json del Release.', req=False, default='') if has_android else '') \
+        + (inp('android-package', 'applicationId Android. Vacío = el del APK adjunto al Release.', req=False, default='') if has_android else '') \
         + (inp('ios-bundle-id', 'Bundle identifier iOS.', req=False, default='') if has_ios else '')
-    rb = header(f'{N}-rollback', rb_in) \
-        + rollback_validation('mobile', 'prod') + f"""
+    resolve_if = "\n    if: inputs.platform == 'android'" if multi else ''
+    resolve = f"""
   resolve:
     name: Resolve prod build
-    needs: validation
+    needs: validation{resolve_if}
     runs-on: {C('runner')}
-    timeout-minutes: 3
+    timeout-minutes: 10
     permissions:
       contents: read
     outputs:
@@ -1704,22 +1701,37 @@ def gen_mobile(stack):
           permission-contents: read
       - name: GitHub API client
         uses: {act('shared/github-api')}
-      - name: Read prod build info
+      - name: Android SDK
+        uses: {act('domains/mobile/android/config/sdk-setup')}
+        with:
+          packages: build-tools;35.0.0
+      - name: Read prod APK
         id: r
         env:
           GH_TOKEN: {E('steps.read-token.outputs.token')}
           VERSION: {E('inputs.version')}
-          PLATFORM: {plat_expr}
           REPO: {E('github.repository')}
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+$ ]] || {{ echo "::error::version debe ser X.Y.Z"; exit 1; }}
-          [[ "$PLATFORM" =~ ^(android|ios)$ ]] || {{ echo "::error::platform inválida"; exit 1; }}
           github_api() {{ bash "$GITHUB_API_SH" "$@"; }}
-          github_api release download "v$VERSION" --repo "$REPO" --pattern "build-info-$PLATFORM.json" --dir bi
-          jq -r '"build=\\(.buildNumber)", "bundle-id=\\(.bundleId // "")"' "bi/build-info-$PLATFORM.json" >> "$GITHUB_OUTPUT"
-          echo "### Halt $PLATFORM v$VERSION" >> "$GITHUB_STEP_SUMMARY"
-""" + approval_job('[validation, resolve]', f"halt {plat_expr} v{E('inputs.version')}") + ''.join(halt_job(p, multi) for p in plats)
+          github_api release download "v$VERSION" --repo "$REPO" --pattern app-release.apk --dir bin
+          github_api release download "v$VERSION" --repo "$REPO" --pattern SHA256SUMS-android --dir bin
+          (cd bin && grep -E '[[:space:]]\\*?app-release\\.apk$' SHA256SUMS-android | sha256sum -c --quiet -) || {{ echo "::error::app-release.apk de v$VERSION no coincide con SHA256SUMS-android"; exit 1; }}
+          AAPT2=$(find "$ANDROID_HOME/build-tools" -mindepth 2 -maxdepth 2 -name aapt2 -type f | sort -V | tail -1)
+          [[ -x "$AAPT2" ]] || {{ echo "::error::No se encontró aapt2 en $ANDROID_HOME/build-tools"; exit 1; }}
+          LINE=$("$AAPT2" dump badging bin/app-release.apk | head -1)
+          PKG=$(sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" <<<"$LINE")
+          BUILD=$(sed -n "s/.* versionCode='\\([0-9]*\\)'.*/\\1/p" <<<"$LINE")
+          VN=$(sed -n "s/.* versionName='\\([^']*\\)'.*/\\1/p" <<<"$LINE")
+          [[ "$PKG" =~ ^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$ && "$BUILD" =~ ^[0-9]+$ ]] || {{ echo "::error::No se pudo leer applicationId / versionCode del APK"; exit 1; }}
+          [[ "$VN" == "$VERSION" ]] || {{ echo "::error::El APK de v$VERSION tiene versionName $VN"; exit 1; }}
+          {{ echo "build=$BUILD"; echo "bundle-id=$PKG"; }} >> "$GITHUB_OUTPUT"
+          echo "### Halt android v$VERSION · $PKG · versionCode $BUILD" >> "$GITHUB_STEP_SUMMARY"
+""" if has_android else ''
+    rb = header(f'{N}-rollback', rb_in) \
+        + rollback_validation('mobile', 'prod') + resolve \
+        + approval_job('validation', f"halt {plat_expr} v{E('inputs.version')}") + ''.join(halt_job(p, multi) for p in plats)
     emit(f'{OUT}/{N}-rollback.yml', rb)
 
 

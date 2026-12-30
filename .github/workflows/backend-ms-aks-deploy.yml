@@ -52,7 +52,7 @@ on:
         required: false
         default: "deploy"
       source-revision:
-        description: "sourceRevision explícito de app.yaml (lo usa rollback). Vacío = automático."
+        description: "sourceRevision explícito de app.yml (lo usa rollback). Vacío = automático."
         type: string
         required: false
         default: ""
@@ -242,7 +242,7 @@ jobs:
       - name: Deployer
         id: deployer
         env:
-          APP: .platform-gitops-aks/envs/${{ inputs.environment }}/${{ inputs.service-name }}/app.yaml
+          APP: .platform-gitops-aks/envs/${{ inputs.environment }}/${{ inputs.service-name }}/app.yml
         run: |
           set -euo pipefail
           D=$(sed -n 's/^deployer:[[:space:]]*//p' "$APP" | tr -d "\"'" | head -1)

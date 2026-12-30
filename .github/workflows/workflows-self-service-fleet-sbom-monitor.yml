@@ -80,7 +80,7 @@ jobs:
           REGISTRY=$(yq '.platform.registry' charts/microservice-base/values.yaml)
           [[ "$REGISTRY" =~ ^[a-z0-9]+\.azurecr\.io$ ]] || { echo "::error::registry inesperado: $REGISTRY"; exit 1; }
           : > "$RUNNER_TEMP/images"
-          for f in envs/prod/*/values.yaml; do
+          for f in envs/prod/*/values.yml; do
             TAG=$(yq '.image.tag' "$f")
             [[ "$TAG" == v0.0.0 ]] || echo "$REGISTRY/$(basename "$(dirname "$f")"):$TAG" >> "$RUNNER_TEMP/images"
           done
