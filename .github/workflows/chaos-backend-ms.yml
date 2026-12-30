@@ -86,7 +86,8 @@ permissions:
 jobs:
   experiment:
     name: Chaos · ${{ matrix.experiment }}
-    runs-on: ubuntu-24.04
+    runs-on: 'sonar-01'
+    # runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: true
