@@ -96,6 +96,15 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
         run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
 
+      - name: Checkout experiments
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/platform-chaos-engineering
+          ref: ${{ inputs.chaos-ref }}
+          token: ${{ steps.token.outputs.token }}
+          path: .chaos
+          persist-credentials: false
+
       - name: Mobile chaos experiment
         id: exp
         uses: cvch29/platform-actions/chaos-engineering/mobile-experiment@main
@@ -108,8 +117,7 @@ jobs:
           devices: ${{ inputs.devices }}
           kobiton-username: ${{ secrets.KOBITON_USERNAME }}
           kobiton-api-key: ${{ secrets.KOBITON_API_KEY }}
-          chaos-repository: ${{ github.repository_owner }}/platform-chaos-engineering
-          chaos-ref: ${{ inputs.chaos-ref }}
+          experiments-dir: .chaos
           testing-repository: ${{ github.repository_owner }}/platform-testing-automation
           testing-ref: ${{ inputs.testing-ref }}
           repo-token: ${{ steps.token.outputs.token }}

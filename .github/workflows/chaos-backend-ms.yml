@@ -171,6 +171,15 @@ jobs:
           resource-group: ${{ inputs.aks-resource-group }}
           cluster-name: ${{ inputs.aks-cluster-name }}
 
+      - name: Checkout experiments
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/platform-chaos-engineering
+          ref: ${{ inputs.chaos-ref }}
+          token: ${{ steps.token.outputs.token }}
+          path: .chaos
+          persist-credentials: false
+
       - name: Run experiment
         uses: cvch29/platform-actions/chaos-engineering/litmus-experiment@main
         with:
@@ -179,6 +188,4 @@ jobs:
           service-port: ${{ inputs.service-port }}
           probe-path: ${{ inputs.probe-path }}
           target-namespace: ${{ inputs.target-namespace }}
-          chaos-repository: ${{ github.repository_owner }}/platform-chaos-engineering
-          chaos-ref: ${{ inputs.chaos-ref }}
-          repo-token: ${{ steps.token.outputs.token }}
+          experiments-dir: .chaos
