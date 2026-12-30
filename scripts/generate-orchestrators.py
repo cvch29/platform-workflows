@@ -662,7 +662,7 @@ COMMON_SVC_IN = (inp('service-name', 'Nombre del servicio (vacío = nombre del r
 MS_IN = (MS_BUILD_TASK_IN + COMMON_SVC_IN + APP_CONFIG_IN
          + inp('namespace', 'Namespace del servicio en AKS.')
          + inp('service-port', 'Puerto del Service (1-65535).', 'number', False, '8080')
-         + inp('test-suite', 'Carpeta de features Karate (vacío = service-name).', req=False, default='')
+         + inp('test-suite', 'Carpetas de features Karate separadas por coma (vacío = service-name).', req=False, default='')
          + inp('openapi-path', 'Contrato OpenAPI a publicar en APIM (vacío = no se publica).', req=False, default='')
          + inp('api-path', 'Sufijo público en APIM (ej. orders).', req=False, default=''))
 
@@ -1172,7 +1172,7 @@ def fn_deploy_job(jid, env, needs, version_expr, source, client, change='deploy'
 
 FN_IN = (COMMON_SVC_IN + APP_CONFIG_IN
          + inp('python-version', 'Runtime de Python (3.11 | 3.12 | 3.13).', req=False, default='3.12')
-         + inp('test-suite', 'Carpeta de features Karate (vacío = service-name).', req=False, default='')
+         + inp('test-suite', 'Carpetas de features Karate separadas por coma (vacío = service-name).', req=False, default='')
          + inp('openapi-path', 'Contrato OpenAPI a publicar en APIM (vacío = no se publica).', req=False, default='')
          + inp('api-path', 'Sufijo público en APIM.', req=False, default=''))
 

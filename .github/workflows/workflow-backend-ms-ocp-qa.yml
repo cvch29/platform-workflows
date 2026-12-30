@@ -28,7 +28,7 @@ on:
         required: false
         default: 8080
       test-suite:
-        description: "Carpeta de features Karate (vacío = service-name)."
+        description: "Carpetas de features Karate separadas por coma (vacío = service-name)."
         type: string
         required: false
         default: ""
