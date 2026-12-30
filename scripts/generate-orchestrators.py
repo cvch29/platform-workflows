@@ -569,6 +569,53 @@ def dast_job(needs, url):
 {secrets_block([('FORTIFY_SSC_TOKEN', 'FORTIFY_SSC_TOKEN'), ('FORTIFY_FOD_CLIENT_SECRET', 'FORTIFY_FOD_CLIENT_SECRET')])}"""
 
 
+def perf_dev_job(needs):
+    return f"""
+  performance-dev:
+    name: Performance dev
+    needs: {needs}
+    permissions:
+      contents: read
+      id-token: write
+    uses: {wf('testing-backend-ms-performance')}
+    with:
+      environment: dev
+      service-name: {C('service-name')}
+      namespace: {E('inputs.namespace')}
+      service-port: {E('inputs.service-port')}
+      script: {E("inputs.k6-script || format('performance/{0}/load-test.js', needs.validation.outputs.service-name)")}
+      profile: {E('inputs.k6-profile')}
+      aks-resource-group: {C('aks-resource-group-dev')}
+      aks-cluster-name: {C('aks-cluster-name-dev')}
+      platform-client-id: {CLIENT_ID}
+      testing-ref: {C('testing-ref')}
+{secrets_block(AZ_NONPROD('AZURE_CLIENT_ID_DEV') + PLAT)}"""
+
+
+def chaos_dev_job(needs):
+    return f"""
+  chaos-dev:
+    name: Chaos dev
+    needs: {needs}
+    if: ${{{{ !cancelled() && needs.deploy-dev.result == 'success' }}}}
+    permissions:
+      contents: read
+      id-token: write
+    uses: {wf('chaos-backend-ms')}
+    with:
+      environment: dev
+      experiments: {E('inputs.chaos-experiments')}
+      service-name: {C('service-name')}
+      service-port: {E('inputs.service-port')}
+      probe-path: {E('inputs.chaos-probe-path')}
+      target-namespace: {E('inputs.namespace')}
+      aks-resource-group: {C('aks-resource-group-dev')}
+      aks-cluster-name: {C('aks-cluster-name-dev')}
+      platform-client-id: {CLIENT_ID}
+      chaos-ref: {C('chaos-ref')}
+{secrets_block(AZ_NONPROD('AZURE_CLIENT_ID_DEV') + PLAT)}"""
+
+
 def dast_pf_job(jid, name, env, needs, client):
     vault = _SP_ENV[env]
     return f"""
@@ -839,11 +886,17 @@ fn_pr = header(f"{NAMES['fn']}-pr", FN_PR_TASK_IN + PR_COMMON_IN + OPENAPI_IN) \
 emit(f"{OUT}/{NAMES['fn']}-pr.yml", pr_after_lint(fn_pr))
 
 
-ms_dev = header(f"{NAMES['aks']}-dev", MS_IN) + validation_job('dev', 'backend-ms') \
+MS_DEV_TEMP_IN = (inp('k6-script', 'Script k6 en platform-testing-automation (vacío = performance/<servicio>/load-test.js). Temporal: pruebas de carga en dev mientras no hay AKS de qa.', req=False, default='')
+                  + inp('k6-profile', 'Perfil de carga (smoke | load | stress | spike).', req=False, default='smoke')
+                  + inp('chaos-probe-path', 'Endpoint de negocio a mantener durante el caos.', req=False, default='/actuator/health/readiness')
+                  + inp('chaos-experiments', 'Lista JSON de plantillas Litmus.', req=False, default='["experiments/web-api/pod-delete.yaml","experiments/web-api/pod-cpu-hog.yaml","experiments/web-api/pod-network-latency.yaml"]'))
+ms_dev = header(f"{NAMES['aks']}-dev", MS_IN + MS_DEV_TEMP_IN) + validation_job('dev', 'backend-ms') \
     + ms_build_job(E('needs.validation.outputs.tag'), environments='dev', cond=APP_CHANGED) \
     + ms_deploy_job('deploy-dev', 'Deploy dev', 'dev', '[validation, build]', E('needs.validation.outputs.tag'), 'AZURE_CLIENT_ID_DEV') \
     + api_publish_job('api-dev', 'dev', '[validation, deploy-dev]', f"http://{C('service-name')}.{E('inputs.namespace')}.svc.cluster.local:{E('inputs.service-port')}", E('needs.validation.outputs.tag'), 'AZURE_CLIENT_ID_DEV') \
     + regression_job('regression-dev', 'Regression dev', 'dev', '[validation, deploy-dev]', 'AZURE_CLIENT_ID_DEV') \
+    + perf_dev_job('[validation, deploy-dev, regression-dev]') \
+    + chaos_dev_job('[validation, deploy-dev, performance-dev]') \
     + dast_pf_job('dast-dev', 'DAST dev', 'dev', '[validation, deploy-dev]', 'AZURE_CLIENT_ID_DEV') \
     + CHERRY_PICK_JOB
 emit(f"{OUT}/{NAMES['aks']}-dev.yml", ms_dev)

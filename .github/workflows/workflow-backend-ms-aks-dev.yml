@@ -42,6 +42,26 @@ on:
         type: string
         required: false
         default: ""
+      k6-script:
+        description: "Script k6 en platform-testing-automation (vacío = performance/<servicio>/load-test.js). Temporal: pruebas de carga en dev mientras no hay AKS de qa."
+        type: string
+        required: false
+        default: ""
+      k6-profile:
+        description: "Perfil de carga (smoke | load | stress | spike)."
+        type: string
+        required: false
+        default: "smoke"
+      chaos-probe-path:
+        description: "Endpoint de negocio a mantener durante el caos."
+        type: string
+        required: false
+        default: "/actuator/health/readiness"
+      chaos-experiments:
+        description: "Lista JSON de plantillas Litmus."
+        type: string
+        required: false
+        default: '["experiments/web-api/pod-delete.yaml","experiments/web-api/pod-cpu-hog.yaml","experiments/web-api/pod-network-latency.yaml"]'
 
 permissions:
   contents: read
@@ -144,6 +164,65 @@ jobs:
       aks-cluster-name: ${{ needs.validation.outputs.aks-cluster-name-dev }}
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
       testing-ref: ${{ needs.validation.outputs.testing-ref }}
+    secrets:
+      VAULT_ROLE_ID: ${{ secrets.DEV_VAULT_ROLE_ID }}
+      VAULT_SECRET_ID: ${{ secrets.DEV_VAULT_SECRET_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_DEV }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
+
+  performance-dev:
+    name: Performance dev
+    needs: [validation, deploy-dev, regression-dev]
+    permissions:
+      contents: read
+      id-token: write
+    uses: cvch29/platform-workflows/.github/workflows/testing-backend-ms-performance.yml@main
+    with:
+      secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}
+      app-config: ${{ inputs.app-config || github.event.repository.name }}
+      environment: dev
+      service-name: ${{ needs.validation.outputs.service-name }}
+      namespace: ${{ inputs.namespace }}
+      service-port: ${{ inputs.service-port }}
+      script: ${{ inputs.k6-script || format('performance/{0}/load-test.js', needs.validation.outputs.service-name) }}
+      profile: ${{ inputs.k6-profile }}
+      aks-resource-group: ${{ needs.validation.outputs.aks-resource-group-dev }}
+      aks-cluster-name: ${{ needs.validation.outputs.aks-cluster-name-dev }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+      testing-ref: ${{ needs.validation.outputs.testing-ref }}
+    secrets:
+      VAULT_ROLE_ID: ${{ secrets.DEV_VAULT_ROLE_ID }}
+      VAULT_SECRET_ID: ${{ secrets.DEV_VAULT_SECRET_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_DEV }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
+
+  chaos-dev:
+    name: Chaos dev
+    needs: [validation, deploy-dev, performance-dev]
+    if: ${{ !cancelled() && needs.deploy-dev.result == 'success' }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: cvch29/platform-workflows/.github/workflows/chaos-backend-ms.yml@main
+    with:
+      secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}
+      app-config: ${{ inputs.app-config || github.event.repository.name }}
+      environment: dev
+      experiments: ${{ inputs.chaos-experiments }}
+      service-name: ${{ needs.validation.outputs.service-name }}
+      service-port: ${{ inputs.service-port }}
+      probe-path: ${{ inputs.chaos-probe-path }}
+      target-namespace: ${{ inputs.namespace }}
+      aks-resource-group: ${{ needs.validation.outputs.aks-resource-group-dev }}
+      aks-cluster-name: ${{ needs.validation.outputs.aks-cluster-name-dev }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+      chaos-ref: ${{ needs.validation.outputs.chaos-ref }}
     secrets:
       VAULT_ROLE_ID: ${{ secrets.DEV_VAULT_ROLE_ID }}
       VAULT_SECRET_ID: ${{ secrets.DEV_VAULT_SECRET_ID }}
