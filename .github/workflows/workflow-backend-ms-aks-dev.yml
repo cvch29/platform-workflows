@@ -136,6 +136,7 @@ jobs:
       liveness-path: ${{ needs.validation.outputs.liveness-path }}
       aks-resource-group: ${{ needs.validation.outputs.aks-resource-group-dev }}
       aks-cluster-name: ${{ needs.validation.outputs.aks-cluster-name-dev }}
+      registry: ${{ needs.validation.outputs.registry }}
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
       testing-ref: ${{ needs.validation.outputs.testing-ref }}
     secrets:

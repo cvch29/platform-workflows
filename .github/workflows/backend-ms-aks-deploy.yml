@@ -52,6 +52,11 @@ on:
         description: "Nombre del AKS del ambiente."
         type: string
         required: true
+      registry:
+        description: "Login server de ACR donde se publicó la imagen (output registry de shared-validation). Se escribe en platform.registry del values.yml del servicio en GitOps."
+        type: string
+        required: false
+        default: ""
       platform-client-id:
         description: "Client ID de la GitHub App de plataforma (variable PLATFORM_APP_CLIENT_ID)."
         type: string
@@ -262,6 +267,7 @@ jobs:
           environment: ${{ inputs.environment }}
           service-name: ${{ inputs.service-name }}
           image-tag: ${{ inputs.image-tag }}
+          registry: ${{ inputs.registry }}
           change-type: ${{ inputs.change-type }}
           source-revision: ${{ inputs.source-revision }}
           deploy-mode: ${{ vars.DEPLOY_MODE || 'helm' }}

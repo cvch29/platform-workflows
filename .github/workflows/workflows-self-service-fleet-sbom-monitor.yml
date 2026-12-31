@@ -77,14 +77,19 @@ jobs:
         working-directory: gitops
         run: |
           set -euo pipefail
-          REGISTRY=$(yq '.platform.registry' charts/microservice-base/values.yaml)
-          [[ "$REGISTRY" =~ ^[a-z0-9]+\.azurecr\.io$ ]] || { echo "::error::registry inesperado: $REGISTRY"; exit 1; }
-          : > "$RUNNER_TEMP/images"
+          : > "$RUNNER_TEMP/images"; : > "$RUNNER_TEMP/registries"
           for f in envs/prod/*/values.yml; do
+            SVC=$(basename "$(dirname "$f")")
             TAG=$(yq '.image.tag' "$f")
-            [[ "$TAG" == v0.0.0 ]] || echo "$REGISTRY/$(basename "$(dirname "$f")"):$TAG" >> "$RUNNER_TEMP/images"
+            [[ "$TAG" != v0.0.0 ]] || continue
+            REGISTRY=$(yq '.platform.registry // ""' "$f")
+            if [[ ! "$REGISTRY" =~ ^[a-z0-9]+\.azurecr\.io$ ]]; then
+              echo "::warning::$SVC: platform.registry vacío o inválido en $f ('$REGISTRY'); se omite"; continue
+            fi
+            echo "$REGISTRY/$SVC:$TAG" >> "$RUNNER_TEMP/images"
+            echo "${REGISTRY%%.*}" >> "$RUNNER_TEMP/registries"
           done
-          { echo "registry=${REGISTRY%%.*}"; echo "list<<EOF_IMAGES"; cat "$RUNNER_TEMP/images"; echo "EOF_IMAGES"; } >> "$GITHUB_OUTPUT"
+          { echo "registries=$(sort -u "$RUNNER_TEMP/registries" | tr '\n' ' ')"; echo "list<<EOF_IMAGES"; cat "$RUNNER_TEMP/images"; echo "EOF_IMAGES"; } >> "$GITHUB_OUTPUT"
 
       - name: Azure login (OIDC)
         uses: cvch29/platform-actions/shared/azure-login@main
@@ -97,8 +102,8 @@ jobs:
 
       - name: Login ACR
         env:
-          ACR: ${{ steps.images.outputs.registry }}
-        run: az acr login -n "$ACR" --only-show-errors
+          ACRS: ${{ steps.images.outputs.registries }}
+        run: for acr in $ACRS; do az acr login -n "$acr" --only-show-errors; done
 
       - name: SBOM
         id: sbom

@@ -465,6 +465,7 @@ def ms_deploy_job(jid, name, env, needs, tag_expr, client, cond=None):
       liveness-path: {C('liveness-path')}
       aks-resource-group: {C('aks-resource-group-' + env)}
       aks-cluster-name: {C('aks-cluster-name-' + env)}
+      registry: {C('registry')}
       platform-client-id: {CLIENT_ID}
       testing-ref: {C('testing-ref')}
 {secrets_block(sec)}"""
@@ -1144,6 +1145,7 @@ ms_rb = header(f"{NAMES['aks']}-rollback", ms_rb_in) + rollback_validation('back
       liveness-path: {C('liveness-path')}
       aks-resource-group: {C('aks-resource-group')}
       aks-cluster-name: {C('aks-cluster-name')}
+      registry: {C('registry')}
       platform-client-id: {CLIENT_ID}
       testing-ref: {C('testing-ref')}
     secrets:
