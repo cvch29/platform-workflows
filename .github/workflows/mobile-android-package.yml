@@ -404,6 +404,7 @@ jobs:
       - name: Check symbols config
         if: inputs.config-environment != 'desarrollo' && inputs.dynatrace-app-id == ''
         run: |
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Check symbols config"' EXIT
           echo "::notice::Sin DYNATRACE_APP_ID: no se suben símbolos a Dynatrace"
           echo "Sin variable \`DYNATRACE_APP_ID\` en el repo: no se suben símbolos a Dynatrace" >> "$GITHUB_STEP_SUMMARY"
 
@@ -425,6 +426,7 @@ jobs:
           CRASHLYTICS: ${{ inputs.crashlytics-app-id != '' }}
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Collect symbols · MAPPING=${MAPPING:-—} · RES=${RES:-—} · NATIVE=${NATIVE:-—} · CRASHLYTICS=${CRASHLYTICS:-—}"' EXIT
           mkdir -p symbols-out
           cp "$MAPPING" symbols-out/mapping.txt
           if [[ "$CRASHLYTICS" == "true" ]]; then

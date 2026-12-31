@@ -168,6 +168,7 @@ jobs:
           STAGE: ${{ steps.v.outputs.stage }}
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Provenance subjects · STAGE=${STAGE:-—}"' EXIT
           FILES=$(find "$STAGE" -type f \( -name '*.jar' -o -name '*.aar' -o -name '*.tgz' -o -name '*.xcframework.zip' \) | sort)
           if [[ -z "$FILES" ]]; then
             echo "::notice::Sin archivos que atestar en el paquete"

@@ -174,6 +174,7 @@ jobs:
           REQUESTER: ${{ steps.authz.outputs.requester }}
           CONFIG_PR: ${{ steps.platform-config.outputs.url }}
         run: |
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Resumen · URL=${URL:-—} · OWNER_TEAMS=${OWNER_TEAMS:-—} · GOV=${GOV:-—} · REQUESTER=${REQUESTER:-—} · CONFIG_PR=${CONFIG_PR:-—}"' EXIT
           {
             echo "### Repositorio adoptado: $URL"
             echo "Equipos dueños: $OWNER_TEAMS · solicitado por: $REQUESTER"

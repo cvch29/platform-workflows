@@ -147,6 +147,7 @@ jobs:
           HAS_GH_TOKEN: ${{ secrets.GH_TOKEN != '' }}
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Resolver variables y validar secretos · ENVIRONMENT=${ENVIRONMENT:-—} · OWNER=${OWNER:-—} · CLIENT_ID=${CLIENT_ID:-—} · ADMIN_TEAM=${ADMIN_TEAM:-—} · BREAKGLASS_TEAM=${BREAKGLASS_TEAM:-—}"' EXIT
           [[ -z "$ENVIRONMENT" || "$ENVIRONMENT" =~ ^(dev|qa|prod)$ ]] || { echo "::error::environment debe ser dev|qa|prod"; exit 1; }
           # [[ -n "$CLIENT_ID" ]] || { echo "::error::Falta la variable SELFSERVICE_APP_CLIENT_ID (Client ID de la GitHub App de autoservicio)"; exit 1; }
           # [[ "$CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::SELFSERVICE_APP_CLIENT_ID debe ser el Client ID de la App (empieza con Iv)"; exit 1; }

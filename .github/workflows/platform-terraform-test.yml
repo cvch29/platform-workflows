@@ -102,7 +102,7 @@ jobs:
           TEST_AKS_ADMIN_GROUP: ${{ inputs.aks-admin-group }}
         run: |
           set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Test · SUITE=${SUITE:-—} · ARM_USE_OIDC=${ARM_USE_OIDC:-—} · ARM_CLIENT_ID=${ARM_CLIENT_ID:-—} · ARM_TENANT_ID=${ARM_TENANT_ID:-—} · TEST_LOCATION=${TEST_LOCATION:-—}"' EXIT
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Test · SUITE=${SUITE:-—} · ARM_USE_OIDC=${ARM_USE_OIDC:-—} · ARM_CLIENT_ID=${ARM_CLIENT_ID:-—} · TEST_LOCATION=${TEST_LOCATION:-—}"' EXIT
           ARGS=(-count=1 -v -timeout 100m); [[ "$SUITE" == full ]] || ARGS+=(-short)
           go test "${ARGS[@]}" ./... | tee "$RUNNER_TEMP/test.txt"
 

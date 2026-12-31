@@ -296,6 +296,7 @@ jobs:
           APP: .platform-gitops-aks/envs/${{ inputs.environment }}/${{ inputs.service-name }}/app.yml
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Deployer · APP=${APP:-—}"' EXIT
           D=$(sed -n 's/^deployer:[[:space:]]*//p' "$APP" | tr -d "\"'" | head -1)
           D="${D:-argocd}"
           [[ "$D" =~ ^(argocd|helm)$ ]] || { echo "::error::deployer debe ser argocd|helm en $APP"; exit 1; }

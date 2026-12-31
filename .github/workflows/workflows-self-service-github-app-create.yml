@@ -112,6 +112,7 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Generar página con el manifest · APP=${APP:-—} · ORG=${ORG:-—} · REPO=${REPO:-—}"' EXIT
           WORKFLOW_URL="https://github.com/$REPO/actions/workflows/github-app-create.yml"
           python3 github-apps/create-app.py --app "$APP" --owner "$ORG" --owner-type organization \
             --html "out/crear-app-$APP.html" --redirect-url "$WORKFLOW_URL"

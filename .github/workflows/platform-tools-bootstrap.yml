@@ -109,6 +109,7 @@ jobs:
           ENVIRONMENT: ${{ inputs.environment }}
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Charts revision · ENVIRONMENT=${ENVIRONMENT:-—}"' EXIT
           G=platform-catalog/gitops
           [[ -f "$G/values-$ENVIRONMENT.yaml" ]] || { echo "::error::No existe gitops/values-$ENVIRONMENT.yaml en platform-charts (catálogo del clúster)"; exit 1; }
           FILES=("$G/values.yaml" "$G/values-$ENVIRONMENT.yaml")
@@ -165,6 +166,7 @@ jobs:
           ENVIRONMENT: ${{ inputs.environment }}
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Root applications · ENVIRONMENT=${ENVIRONMENT:-—}"' EXIT
           ROOTS=("platform-tools-$ENVIRONMENT")
           sed "s/ENV/$ENVIRONMENT/g" platform-catalog/gitops/bootstrap/root-app.yaml | kubectl apply -f -
           if [[ -f "platform-gitops-aks/argocd/values-$ENVIRONMENT.yaml" ]]; then

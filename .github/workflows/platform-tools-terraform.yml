@@ -105,6 +105,7 @@ jobs:
           CHARTS_REF: ${{ inputs.charts-ref }}
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate inputs · ENVIRONMENT=${ENVIRONMENT:-—} · TOOL=${TOOL:-—} · CMD=${CMD:-—} · CHARTS_REPO=${CHARTS_REPO:-—} · CHARTS_REF=${CHARTS_REF:-—}"' EXIT
           [[ "$ENVIRONMENT" =~ ^(dev|qa|prod|tools)$ ]] || { echo "::error::environment debe ser dev|qa|prod|tools"; exit 1; }
           [[ "$TOOL" =~ ^[a-z][a-z0-9-]{1,40}$ ]] || { echo "::error::tool inválido"; exit 1; }
           [[ "$TOOL" != "argo-cd" ]] || { echo "::error::argo-cd se instala con scripts/bootstrap.sh de platform-charts, no con este workflow"; exit 1; }

@@ -154,6 +154,7 @@ jobs:
           TAG: ${{ inputs.tag }}
           RC: ${{ inputs.source-rc-tag }}
         run: |
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Summary · TAG=${TAG:-—} · RC=${RC:-—}"' EXIT
           {
             echo "### QA sign-off de \`$RC\` ✔ → \`$TAG\`"
             echo "Versión certificada (Release en pre-release). Despliegue: **Actions → prod → Run workflow** con \`release-tag: $TAG\`."
