@@ -214,6 +214,7 @@ jobs:
           environment: ${{ inputs.config-environment }}
           vault-url: ${{ vars.VAULT_URL }}
           vault-prefix: ${{ vars.VAULT_PREFIX }}
+          vault-tls-skip-verify: ${{ vars.VAULT_TLS_SKIP_VERIFY || 'false' }}
           vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
           vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
 
