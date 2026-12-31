@@ -110,6 +110,7 @@ jobs:
           SCHEME: ${{ inputs.ios-scheme }}
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate inputs · STACK=${STACK:-—} · SONAR_URL=${SONAR_URL:-—} · SONAR_HTTP=${SONAR_HTTP:-—} · SCHEME=${SCHEME:-—}"' EXIT
           [[ "$STACK" =~ ^(maven|gradle|npm|android|ios)$ ]] || { echo "::error::stack debe ser maven|gradle|npm|android|ios"; exit 1; }
           [[ -n "$SONAR_KEY" && ( "$SONAR_URL" =~ ^https:// || ( "$SONAR_HTTP" == "true" && "$SONAR_URL" =~ ^http:// ) ) ]] \
             || { echo "::error::sonar-host-url (https, o http con SONAR_ALLOW_HTTP=true) y sonar-project-key son obligatorios"; exit 1; }

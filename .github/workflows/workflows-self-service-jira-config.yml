@@ -58,6 +58,7 @@ jobs:
           ADMIN_EMAIL: ${{ vars.JIRA_ADMIN_EMAIL }}
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate inputs · MODE=${MODE:-—} · BASE_URL=${BASE_URL:-—}"' EXIT
           [[ "$MODE" =~ ^(plan|apply|create-project)$ ]] || { echo "::error::mode debe ser plan | apply | create-project"; exit 1; }
           [[ -n "$BASE_URL" && -n "$ADMIN_EMAIL" ]] || { echo "::error::Faltan las variables JIRA_BASE_URL y JIRA_ADMIN_EMAIL"; exit 1; }
 
@@ -103,7 +104,9 @@ jobs:
         id: token
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
-        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+          if [[ -n "$GH_TOKEN" ]]; then printf '\033[32m[OK]\033[0m   %s\n' "Token disponible"; else printf '\033[33m[WARN]\033[0m %s\n' "Token vacío: revisa el secreto GH_TOKEN"; fi
 
       - name: Autorizar (equipo de plataforma)
         id: authz
@@ -151,4 +154,5 @@ jobs:
           REQUESTER: ${{ needs.authorize.outputs.requester }}
           MODE: ${{ inputs.mode }}
         run: |
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Auditoría · REQUESTER=${REQUESTER:-—} · MODE=${MODE:-—}"' EXIT
           echo "Solicitado por: $REQUESTER · modo: $MODE" >> "$GITHUB_STEP_SUMMARY"

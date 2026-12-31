@@ -70,7 +70,9 @@ jobs:
         id: read-token
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
-        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+          if [[ -n "$GH_TOKEN" ]]; then printf '\033[32m[OK]\033[0m   %s\n' "Token disponible"; else printf '\033[33m[WARN]\033[0m %s\n' "Token vacío: revisa el secreto GH_TOKEN"; fi
 
       - name: GitHub API client
         uses: cvch29/platform-actions/shared/github-api@main
@@ -96,6 +98,7 @@ jobs:
           fi
           echo "source=$SOURCE" >> "$GITHUB_OUTPUT"
           echo "### Rollback $ENVIRONMENT: $SOURCE ${TARGET:-swap}" >> "$GITHUB_STEP_SUMMARY"
+          printf '\033[32m[OK]\033[0m   %s\n' "Rollback $ENVIRONMENT: origen $SOURCE ${TARGET:-(slot de staging)}"
 
   approval:
     name: Approval
@@ -110,7 +113,9 @@ jobs:
       - name: Approved
         env:
           WHAT: rollback ${{ inputs.environment }} ${{ needs.validation.outputs.service-name }} ${{ inputs.target-version }}
-        run: echo "### Aprobado · $WHAT" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "### Aprobado · $WHAT" >> "$GITHUB_STEP_SUMMARY"
+          printf '\033[32m[OK]\033[0m   %s\n' "Aprobado · $WHAT"
 
   rollback:
     name: Rollback ${{ inputs.environment }}

@@ -78,6 +78,7 @@ jobs:
           SLOT: ${{ inputs.slot }}
           REASON: ${{ inputs.reason }}
         run: |
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validar · SVC=${SVC:-—} · ENVIRONMENT=${ENVIRONMENT:-—} · SLOT=${SLOT:-—} · REASON=${REASON:-—}"' EXIT
           [[ "$SVC" =~ ^fn-[a-z0-9-]{1,40}[a-z0-9]$ ]] || { echo "::error::service debe ser un repositorio fn-*"; exit 1; }
           [[ "$SLOT" == "production" || "$ENVIRONMENT" == "prod" ]] || { echo "::error::El slot staging solo existe en prod"; exit 1; }
           (( ${#REASON} >= 10 && ${#REASON} <= 200 )) || { echo "::error::reason entre 10 y 200 caracteres"; exit 1; }
@@ -97,7 +98,9 @@ jobs:
         id: token
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
-        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+          if [[ -n "$GH_TOKEN" ]]; then printf '\033[32m[OK]\033[0m   %s\n' "Token disponible"; else printf '\033[33m[WARN]\033[0m %s\n' "Token vacío: revisa el secreto GH_TOKEN"; fi
 
       - name: Dueño del servicio
         id: owner
@@ -153,4 +156,5 @@ jobs:
           REQUESTER: ${{ needs.authorize.outputs.requester }}
           REASON: ${{ inputs.reason }}
         run: |
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Auditoría · REQUESTER=${REQUESTER:-—} · REASON=${REASON:-—}"' EXIT
           echo "Solicitado por: $REQUESTER · motivo: $REASON" >> "$GITHUB_STEP_SUMMARY"

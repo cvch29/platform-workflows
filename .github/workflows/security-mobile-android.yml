@@ -46,6 +46,7 @@ jobs:
         env:
           TASK: ${{ inputs.gradle-task }}
         run: |
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate inputs · TASK=${TASK:-—}"' EXIT
           [[ "$TASK" =~ ^[A-Za-z0-9:_-]{1,80}$ ]] || { echo "::error::gradle-task inválido"; exit 1; }
 
       - name: Checkout app

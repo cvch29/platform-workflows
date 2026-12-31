@@ -338,9 +338,11 @@ jobs:
           for kv in "${GATES[@]}"; do
             k="${kv%%=*}"; v="${kv#*=}"
             echo "| $k | $v |" >> "$GITHUB_STEP_SUMMARY"
+            printf '\033[36m[INFO]\033[0m %s\n' "Gate $k: $v"
             [[ "$v" == "success" || ( "$v" == "skipped" && "$k" =~ ^(performance-qa|chaos-qa)$ ) ]] || PASSED=false
           done
           echo "passed=$PASSED" >> "$GITHUB_OUTPUT"
+          [[ "$PASSED" != "true" ]] || printf '\033[32m[OK]\033[0m   %s\n' "Gates de qa aprobados: el rc puede liberarse"
           [[ "$PASSED" == "true" ]] || { echo "::error::Gates de qa no aprobados: el rc no puede liberarse"; exit 1; }
 
   qa-signoff:

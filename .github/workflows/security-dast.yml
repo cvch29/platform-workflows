@@ -126,7 +126,8 @@ jobs:
 
       - name: DAST disabled
         if: vars.DAST_ENGINE == ''
-        run: echo "::notice::DAST deshabilitado en este repo (variable DAST_ENGINE = zap | fortify-sc-dast | fortify-fod)"
+        run: |
+          printf '\033[90m[SKIP]\033[0m %s\n' "DAST deshabilitado en este repo (variable DAST_ENGINE = zap | fortify-sc-dast | fortify-fod)"
 
       - name: Validate DAST_ENGINE
         if: vars.DAST_ENGINE != ''
@@ -144,6 +145,7 @@ jobs:
           PROVIDER: ${{ inputs.secrets-provider }}
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate DAST_ENGINE · ENGINE=${ENGINE:-—} · MODE=${MODE:-—} · URL=${URL:-—} · TYPE=${TYPE:-—} · ENVIRONMENT=${ENVIRONMENT:-—}"' EXIT
           [[ "$ENGINE" =~ ^(zap|fortify-sc-dast|fortify-fod)$ ]] || { echo "::error::DAST_ENGINE debe ser zap | fortify-sc-dast | fortify-fod"; exit 1; }
           [[ "$MODE" =~ ^(url|port-forward)$ ]] || { echo "::error::target-mode debe ser url | port-forward"; exit 1; }
           if [[ "$MODE" == "url" ]]; then
@@ -201,7 +203,9 @@ jobs:
 
       - name: Clean platform config
         if: always() && env.PF == 'true' && inputs.secrets-provider != 'none'
-        run: rm -rf .platform-config
+        run: |
+          rm -rf .platform-config
+          printf '\033[32m[OK]\033[0m   %s\n' "Limpieza: .platform-config"
 
       - name: Azure login
         if: env.PF == 'true'
@@ -229,6 +233,7 @@ jobs:
           PORT: ${{ inputs.service-port }}
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Port-forward · NS=${NS:-—} · SVC=${SVC:-—} · PORT=${PORT:-—}"' EXIT
           nohup kubectl -n "$NS" port-forward "svc/$SVC" 18081:"$PORT" > "$RUNNER_TEMP/pf-dast.log" 2>&1 &
           echo "pid=$!" >> "$GITHUB_OUTPUT"
           CODE=000
@@ -295,4 +300,6 @@ jobs:
         if: always() && steps.pf.outputs.pid != ''
         env:
           PID: ${{ steps.pf.outputs.pid }}
-        run: kill "$PID" 2>/dev/null || true
+        run: |
+          kill "$PID" 2>/dev/null || true
+          printf '\033[32m[OK]\033[0m   %s\n' "Port-forward detenido"

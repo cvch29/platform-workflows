@@ -118,6 +118,7 @@ jobs:
           REF: ${{ inputs.ref }}
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate pre-deploy · ENVIRONMENT=${ENVIRONMENT:-—} · CHANGE=${CHANGE:-—} · VERSION=${VERSION:-—} · REF=${REF:-—}"' EXIT
           [[ "$ENVIRONMENT" =~ ^(dev|qa|prod)$ ]] || { echo "::error::environment inválido"; exit 1; }
           [[ "$CHANGE" =~ ^(deploy|rollback)$ ]] || { echo "::error::change-type inválido"; exit 1; }
           case "$ENVIRONMENT" in
@@ -176,7 +177,9 @@ jobs:
 
       - name: Clean platform config
         if: always() && inputs.secrets-provider != 'none'
-        run: rm -rf .platform-config
+        run: |
+          rm -rf .platform-config
+          printf '\033[32m[OK]\033[0m   %s\n' "Limpieza: .platform-config"
 
       - name: Azure login
         uses: cvch29/platform-actions/shared/platform-azure-login@main

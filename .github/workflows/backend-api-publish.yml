@@ -83,7 +83,9 @@ jobs:
       - name: Validate inputs
         env:
           ENVIRONMENT: ${{ inputs.environment }}
-        run: '[[ "$ENVIRONMENT" =~ ^(dev|qa|prod)$ ]] || { echo "::error::environment inválido"; exit 1; }'
+        run: |
+          [[ "$ENVIRONMENT" =~ ^(dev|qa|prod)$ ]] || { echo "::error::environment inválido"; exit 1; }
+          printf '\033[32m[OK]\033[0m   %s\n' "environment $ENVIRONMENT válido"
 
       - name: Checkout app
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -132,7 +134,9 @@ jobs:
 
       - name: Clean platform config
         if: always() && inputs.secrets-provider != 'none'
-        run: rm -rf .platform-config
+        run: |
+          rm -rf .platform-config
+          printf '\033[32m[OK]\033[0m   %s\n' "Limpieza: .platform-config"
 
       - name: Azure login
         uses: cvch29/platform-actions/shared/platform-azure-login@main

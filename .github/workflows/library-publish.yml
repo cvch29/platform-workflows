@@ -92,6 +92,7 @@ jobs:
           REPO: ${{ github.event.repository.name }}
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate inputs · WORKFLOW=${WORKFLOW:-—} · TAG=${TAG:-—} · STACK=${STACK:-—} · ARTIFACT=${ARTIFACT:-—} · PROVIDER=${PROVIDER:-—}"' EXIT
           [[ "$STACK" =~ ^(maven|gradle|npm|android|ios)$ ]] || { echo "::error::stack debe ser maven|gradle|npm|android|ios"; exit 1; }
           [[ "$PUBLISH" =~ ^(github|nexus)$ ]] || { echo "::error::La variable ARTIFACT_PUBLISH debe ser github|nexus (valor: '$PUBLISH')"; exit 1; }
           if [[ "$STACK" == "ios" ]]; then
@@ -134,7 +135,9 @@ jobs:
         if: inputs.stack == 'ios'
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
-        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+          if [[ -n "$GH_TOKEN" ]]; then printf '\033[32m[OK]\033[0m   %s\n' "Token disponible"; else printf '\033[33m[WARN]\033[0m %s\n' "Token vacío: revisa el secreto GH_TOKEN"; fi
 
       - name: Publish package
         id: publish

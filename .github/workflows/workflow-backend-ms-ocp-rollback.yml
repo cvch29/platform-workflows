@@ -67,7 +67,9 @@ jobs:
       - name: Approved
         env:
           WHAT: rollback ${{ inputs.environment }} ${{ needs.validation.outputs.service-name }} ${{ inputs.target-version }}
-        run: echo "### Aprobado · $WHAT" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "### Aprobado · $WHAT" >> "$GITHUB_STEP_SUMMARY"
+          printf '\033[32m[OK]\033[0m   %s\n' "Aprobado · $WHAT"
 
   rollback:
     name: Rollback ${{ inputs.environment }}

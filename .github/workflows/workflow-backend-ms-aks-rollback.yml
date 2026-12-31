@@ -80,7 +80,9 @@ jobs:
         id: token
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
-        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+          if [[ -n "$GH_TOKEN" ]]; then printf '\033[32m[OK]\033[0m   %s\n' "Token disponible"; else printf '\033[33m[WARN]\033[0m %s\n' "Token vacío: revisa el secreto GH_TOKEN"; fi
 
       - name: Checkout GitOps
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -114,7 +116,9 @@ jobs:
       - name: Approved
         env:
           WHAT: rollback ${{ inputs.environment }} ${{ needs.validation.outputs.service-name }} ${{ needs.resolve.outputs.target-tag }}
-        run: echo "### Aprobado · $WHAT" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "### Aprobado · $WHAT" >> "$GITHUB_STEP_SUMMARY"
+          printf '\033[32m[OK]\033[0m   %s\n' "Aprobado · $WHAT"
 
   rollback:
     name: Rollback ${{ inputs.environment }}

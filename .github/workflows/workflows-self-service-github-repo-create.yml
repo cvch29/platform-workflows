@@ -98,7 +98,9 @@ jobs:
         id: token
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
-        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+          if [[ -n "$GH_TOKEN" ]]; then printf '\033[32m[OK]\033[0m   %s\n' "Token disponible"; else printf '\033[33m[WARN]\033[0m %s\n' "Token vacío: revisa el secreto GH_TOKEN"; fi
 
       - name: GitHub API client
         uses: cvch29/platform-actions/shared/github-api@main
@@ -115,6 +117,7 @@ jobs:
           TEMPLATE_PREFIX: ${{ needs.config.outputs.template-prefix }}
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Resolver nombre y template · ORG=${ORG:-—} · DOMINIO=${DOMINIO:-—} · STACK=${STACK:-—} · NAME=${NAME:-—} · USE_TEMPLATE=${USE_TEMPLATE:-—}"' EXIT
           github_api() { bash "$GITHUB_API_SH" "$@"; }
           case "$DOMINIO" in
             backend-ms)  PREFIX=ms;  STACKS='java|nodejs|golang' ;;
@@ -207,7 +210,9 @@ jobs:
         if: ${{ !inputs.dry-run }}
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
-        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+          if [[ -n "$GH_TOKEN" ]]; then printf '\033[32m[OK]\033[0m   %s\n' "Token disponible"; else printf '\033[33m[WARN]\033[0m %s\n' "Token vacío: revisa el secreto GH_TOKEN"; fi
 
       - name: Resolver equipos
         if: ${{ !inputs.dry-run }}

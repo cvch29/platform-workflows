@@ -68,6 +68,7 @@ jobs:
           HAS_SUB: ${{ secrets.AZURE_SUBSCRIPTION_ID != '' }}
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate inputs · SUITE=${SUITE:-—} · HAS_SUB=${HAS_SUB:-—}"' EXIT
           [[ "$SUITE" =~ ^(fast|full)$ ]] || { echo "::error::suite debe ser fast|full"; exit 1; }
           [[ "$HAS_SUB" == true ]] || { echo "::error::Faltan los secrets de Azure en el environment"; exit 1; }
 
@@ -101,12 +102,14 @@ jobs:
           TEST_AKS_ADMIN_GROUP: ${{ inputs.aks-admin-group }}
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Test · SUITE=${SUITE:-—} · ARM_USE_OIDC=${ARM_USE_OIDC:-—} · ARM_CLIENT_ID=${ARM_CLIENT_ID:-—} · ARM_TENANT_ID=${ARM_TENANT_ID:-—} · TEST_LOCATION=${TEST_LOCATION:-—}"' EXIT
           ARGS=(-count=1 -v -timeout 100m); [[ "$SUITE" == full ]] || ARGS+=(-short)
           go test "${ARGS[@]}" ./... | tee "$RUNNER_TEMP/test.txt"
 
       - name: Summary
         if: always()
         run: |
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Summary"' EXIT
           { echo "### Terratest"; grep -E '^ *--- (PASS|FAIL|SKIP)' "$RUNNER_TEMP/test.txt" | sed 's/^ *--- /- /' || echo "Sin resultados"; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Azure login
@@ -125,6 +128,7 @@ jobs:
           SUB: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Clean up · SUB=${SUB:-—}"' EXIT
           az group list --subscription "$SUB" --query "[?starts_with(name, 'rg-tt-') && tags.purpose=='terratest'].name" -o tsv | while read -r g; do
             echo "::warning::$g quedó sin destruir: se elimina"
             az group delete --subscription "$SUB" -n "$g" --yes --no-wait

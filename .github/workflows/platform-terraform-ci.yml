@@ -93,7 +93,9 @@ jobs:
         if: inputs.modules-repository != ''
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
-        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+          if [[ -n "$GH_TOKEN" ]]; then printf '\033[32m[OK]\033[0m   %s\n' "Token disponible"; else printf '\033[33m[WARN]\033[0m %s\n' "Token vacío: revisa el secreto GH_TOKEN"; fi
 
       - name: Validate
         uses: cvch29/platform-actions/iac/terraform-validate@main
@@ -141,7 +143,9 @@ jobs:
         if: inputs.modules-repository != ''
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
-        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+          if [[ -n "$GH_TOKEN" ]]; then printf '\033[32m[OK]\033[0m   %s\n' "Token disponible"; else printf '\033[33m[WARN]\033[0m %s\n' "Token vacío: revisa el secreto GH_TOKEN"; fi
 
       - name: Validate
         uses: cvch29/platform-actions/iac/terragrunt-validate@main
@@ -174,7 +178,9 @@ jobs:
 
       - name: Vet + fixtures
         working-directory: ${{ inputs.terratest-directory }}
-        run: go vet ./... && go test -count=1 -run TestFixturesValidate ./...
+        run: |
+          go vet ./... && go test -count=1 -run TestFixturesValidate ./...
+          printf '\033[32m[OK]\033[0m   %s\n' "go vet y fixtures válidos"
 
   scan:
     name: Scan

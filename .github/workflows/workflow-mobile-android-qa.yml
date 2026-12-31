@@ -248,7 +248,9 @@ jobs:
           set -euo pipefail
           echo "$NEEDS" | jq -r 'to_entries[] | "| \(.key) | \(.value.result) |"' >> "$GITHUB_STEP_SUMMARY"
           if echo "$NEEDS" | jq -e 'to_entries | all(.value.result == "success" or ((.key | startswith("chaos-")) and .value.result == "skipped"))' >/dev/null; then P=true; else P=false; fi
+          echo "$NEEDS" | jq -r 'to_entries[] | "Gate \(.key): \(.value.result)"' | while IFS= read -r l; do printf '\033[36m[INFO]\033[0m %s\n' "$l"; done
           echo "passed=$P" >> "$GITHUB_OUTPUT"
+          [[ "$P" != "true" ]] || printf '\033[32m[OK]\033[0m   %s\n' "Gates de qa aprobados"
           [[ "$P" == "true" ]] || { echo "::error::Gates de qa no aprobados"; exit 1; }
 
   qa-signoff:

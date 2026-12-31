@@ -54,7 +54,9 @@ jobs:
       - name: Approved
         env:
           WHAT: halt ios v${{ inputs.version }}
-        run: echo "### Aprobado · $WHAT" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "### Aprobado · $WHAT" >> "$GITHUB_STEP_SUMMARY"
+          printf '\033[32m[OK]\033[0m   %s\n' "Aprobado · $WHAT"
 
   rollback-ios:
     name: Rollback ios (halt rollout)

@@ -39,7 +39,9 @@ jobs:
       - name: Validate inputs
         env:
           TAG: ${{ inputs.tag }}
-        run: '[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]] || { echo "::error::tag rc inválido"; exit 1; }'
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]] || { echo "::error::tag rc inválido"; exit 1; }
+          printf '\033[32m[OK]\033[0m   %s\n' "Tag rc $TAG válido"
 
       - name: Download assets
         if: inputs.assets-artifact != ''
@@ -63,7 +65,9 @@ jobs:
         id: token
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
-        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+          if [[ -n "$GH_TOKEN" ]]; then printf '\033[32m[OK]\033[0m   %s\n' "Token disponible"; else printf '\033[33m[WARN]\033[0m %s\n' "Token vacío: revisa el secreto GH_TOKEN"; fi
 
       - name: Tag RC
         uses: cvch29/platform-actions/release/release-tag@main

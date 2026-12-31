@@ -36,6 +36,7 @@ jobs:
         env:
           OP: ${{ inputs.operation }}
         run: |
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate inputs · OP=${OP:-—}"' EXIT
           [[ "$OP" =~ ^(check|record)$ ]] || { echo "::error::operation debe ser check|record"; exit 1; }
 
       - name: Pact

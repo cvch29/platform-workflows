@@ -145,6 +145,7 @@ jobs:
           CHAOS: ${{ inputs.chaos-build }}
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate pre-build · APP=${APP:-—} · CONFIG_ENV=${CONFIG_ENV:-—} · CONFIG_REF=${CONFIG_REF:-—} · PROVIDER=${PROVIDER:-—} · VN=${VN:-—}"' EXIT
           [[ -z "$APP" || ( "$APP" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$ && "$APP" != *..* ) ]] || { echo "::error::app-config inválido: '$APP'. Debe ser el nombre del archivo apps/<app-config>.yml sin extensión ni ruta: letras, números, guion medio, guion bajo o punto (por defecto, el nombre del repo)"; exit 1; }
           [[ "$CONFIG_ENV" =~ ^(desarrollo|calidad|produccion)$ ]] || { echo "::error::config-environment debe ser desarrollo | calidad | produccion"; exit 1; }
           [[ "$CONFIG_REF" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "::error::La variable PLATFORM_CONFIG_REF es inválida: '$CONFIG_REF'"; exit 1; }
@@ -167,7 +168,9 @@ jobs:
         id: platform-token
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
-        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+          if [[ -n "$GH_TOKEN" ]]; then printf '\033[32m[OK]\033[0m   %s\n' "Token disponible"; else printf '\033[33m[WARN]\033[0m %s\n' "Token vacío: revisa el secreto GH_TOKEN"; fi
 
       - name: Check build task
         id: task
@@ -234,7 +237,9 @@ jobs:
 
       - name: Clean platform config
         if: always() && inputs.app-config != ''
-        run: rm -rf .platform-config
+        run: |
+          rm -rf .platform-config
+          printf '\033[32m[OK]\033[0m   %s\n' "Limpieza: .platform-config"
 
       - name: Clean dependency config
         uses: cvch29/platform-actions/shared/clean-dependency-config@main
@@ -283,6 +288,7 @@ jobs:
           APK: ${{ steps.aab.outputs.apk-path }}
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Package binaries · BID=${BID:-—} · EXPECTED_BID=${EXPECTED_BID:-—} · AAB=${AAB:-—} · APK=${APK:-—}"' EXIT
           [[ -z "$EXPECTED_BID" || "$EXPECTED_BID" == "$BID" ]] || { echo "::error::El APK tiene applicationId $BID y se esperaba $EXPECTED_BID"; exit 1; }
           mkdir -p mobile-dist
           cp "$AAB" mobile-dist/app-release.aab; cp "$APK" mobile-dist/app-release.apk
@@ -302,6 +308,7 @@ jobs:
           APK: mobile-dist/app-release.apk
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Chaos SDK guard · AAB=${AAB:-—} · APK=${APK:-—}"' EXIT
           for f in "$APK" "$AAB"; do
             n=$(unzip -Z1 "$f" | grep -E '(^|/)classes[0-9]*\.dex$' | while read -r dex; do unzip -p "$f" "$dex"; done | LC_ALL=C grep -ac 'Lcom/miorg/chaos/' || true)
             if (( ${n:-0} > 0 )); then
@@ -319,6 +326,7 @@ jobs:
           CHAOS_SDK_KEY: ${{ secrets.CHAOS_SDK_KEY }}
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Check Chaos SDK key"' EXIT
           [[ -n "$CHAOS_SDK_KEY" ]] || { echo "::error::El secret CHAOS_SDK_KEY está vacío o no está disponible para este repo (créalo en la org o en el repo; genera uno con: openssl rand -hex 32)"; exit 1; }
           K="${CHAOS_SDK_KEY//[[:space:]]/}"
           [[ "$K" == "$CHAOS_SDK_KEY" ]] || { echo "::error::CHAOS_SDK_KEY tiene espacios o saltos de línea: guárdalo sin ellos"; exit 1; }
@@ -342,7 +350,9 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
-        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+          if [[ -n "$GH_TOKEN" ]]; then printf '\033[32m[OK]\033[0m   %s\n' "Token disponible"; else printf '\033[33m[WARN]\033[0m %s\n' "Token vacío: revisa el secreto GH_TOKEN"; fi
 
       - name: Checkout Chaos SDK
         if: steps.chaos-token.outcome == 'success'

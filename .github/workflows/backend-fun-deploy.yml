@@ -119,6 +119,7 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate pre-deploy · ENVIRONMENT=${ENVIRONMENT:-—} · SOURCE=${SOURCE:-—} · CHANGE=${CHANGE:-—} · VERSION=${VERSION:-—}"' EXIT
           [[ "$ENVIRONMENT" =~ ^(dev|qa|prod)$ ]] || { echo "::error::environment inválido"; exit 1; }
           [[ "$SOURCE" =~ ^(artifact|release|swap)$ ]] || { echo "::error::package-source inválido"; exit 1; }
           [[ "$CHANGE" =~ ^(deploy|rollback)$ ]] || { echo "::error::change-type inválido"; exit 1; }
@@ -153,7 +154,9 @@ jobs:
         if: inputs.package-source == 'release'
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
-        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+          if [[ -n "$GH_TOKEN" ]]; then printf '\033[32m[OK]\033[0m   %s\n' "Token disponible"; else printf '\033[33m[WARN]\033[0m %s\n' "Token vacío: revisa el secreto GH_TOKEN"; fi
 
       - name: GitHub API client
         if: inputs.package-source == 'release'
@@ -167,6 +170,7 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Download release package · VERSION=${VERSION:-—} · REPO=${REPO:-—}"' EXIT
           github_api() { bash "$GITHUB_API_SH" "$@"; }
           github_api release download "$VERSION" --repo "$REPO" --dir .pkg --pattern "function-*.zip*"
 
@@ -175,6 +179,7 @@ jobs:
         id: pkg
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Verify checksum"' EXIT
           cd .pkg
           shasum -a 256 -c ./*.sha256
           echo "zip=$PWD/$(ls function-*.zip | head -1)" >> "$GITHUB_OUTPUT"
@@ -227,7 +232,9 @@ jobs:
 
       - name: Clean platform config
         if: always() && inputs.secrets-provider != 'none'
-        run: rm -rf .platform-config
+        run: |
+          rm -rf .platform-config
+          printf '\033[32m[OK]\033[0m   %s\n' "Limpieza: .platform-config"
 
       - name: Azure login
         uses: cvch29/platform-actions/shared/platform-azure-login@main
@@ -266,7 +273,9 @@ jobs:
         if: inputs.package-source != 'swap'
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
-        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+          if [[ -n "$GH_TOKEN" ]]; then printf '\033[32m[OK]\033[0m   %s\n' "Token disponible"; else printf '\033[33m[WARN]\033[0m %s\n' "Token vacío: revisa el secreto GH_TOKEN"; fi
 
       - name: Get function key
         id: fnkey
@@ -346,4 +355,7 @@ jobs:
         env:
           RG: ${{ inputs.resource-group }}
           APP: func-${{ inputs.service-name }}-${{ inputs.environment }}
-        run: echo "url=https://$(az functionapp show -g "$RG" -n "$APP" --query defaultHostName -o tsv)" >> "$GITHUB_OUTPUT"
+        run: |
+          URL="https://$(az functionapp show -g "$RG" -n "$APP" --query defaultHostName -o tsv)"
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          printf '\033[32m[OK]\033[0m   %s\n' "Function App $APP · $URL"

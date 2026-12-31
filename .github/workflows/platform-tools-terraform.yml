@@ -129,7 +129,9 @@ jobs:
         id: token
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
-        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+          if [[ -n "$GH_TOKEN" ]]; then printf '\033[32m[OK]\033[0m   %s\n' "Token disponible"; else printf '\033[33m[WARN]\033[0m %s\n' "Token vacío: revisa el secreto GH_TOKEN"; fi
 
       - name: Checkout charts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -148,6 +150,7 @@ jobs:
           CMD: ${{ inputs.command }}
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Detect owner · ENVIRONMENT=${ENVIRONMENT:-—} · TOOL=${TOOL:-—} · CMD=${CMD:-—}"' EXIT
           C=platform-charts
           G=$C/gitops
           [[ -f "$C/tools/$TOOL/Chart.yaml" ]] || { echo "::error::No existe el chart $C/tools/$TOOL"; exit 1; }

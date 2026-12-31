@@ -127,7 +127,9 @@ def _token_steps(lines, composite):
             new.append(pad + '  shell: bash')
         new.append(pad + '  env:')
         new.append(pad + '    GH_TOKEN: ${{ ' + ('inputs.github-token' if composite else 'secrets.GH_TOKEN') + ' }}')
-        new.append(pad + '  run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"')
+        new.append(pad + '  run: |')
+        new.append(pad + '    echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"')
+        new.append(pad + r'''    if [[ -n "$GH_TOKEN" ]]; then printf '\033[32m[OK]\033[0m   %s\n' "Token disponible"; else printf '\033[33m[WARN]\033[0m %s\n' "Token vacío: revisa el secreto GH_TOKEN"; fi''')
         lines[start:end] = commented + [''] + new
         n = len(lines)
         i = start + len(commented) + 1 + len(new)
@@ -676,9 +678,11 @@ def gates_job(needs, results, tag='needs.validation.outputs.tag', anchor='deploy
           for kv in "${{GATES[@]}}"; do
             k="${{kv%%=*}}"; v="${{kv#*=}}"
             echo "| $k | $v |" >> "$GITHUB_STEP_SUMMARY"
+            printf '\\033[36m[INFO]\\033[0m %s\\n' "Gate $k: $v"
             [[ "$v" == "success" || ( "$v" == "skipped" && "$k" =~ ^(performance-qa|chaos-qa)$ ) ]] || PASSED=false
           done
           echo "passed=$PASSED" >> "$GITHUB_OUTPUT"
+          [[ "$PASSED" != "true" ]] || printf '\\033[32m[OK]\\033[0m   %s\\n' "Gates de qa aprobados: el rc puede liberarse"
           [[ "$PASSED" == "true" ]] || {{ echo "::error::Gates de qa no aprobados: el rc no puede liberarse"; exit 1; }}
 """
 
@@ -1019,7 +1023,9 @@ def approval_job(needs, what, env='prod-approval'):
       - name: Approved
         env:
           WHAT: {what}
-        run: echo "### Aprobado · $WHAT" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "### Aprobado · $WHAT" >> "$GITHUB_STEP_SUMMARY"
+          printf '\\033[32m[OK]\\033[0m   %s\\n' "Aprobado · $WHAT"
 """
 
 
@@ -1372,6 +1378,7 @@ fn_rb = header(f"{NAMES['fn']}-rollback", fn_rb_in) + rollback_validation('backe
           fi
           echo "source=$SOURCE" >> "$GITHUB_OUTPUT"
           echo "### Rollback $ENVIRONMENT: $SOURCE ${{TARGET:-swap}}" >> "$GITHUB_STEP_SUMMARY"
+          printf '\\033[32m[OK]\\033[0m   %s\\n' "Rollback $ENVIRONMENT: origen $SOURCE ${{TARGET:-(slot de staging)}}"
 """ + approval_job('[validation, resolve]', f"rollback {E('inputs.environment')} {C('service-name')} {E('inputs.target-version')}", E("inputs.environment == 'prod' && 'prod-approval' || ''")) \
     + fn_deploy_job('rollback', E('inputs.environment'), '[validation, resolve, approval]', E("inputs.target-version || 'swap'"), E('needs.resolve.outputs.source'), None, 'rollback').replace(
     f"""    secrets:
@@ -1736,7 +1743,9 @@ def gen_mobile(stack):
           set -euo pipefail
           echo "$NEEDS" | jq -r 'to_entries[] | "| \\(.key) | \\(.value.result) |"' >> "$GITHUB_STEP_SUMMARY"
           if echo "$NEEDS" | jq -e 'to_entries | all(.value.result == "success" or ((.key | startswith("chaos-")) and .value.result == "skipped"))' >/dev/null; then P=true; else P=false; fi
+          echo "$NEEDS" | jq -r 'to_entries[] | "Gate \\(.key): \\(.value.result)"' | while IFS= read -r l; do printf '\\033[36m[INFO]\\033[0m %s\\n' "$l"; done
           echo "passed=$P" >> "$GITHUB_OUTPUT"
+          [[ "$P" != "true" ]] || printf '\\033[32m[OK]\\033[0m   %s\\n' "Gates de qa aprobados"
           [[ "$P" == "true" ]] || {{ echo "::error::Gates de qa no aprobados"; exit 1; }}
 """ + qa_signoff_job('assets')
     rel = with_analysis(rel, pr, 'tag-rc', 'tag-rc')
@@ -1820,6 +1829,7 @@ def gen_mobile(stack):
           [[ "$VN" == "$VERSION" ]] || {{ echo "::error::El APK de v$VERSION tiene versionName $VN"; exit 1; }}
           {{ echo "build=$BUILD"; echo "bundle-id=$PKG"; }} >> "$GITHUB_OUTPUT"
           echo "### Halt android v$VERSION · $PKG · versionCode $BUILD" >> "$GITHUB_STEP_SUMMARY"
+          printf '\\033[32m[OK]\\033[0m   %s\\n' "APK de prod v$VERSION · $PKG · versionCode $BUILD"
 """ if has_android else ''
     rb = header(f'{N}-rollback', rb_in) \
         + rollback_validation('mobile', 'prod') + resolve \

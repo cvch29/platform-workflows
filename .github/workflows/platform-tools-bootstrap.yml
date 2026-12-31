@@ -39,6 +39,7 @@ jobs:
           AKS_TOOLS: ${{ vars.AKS_CLUSTER_NAME_TOOLS || 'aks-platform-tools' }}
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Resolve config · ENVIRONMENT=${ENVIRONMENT:-—} · PLATFORM_APP_CLIENT_ID=${PLATFORM_APP_CLIENT_ID:-—} · AKS_RG_DEV=${AKS_RG_DEV:-—} · AKS_DEV=${AKS_DEV:-—} · AKS_RG_QA=${AKS_RG_QA:-—}"' EXIT
           # [[ "$PLATFORM_APP_CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::Falta o es inválida la variable PLATFORM_APP_CLIENT_ID (Client ID de la GitHub App de plataforma, empieza con Iv)"; exit 1; }
           [[ "$HAS_GH_TOKEN" == "true" ]] || { echo "::error::Falta el secret GH_TOKEN (reemplazo temporal de la GitHub App)"; exit 1; }
           case "$ENVIRONMENT" in
@@ -78,7 +79,9 @@ jobs:
         id: token
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
-        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+          if [[ -n "$GH_TOKEN" ]]; then printf '\033[32m[OK]\033[0m   %s\n' "Token disponible"; else printf '\033[33m[WARN]\033[0m %s\n' "Token vacío: revisa el secreto GH_TOKEN"; fi
 
       - name: Checkout GitOps
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -150,6 +153,7 @@ jobs:
           ENVIRONMENT: ${{ inputs.environment }}
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Install Argo CD · ENVIRONMENT=${ENVIRONMENT:-—}"' EXIT
           C=platform-charts/tools/argo-cd
           ARGS=(-f "$C/values.yaml"); [[ ! -f "$C/values-$ENVIRONMENT.yaml" ]] || ARGS+=(-f "$C/values-$ENVIRONMENT.yaml")
           helm dependency build "$C"

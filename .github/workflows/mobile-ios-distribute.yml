@@ -152,6 +152,7 @@ jobs:
           VN: ${{ inputs.version-name }}
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate inputs · WORKFLOW=${WORKFLOW:-—} · BIN=${BIN:-—} · VN=${VN:-—}"' EXIT
           if [[ "$WORKFLOW" =~ ^(dev|qa)$ ]]; then [[ -n "$BIN" ]] || { echo "::error::binaries-artifact requerido en $WORKFLOW"; exit 1; }; fi
           [[ "$VN" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version-name debe ser X.Y.Z"; exit 1; }
 
@@ -165,6 +166,7 @@ jobs:
       - name: Firebase skipped
         if: inputs.workflow != 'prod' && (inputs.firebase-app-id == '' || hashFiles('.bin/app-adhoc.ipa') == '')
         run: |
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Firebase skipped"' EXIT
           echo "::warning::Sin Firebase en iOS: falta firebase-app-id iOS o el IPA ad hoc (secret IOS_ADHOC_PROFILE_BASE64)"
 
       - name: Firebase App Distribution
@@ -211,6 +213,7 @@ jobs:
           HAS_TOKEN: ${{ secrets.DYNATRACE_API_TOKEN != '' }}
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate inputs · DT_URL=${DT_URL:-—} · BN=${BN:-—}"' EXIT
           [[ "$BN" =~ ^[0-9]+$ ]] || { echo "::error::build-number debe ser entero"; exit 1; }
           [[ "$DT_URL" =~ ^https:// ]] || { echo "::error::Dynatrace requiere DYNATRACE_URL (https)"; exit 1; }
           [[ "$HAS_TOKEN" == "true" ]] || { echo "::error::Falta el secreto DYNATRACE_API_TOKEN"; exit 1; }
@@ -258,6 +261,7 @@ jobs:
           HAS_KEY: ${{ secrets.KOBITON_API_KEY != '' }}
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate inputs · WORKFLOW=${WORKFLOW:-—} · BIN=${BIN:-—}"' EXIT
           [[ -n "$BIN" ]] || { echo "::error::binaries-artifact requerido en $WORKFLOW"; exit 1; }
           [[ "$HAS_USER" == "true" && "$HAS_KEY" == "true" ]] || { echo "::error::Faltan los secretos KOBITON_USERNAME / KOBITON_API_KEY"; exit 1; }
 
@@ -269,6 +273,7 @@ jobs:
 
       - name: Check ad hoc IPA
         run: |
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Check ad hoc IPA"' EXIT
           [[ -f .bin/app-adhoc.ipa ]] || { echo "::error::No existe .bin/app-adhoc.ipa: Kobiton necesita el IPA ad hoc (secret IOS_ADHOC_PROFILE_BASE64)"; exit 1; }
 
       - name: Upload to Kobiton
@@ -291,6 +296,7 @@ jobs:
         if: inputs.chaos-artifact != ''
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Locate chaos build"' EXIT
           IPA=$(find .chaos -name '*.ipa' | head -1)
           [[ -f "$IPA" ]] || { echo "::error::El artifact del build chaos no tiene IPA"; exit 1; }
           echo "path=$IPA" >> "$GITHUB_OUTPUT"
@@ -324,6 +330,7 @@ jobs:
           BN: ${{ inputs.build-number }}
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate inputs · WORKFLOW=${WORKFLOW:-—} · ONLY=${ONLY:-—} · BIN=${BIN:-—} · BN=${BN:-—}"' EXIT
           [[ "$ONLY" =~ ^(|testflight)$ ]] || { echo "::error::only debe ser testflight o vacío"; exit 1; }
           if [[ "$WORKFLOW" =~ ^(qa|prod)$ || -n "$ONLY" ]]; then [[ -n "$BIN" ]] || { echo "::error::binaries-artifact requerido en $WORKFLOW"; exit 1; }; fi
           if [[ "$WORKFLOW" == "prod" ]]; then [[ "$BN" =~ ^[0-9]+$ ]] || { echo "::error::build-number requerido en prod"; exit 1; }; fi

@@ -730,7 +730,9 @@ jobs:
         if: inputs.dominio == 'mobile' && (contains(fromJSON('["qa","prod"]'), inputs.workflow) || (inputs.workflow == 'feat' && contains(fromJSON('["ios","react-native"]'), inputs.stack)))
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
-        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+          if [[ -n "$GH_TOKEN" ]]; then printf '\033[32m[OK]\033[0m   %s\n' "Token disponible"; else printf '\033[33m[WARN]\033[0m %s\n' "Token vacío: revisa el secreto GH_TOKEN"; fi
 
       - name: Build number
         id: build-number

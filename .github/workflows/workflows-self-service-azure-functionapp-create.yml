@@ -72,6 +72,7 @@ jobs:
         env:
           SVC: ${{ inputs.service }}
         run: |
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validar · SVC=${SVC:-—}"' EXIT
           [[ "$SVC" =~ ^fn-[a-z0-9-]{1,40}[a-z0-9]$ ]] || { echo "::error::service debe ser un repositorio fn-*"; exit 1; }
 
       # - name: Token (lectura)
@@ -89,7 +90,9 @@ jobs:
         id: token
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
-        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+          if [[ -n "$GH_TOKEN" ]]; then printf '\033[32m[OK]\033[0m   %s\n' "Token disponible"; else printf '\033[33m[WARN]\033[0m %s\n' "Token vacío: revisa el secreto GH_TOKEN"; fi
 
       - name: Dueño del repositorio
         id: owner
@@ -148,6 +151,7 @@ jobs:
           TEAM: ${{ needs.authorize.outputs.owner-team }}
         run: |
           set -euo pipefail
+          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Variables · SVC=${SVC:-—} · ENVIRONMENT=${ENVIRONMENT:-—} · PYTHON=${PYTHON:-—} · RG=${RG:-—} · PLAN=${PLAN:-—}"' EXIT
           [[ "$PYTHON" =~ ^3\.[0-9]+$ ]] || { echo "::error::python-version inválida"; exit 1; }
           SUB=$(az account show --query id -o tsv)
           FILE="$RUNNER_TEMP/vars.tfvars.json"
