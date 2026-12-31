@@ -63,7 +63,7 @@ jobs:
       workflow: qa
       dominio: backend-fun
       service-name: ${{ inputs.service-name }}
-    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
+    secrets: inherit
 
   build:
     name: Build

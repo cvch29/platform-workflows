@@ -50,7 +50,7 @@ jobs:
       stack: android
       service-name: ${{ inputs.service-name }}
       environment: ${{ inputs.environment }}
-    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
+    secrets: inherit
 
   build-android:
     name: Build android

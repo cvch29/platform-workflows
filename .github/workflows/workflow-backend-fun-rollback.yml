@@ -44,7 +44,7 @@ jobs:
       service-name: ${{ inputs.service-name }}
       environment: ${{ inputs.environment }}
       reason: ${{ inputs.reason }}
-    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
+    secrets: inherit
 
   resolve:
     name: Resolve mode

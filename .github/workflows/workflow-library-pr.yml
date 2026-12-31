@@ -74,7 +74,7 @@ jobs:
       workflow: pr
       dominio: library
       service-name: ${{ inputs.service-name }}
-    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
+    secrets: inherit
 
   pr-lint:
     name: PR lint

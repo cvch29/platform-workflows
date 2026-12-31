@@ -78,7 +78,7 @@ jobs:
       workflow: dev
       dominio: backend-ms
       service-name: ${{ inputs.service-name }}
-    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
+    secrets: inherit
 
   build:
     name: Build

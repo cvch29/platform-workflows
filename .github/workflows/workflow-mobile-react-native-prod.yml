@@ -92,7 +92,7 @@ jobs:
       service-name: ${{ inputs.service-name }}
       release-tag: ${{ inputs.release-tag }}
       require-merged-to: ${{ inputs.require-merged-to }}
-    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
+    secrets: inherit
 
   build-android:
     name: Build android

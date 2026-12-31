@@ -50,7 +50,7 @@ jobs:
       dominio: mobile
       stack: ios
       service-name: ${{ inputs.service-name }}
-    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
+    secrets: inherit
 
   build-ios:
     name: Build ios

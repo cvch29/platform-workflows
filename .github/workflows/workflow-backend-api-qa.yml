@@ -40,7 +40,7 @@ jobs:
       dominio: backend-api
       stack: openapi
       service-name: ${{ inputs.service-name }}
-    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
+    secrets: inherit
 
   quality:
     name: Quality

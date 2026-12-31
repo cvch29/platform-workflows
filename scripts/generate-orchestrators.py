@@ -312,7 +312,7 @@ def validation_job(job, dominio, stack=None, extra=''):
       workflow: {job}
       dominio: {dominio}{s}
       service-name: {E('inputs.service-name')}
-{extra}    secrets: inherit # zizmor: ignore[secrets-inherit] config central en shared-validation (decisión de plataforma)
+{extra}    secrets: inherit
 """
 
 
