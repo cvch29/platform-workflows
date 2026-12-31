@@ -356,6 +356,8 @@ jobs:
             echo "environment=$ENVIRONMENT"; echo "label=$LABEL"; echo "expected-version=$EXPECTED"; echo "hotfix=$HOTFIX"
             echo "require-owner=$OWNER"; echo "allow-bots=$BOTS"; echo "dominio=$DOMINIO"; echo "stack=$STACK"
           } >> "$GITHUB_OUTPUT"
+          printf '\033[32m[OK]\033[0m   %s\n' "Contexto válido: workflow $WORKFLOW · dominio $DOMINIO · stack $STACK · evento $EVENT · rama $REF"
+          printf '\033[36m[INFO]\033[0m %s\n' "Ambiente: ${ENVIRONMENT:-ninguno}${LABEL:+ · etiqueta $LABEL}${EXPECTED:+ · versión esperada $EXPECTED}$([[ "$HOTFIX" == true ]] && echo ' · hotfix' || true) · exige dueño: $OWNER · bots permitidos: $BOTS"
 
       # - name: Resolve · environment
       #   id: resolve-env
@@ -421,6 +423,8 @@ jobs:
           fi
           LOGIN=$([[ "$PROVIDER" == "hv" ]] && echo "service principal de Vault" || echo "OIDC")
           (( ${#MISSING[@]} == 0 )) || echo "::warning::Secretos o variables no disponibles para este repo (SECRETS_PROVIDER=$PROVIDER, login Azure: $LOGIN): ${MISSING[*]}. Créalos en el repo o habilita el repo en los secrets de la organización. Validación temporalmente no bloqueante: el flujo continúa"
+          (( ${#MISSING[@]} > 0 )) || printf '\033[32m[OK]\033[0m   %s\n' "Secretos y variables requeridos disponibles (SECRETS_PROVIDER=$PROVIDER)"
+          printf '\033[36m[INFO]\033[0m %s\n' "Servicio $SERVICE · runner $RUNNER_LINUX · proyecto Sonar ${OWNER}_${SERVICE}"
           {
             echo "service-name=$SERVICE"; echo "runner=$RUNNER_LINUX"; echo "macos-runner=$MACOS_RUNNER"
             echo "sonar-host-url=$SONAR_HOST_URL"; echo "sonar-project-key=${OWNER}_${SERVICE}"
@@ -442,6 +446,7 @@ jobs:
           need AZURE_SUBSCRIPTION_ID_NONPROD "$HAS_SUB"; [[ "$DOMINIO" == "backend-api" ]] || need AZURE_CLIENT_ID_CI "$HAS_CI"
           need AZURE_CLIENT_ID_DEV "$HAS_DEV"; need AZURE_CLIENT_ID_QA "$HAS_QA"
           (( ${#MISSING[@]} == 0 )) || echo "::warning::Secretos de Azure (OIDC) no disponibles para este repo: ${MISSING[*]}. Créalos en el repo o habilita el repo en los secrets de la organización. Validación temporalmente no bloqueante: el flujo continúa"
+          (( ${#MISSING[@]} > 0 )) || printf '\033[32m[OK]\033[0m   %s\n' "Secretos de Azure (OIDC) disponibles"
 
       - name: Config · AKS
         id: cfg-aks
@@ -468,6 +473,7 @@ jobs:
             echo "aks-resource-group-qa=$AKS_RG_QA"; echo "aks-cluster-name-qa=$AKS_QA"
             echo "aks-resource-group-prod=$AKS_RG_PROD"; echo "aks-cluster-name-prod=$AKS_PROD"
           } >> "$GITHUB_OUTPUT"
+          printf '\033[36m[INFO]\033[0m %s\n' "AKS ${ENVIRONMENT:-sin ambiente}: ${AKS_RG:-—}/${AKS:-—} (dev $AKS_RG_DEV/$AKS_DEV · qa $AKS_RG_QA/$AKS_QA · prod $AKS_RG_PROD/$AKS_PROD)"
 
       - name: Config · backend-ms
         id: cfg-ms
@@ -482,6 +488,7 @@ jobs:
           REGISTRY="$ACR_LOGIN_SERVER"
           [[ "$ENVIRONMENT" != "prod" || -z "$ACR_LOGIN_SERVER_PROD" ]] || REGISTRY="$ACR_LOGIN_SERVER_PROD"
           { echo "registry=$REGISTRY"; echo "platform-charts-ref=$PLATFORM_CHARTS_REF"; } >> "$GITHUB_OUTPUT"
+          printf '\033[36m[INFO]\033[0m %s\n' "Registry $REGISTRY · platform-charts $PLATFORM_CHARTS_REF"
 
       - name: Config · backend-fun
         id: cfg-fun
@@ -503,6 +510,7 @@ jobs:
             echo "func-resource-group=$FUNC_RG"
             echo "func-resource-group-dev=$FUNC_RG_DEV"; echo "func-resource-group-qa=$FUNC_RG_QA"; echo "func-resource-group-prod=$FUNC_RG_PROD"
           } >> "$GITHUB_OUTPUT"
+          printf '\033[36m[INFO]\033[0m %s\n' "Resource group de Functions ${ENVIRONMENT:-sin ambiente}: ${FUNC_RG:-—}"
 
       - name: Config · backend-api
         id: cfg-api
@@ -513,6 +521,7 @@ jobs:
         run: |
           set -euo pipefail
           { echo "apim-resource-group=$APIM_RG"; echo "apim-name-prefix=$APIM_PREFIX"; } >> "$GITHUB_OUTPUT"
+          printf '\033[36m[INFO]\033[0m %s\n' "APIM: resource group $APIM_RG · prefijo $APIM_PREFIX"
 
       - name: Config · mobile
         id: cfg-mobile
@@ -529,6 +538,7 @@ jobs:
             echo "gcp-wif-provider=$GCP_WIF_PROVIDER"; echo "gcp-service-account=$GCP_SERVICE_ACCOUNT"
             echo "dynatrace-url=${DYNATRACE_URL%/}"; echo "dynatrace-dssclient-url=$DSSCLIENT_URL"; echo "dynatrace-dssclient-sha256=$DSSCLIENT_SHA256"
           } >> "$GITHUB_OUTPUT"
+          printf '\033[36m[INFO]\033[0m %s\n' "Firebase (GCP WIF): $([[ -n "$GCP_WIF_PROVIDER" && -n "$GCP_SERVICE_ACCOUNT" ]] && echo configurado || echo 'sin configurar') · Dynatrace: $([[ -n "$DYNATRACE_URL" ]] && echo configurado || echo 'sin configurar')"
 
       - name: Checkout app
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -541,7 +551,7 @@ jobs:
         run: |
           set -euo pipefail
           BAD=$(find helm api apim e2e -type f -iname '*.yaml' 2>/dev/null | sort || true)
-          [[ -z "$BAD" ]] && exit 0
+          [[ -n "$BAD" ]] || { printf '\033[32m[OK]\033[0m   %s\n' "helm/, api/, apim/ y e2e/ usan solo .yml"; exit 0; }
           while IFS= read -r f; do
             echo "::error file=$f::Renombra $f a ${f%.*}.yml: en helm/, api/, apim/ y e2e/ plataforma solo acepta .yml"
           done <<< "$BAD"
@@ -573,7 +583,7 @@ jobs:
             if [[ "$WORKFLOW" == "pr" ]]; then echo "::warning file=$F::$MSG: dev/qa fallarán hasta agregarlo"
             else echo "::error file=$F::$MSG"; exit 1; fi
           fi
-          echo "$F OK"
+          printf '\033[32m[OK]\033[0m   %s\n' "$F OK · última versión: $(grep -m1 -oE '^## \[[0-9]+\.[0-9]+\.[0-9]+\]' "$F" | tr -d '#[] ' || echo 'sin versión')"
 
       - name: Check branch base
         if: inputs.workflow == 'qa'
@@ -596,7 +606,7 @@ jobs:
             echo "$BAD" | sed 's/^/  /'
             exit 1
           fi
-          echo "Base OK: $REF parte de $BASE (o de una versión publicada); $N commit(s) propios, todos PRs fusionados o commits de App"
+          printf '\033[32m[OK]\033[0m   %s\n' "Base OK: $REF parte de $BASE (o de una versión publicada); $N commit(s) propios, todos PRs fusionados o commits de App"
 
       # - name: Token
       #   id: token
@@ -618,7 +628,9 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
-        run: echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+          if [[ -n "$GH_TOKEN" ]]; then printf '\033[32m[OK]\033[0m   %s\n' "Token GH_TOKEN disponible"; else printf '\033[33m[WARN]\033[0m %s\n' "Sin GH_TOKEN: se usa github.token"; fi
 
       - name: Check actor
         id: actor
@@ -653,7 +665,7 @@ jobs:
           ENVS="$ENVIRONMENT"; [[ "$WORKFLOW" != "qa" ]] || ENVS="qa release-approval"; [[ "$WORKFLOW" != "prod" ]] || ENVS="prod prod-approval"
           for e in $ENVS; do
             if OUT=$(github_api "repos/$REPO/environments/$e" --silent 2>&1); then
-              echo "Environment $e: OK"
+              printf '\033[32m[OK]\033[0m   %s\n' "GitHub Environment $e existe"
             elif grep -q 'HTTP 404' <<<"$OUT"; then
               echo "::error::El repo no tiene el GitHub Environment '$e' (créalos con platform-selfservice → Actions → github-repo-environments, repository: ${REPO#*/}; o en Settings → Environments)"; exit 1
             else
@@ -678,11 +690,11 @@ jobs:
           PR=$(jq -r --arg sha "$SHA" '[.[] | select(.merged_at != null and .merge_commit_sha == $sha)][0].number // empty' <<<"$JSON")
           LABELED=false
           if [[ -z "$PR" ]]; then
-            echo "${SHA:0:7} no viene de un PR fusionado: sin cherry-pick"
+            printf '\033[90m[SKIP]\033[0m %s\n' "${SHA:0:7} no viene de un PR fusionado: sin cherry-pick"
           elif jq -e --argjson n "$PR" 'any(.[] | select(.number == $n) | .labels[].name; test("^cherry-pick(/v?[0-9]+\\.[0-9]+\\.[0-9]+)?$"))' <<<"$JSON" >/dev/null; then
-            LABELED=true; echo "PR #$PR con label cherry-pick"
+            LABELED=true; printf '\033[36m[INFO]\033[0m %s\n' "PR #$PR con label cherry-pick"
           else
-            echo "PR #$PR sin label cherry-pick: se omite el job"
+            printf '\033[90m[SKIP]\033[0m %s\n' "PR #$PR sin label cherry-pick: se omite el job"
           fi
           echo "labeled=$LABELED" >> "$GITHUB_OUTPUT"
 
@@ -744,6 +756,7 @@ jobs:
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
             || { echo "::error::Indica release-tag (vX.Y.Z, creado por el sign-off de QA en release) o ejecuta prod desde ese tag"; exit 1; }
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          printf '\033[32m[OK]\033[0m   %s\n' "Release a desplegar: $TAG"
 
       - name: Check release readiness
         id: readiness
@@ -779,3 +792,4 @@ jobs:
             echo "| ${ENVIRONMENT:-—} | ${VERSION:-—} | $REQUESTER | $RUNNER |"
             [[ -z "$REASON" ]] || { echo; echo "> Motivo: $REASON"; }
           } >> "$GITHUB_STEP_SUMMARY"
+          printf '\033[32m[OK]\033[0m   %s\n' "Validación OK · $SERVICE · $WORKFLOW · ambiente ${ENVIRONMENT:-—} · versión ${VERSION:-—} · ejecutor $REQUESTER · runner $RUNNER"

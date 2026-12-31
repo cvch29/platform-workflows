@@ -266,6 +266,7 @@ jobs:
           gitops-token: ${{ steps.gitops-token.outputs.token }}
           environment: ${{ inputs.environment }}
           service-name: ${{ inputs.service-name }}
+          namespace: ${{ inputs.namespace }}
           image-tag: ${{ inputs.image-tag }}
           registry: ${{ inputs.registry }}
           change-type: ${{ inputs.change-type }}
@@ -302,6 +303,7 @@ jobs:
           gitops-path: .platform-gitops-aks
           environment: ${{ inputs.environment }}
           service-name: ${{ inputs.service-name }}
+          namespace: ${{ inputs.namespace }}
           token: ${{ steps.platform-token.outputs.token }}
 
       - name: Argo CD sync
@@ -319,7 +321,7 @@ jobs:
         if: ${{ !cancelled() && steps.deployer.outputs.deployer != '' }}
         uses: cvch29/platform-actions/delivery/deploy-checks@main
         with:
-          namespace: ${{ steps.helm.outputs.namespace || inputs.namespace }}
+          namespace: ${{ inputs.namespace }}
           service-name: ${{ inputs.service-name }}
           environment: ${{ inputs.environment }}
           image-tag: ${{ inputs.image-tag }}
