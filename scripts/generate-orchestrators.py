@@ -858,6 +858,8 @@ def release_analysis(pr_text):
         if j == 'quality' and _sonar_gated(b):
             assert b.count('    with:\n') == 1, j
             b = b.replace('    with:\n', '    with:\n      quality-gate-mode: report\n', 1)
+            if 'quality-backend-ms.yml@' in b:
+                b = b.replace('    with:\n', '    with:\n      helm-checks: false\n', 1)
         out += b
     return out
 
@@ -913,8 +915,10 @@ ms_pr = pr_after_lint(ms_pr)
 emit(f"{OUT}/{NAMES['aks']}-pr.yml", ms_pr)
 emit(f"{OUT}/{NAMES['ocp']}-pr.yml", ms_pr.replace(f"name: {NAMES['aks']}-pr", f"name: {NAMES['ocp']}-pr", 1)
                                                 .replace("golang) · AKS.", "golang) · OpenShift (OCP).", 1))
+_app_quality = _job_block(ms_pr, 'quality')
 emit(f"{OUT}/{NAMES['app']}-pr.yml", ms_pr.replace(f"name: {NAMES['aks']}-pr", f"name: {NAMES['app']}-pr", 1)
-                                                .replace("golang) · AKS.", "golang) · App Service.", 1))
+                                                .replace("golang) · AKS.", "golang) · App Service.", 1)
+                                                .replace(_app_quality, _app_quality.replace('    with:\n', '    with:\n      helm-checks: false\n', 1), 1))
 
 FN_PR_BUILD = f"""
   quality:

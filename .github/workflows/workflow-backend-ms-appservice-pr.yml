@@ -76,6 +76,7 @@ jobs:
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/quality-backend-ms.yml@main
     with:
+      helm-checks: false
       stack: ${{ needs.validation.outputs.stack }}
       build-task: ${{ inputs.build-task }}
       service-name: ${{ needs.validation.outputs.service-name }}

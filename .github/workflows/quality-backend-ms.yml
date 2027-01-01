@@ -20,6 +20,11 @@ on:
         description: "Etiqueta del análisis (pr-N | nightly-N | manual-N)."
         type: string
         required: true
+      helm-checks:
+        description: "Job Helm: values dev/qa/prod contra el chart (false en release: ya lo valida el build con los values GitOps del momento)."
+        type: boolean
+        required: false
+        default: true
       environments:
         description: "Ambientes cuyos values se renderizan y validan."
         type: string
@@ -237,6 +242,7 @@ jobs:
 
   helm:
     name: Helm
+    if: inputs.helm-checks
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
     permissions:
