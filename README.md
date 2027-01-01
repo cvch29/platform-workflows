@@ -76,13 +76,12 @@ Un solo job, el único que lee `vars.*` y comprueba secretos. Recibe `workflow` 
 
 #### Configuración por dominio
 
-La configuración del job `validation` está separada en steps: uno común y uno por dominio. Cada step específico tiene solo las variables y secretos de su dominio y se salta en los demás, así el log de un repo muestra solo lo que le aplica. El dominio es el de `steps.ctx.outputs.dominio`, que sale del prefijo del nombre del repo y ya está validado contra el orquestador.
+La configuración del job `validation` está separada en steps: uno común y uno por dominio. Cada step específico tiene solo las variables y secretos de su dominio y se salta en los demás, así el log de un repo muestra solo lo que le aplica. El dominio es el de `steps.props.outputs.dominio`, que sale del prefijo del nombre del repo y que el step `Check domain and stack` ya validó contra el orquestador.
 
 | Step | Corre en | Variables y secretos | Outputs |
 |---|---|---|---|
-| `Check secrets and vars` (`cfg`) | Todos | `RUNNER_LINUX`, `MACOS_RUNNER`, `SONAR_HOST_URL`, `PLATFORM_APP_CLIENT_ID`, `PLATFORM_TESTING_REF`, `PLATFORM_CHAOS_REF` · comprueba `GH_TOKEN`, `SONAR_TOKEN` (pr) y, según `SECRETS_PROVIDER`, Vault (`VAULT_URL`, `*_VAULT_ROLE_ID`, `*_VAULT_SECRET_ID`) o `AZURE_TENANT_ID` | `service-name`, `runner`, `macos-runner`, `sonar-host-url`, `sonar-project-key`, `platform-client-id`, `testing-ref`, `chaos-ref` |
-| `Check secrets · Azure` | `backend-*`, salvo pr, con `SECRETS_PROVIDER` distinto de `hv` | Comprueba `AZURE_SUBSCRIPTION_ID_NONPROD`, `AZURE_CLIENT_ID_CI` (no en `backend-api`), `AZURE_CLIENT_ID_DEV`, `AZURE_CLIENT_ID_QA` | — |
-| `Config · AKS` (`cfg-aks`) | `backend-ms`, `backend-fun` | `AKS_RESOURCE_GROUP_*`, `AKS_CLUSTER_NAME_*` (`DEV`, `QA`, `PROD`). `backend-fun` los usa para las pruebas de carga en qa | `aks-resource-group`, `aks-cluster-name` (del ambiente destino) y los de cada ambiente (`-dev`, `-qa`, `-prod`) |
+| `Check secrets and vars` (`cfg`) | Todos | `RUNNER_LINUX`, `MACOS_RUNNER`, `SONAR_HOST_URL`, `PLATFORM_APP_CLIENT_ID`, `PLATFORM_TESTING_REF`, `PLATFORM_CHAOS_REF` · `SONAR_HOST_URL` es obligatoria en pr y qa (salvo `backend-api`) · comprueba `GH_TOKEN`, `SONAR_TOKEN` (pr) y, según `SECRETS_PROVIDER`, Vault (`VAULT_URL`, `*_VAULT_ROLE_ID`, `*_VAULT_SECRET_ID`) o Azure OIDC (`AZURE_TENANT_ID` y, en `backend-*`, `AZURE_SUBSCRIPTION_ID_NONPROD`, `AZURE_CLIENT_ID_CI` salvo `backend-api`, `AZURE_CLIENT_ID_DEV`, `AZURE_CLIENT_ID_QA`) | `service-name`, `runner`, `macos-runner`, `sonar-host-url`, `sonar-project-key`, `platform-client-id`, `testing-ref`, `chaos-ref` |
+| `Config · AKS` (`cfg-aks`) | `backend-ms`, `backend-fun` | `AKS_RESOURCE_GROUP_*`, `AKS_CLUSTER_NAME_*` (`DEV`, `QA`, `PROD`). `backend-fun` los usa para las pruebas de carga en qa. Sin default: si faltan, `aks-connect` falla indicando qué variables crear | `aks-resource-group`, `aks-cluster-name` (del ambiente destino) y los de cada ambiente (`-dev`, `-qa`, `-prod`) |
 | `Config · backend-ms` (`cfg-ms`) | `backend-ms` | `ACR_LOGIN_SERVER`, `ACR_LOGIN_SERVER_PROD` (en prod, si existe), `PLATFORM_CHARTS_REF` | `registry`, `platform-charts-ref` |
 | `Config · backend-fun` (`cfg-fun`) | `backend-fun` | `FUNC_RESOURCE_GROUP_*` | `func-resource-group` (del ambiente destino) y los de cada ambiente |
 | `Config · backend-api` (`cfg-api`) | `backend-api` | `APIM_RESOURCE_GROUP`, `APIM_NAME_PREFIX` | `apim-resource-group`, `apim-name-prefix` |
@@ -92,7 +91,7 @@ Los outputs del job conservan sus nombres (`needs.validation.outputs.registry`, 
 
 Para agregar una variable de un dominio, se agrega en el `env:` de su step y en el bloque `outputs` del job apuntando a ese step (`steps.cfg-<dominio>.outputs.<nombre>`). Una variable que usan varios dominios va en el step común o en uno compartido como `Config · AKS`.
 
-Cambiar Sonar o el registro de artefactos (`ARTIFACT_*`) para toda la organización = cambiar una variable de org (o el default aquí).
+Cambiar Sonar o el registro de artefactos (`ARTIFACT_*`) para toda la organización = cambiar una variable de org.
 
 ### PR: qué corre según lo que cambia
 
@@ -360,7 +359,7 @@ No requiere ningún workflow extra en el repo del servicio: todo vive en los pip
 
 **Actions → platform-tools-install → Run workflow**: `environment` (`tools | dev | qa | prod`), `tools` (ej. `sonarqube,nexus`), `command` (`plan` por defecto, `apply`, `destroy`). Una ejecución por herramienta, en serie, cada una con aprobación del environment **`platform-tools-<env>`**. Se niega si la herramienta está habilitada en Argo CD para ese clúster (ver `platform-charts/README.md`).
 
-Configuración: variables `PLATFORM_APP_CLIENT_ID`, `TFSTATE_RESOURCE_GROUP`, `TFSTATE_STORAGE_ACCOUNT` (opcional `TFSTATE_CONTAINER`), `AKS_RESOURCE_GROUP_<ENV>` / `AKS_CLUSTER_NAME_<ENV>` (incluye `_TOOLS`, default `rg-aks-tools` / `aks-platform-tools`); secret `PLATFORM_APP_PRIVATE_KEY`; y en cada environment `platform-tools-<env>`: reviewers de plataforma y `AZURE_CLIENT_ID` / `AZURE_TENANT_ID` / `AZURE_SUBSCRIPTION_ID` de una identidad con federated credential `repo:<org>/platform-workflows:environment:platform-tools-<env>`, **Storage Blob Data Contributor** sobre el contenedor de state y **Azure Kubernetes Service RBAC Cluster Admin** (o equivalente) en el AKS.
+Configuración: variables `PLATFORM_APP_CLIENT_ID`, `TFSTATE_RESOURCE_GROUP`, `TFSTATE_STORAGE_ACCOUNT` (opcional `TFSTATE_CONTAINER`), `AKS_RESOURCE_GROUP_<ENV>` / `AKS_CLUSTER_NAME_<ENV>` (incluye `_TOOLS`; obligatorias, sin default); secret `PLATFORM_APP_PRIVATE_KEY`; y en cada environment `platform-tools-<env>`: reviewers de plataforma y `AZURE_CLIENT_ID` / `AZURE_TENANT_ID` / `AZURE_SUBSCRIPTION_ID` de una identidad con federated credential `repo:<org>/platform-workflows:environment:platform-tools-<env>`, **Storage Blob Data Contributor** sobre el contenedor de state y **Azure Kubernetes Service RBAC Cluster Admin** (o equivalente) en el AKS.
 
 ## Port
 

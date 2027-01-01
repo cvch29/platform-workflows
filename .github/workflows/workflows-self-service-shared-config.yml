@@ -132,12 +132,12 @@ jobs:
           TEMPLATE_PREFIX: ${{ vars.SELFSERVICE_TEMPLATE_PREFIX || 'template-' }}
           GITOPS_REPO: ${{ vars.PLATFORM_GITOPS_REPOSITORY || format('{0}/platform-gitops-aks', github.repository_owner) }}
           GITOPS_REF: ${{ vars.PLATFORM_GITOPS_REF || 'main' }}
-          AKS_RG_DEV: ${{ vars.AKS_RESOURCE_GROUP_DEV || 'rg-aks-dev' }}
-          AKS_DEV: ${{ vars.AKS_CLUSTER_NAME_DEV || 'aks-platform-dev' }}
-          AKS_RG_QA: ${{ vars.AKS_RESOURCE_GROUP_QA || 'rg-aks-qa' }}
-          AKS_QA: ${{ vars.AKS_CLUSTER_NAME_QA || 'aks-platform-qa' }}
-          AKS_RG_PROD: ${{ vars.AKS_RESOURCE_GROUP_PROD || 'rg-aks-prod' }}
-          AKS_PROD: ${{ vars.AKS_CLUSTER_NAME_PROD || 'aks-platform-prod' }}
+          AKS_RG_DEV: ${{ vars.AKS_RESOURCE_GROUP_DEV }}
+          AKS_DEV: ${{ vars.AKS_CLUSTER_NAME_DEV }}
+          AKS_RG_QA: ${{ vars.AKS_RESOURCE_GROUP_QA }}
+          AKS_QA: ${{ vars.AKS_CLUSTER_NAME_QA }}
+          AKS_RG_PROD: ${{ vars.AKS_RESOURCE_GROUP_PROD }}
+          AKS_PROD: ${{ vars.AKS_CLUSTER_NAME_PROD }}
           FUNC_RG_DEV: ${{ vars.FUNC_RESOURCE_GROUP_DEV || 'rg-func-dev' }}
           FUNC_RG_QA: ${{ vars.FUNC_RESOURCE_GROUP_QA || 'rg-func-qa' }}
           FUNC_RG_PROD: ${{ vars.FUNC_RESOURCE_GROUP_PROD || 'rg-func-prod' }}

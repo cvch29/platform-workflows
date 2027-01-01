@@ -33,14 +33,14 @@ jobs:
           ENVIRONMENT: ${{ inputs.environment }}
           PLATFORM_APP_CLIENT_ID: ${{ vars.PLATFORM_APP_CLIENT_ID || '' }}
           HAS_GH_TOKEN: ${{ secrets.GH_TOKEN != '' }}
-          AKS_RG_DEV: ${{ vars.AKS_RESOURCE_GROUP_DEV || 'rg-aks-dev' }}
-          AKS_DEV: ${{ vars.AKS_CLUSTER_NAME_DEV || 'aks-platform-dev' }}
-          AKS_RG_QA: ${{ vars.AKS_RESOURCE_GROUP_QA || 'rg-aks-qa' }}
-          AKS_QA: ${{ vars.AKS_CLUSTER_NAME_QA || 'aks-platform-qa' }}
-          AKS_RG_PROD: ${{ vars.AKS_RESOURCE_GROUP_PROD || 'rg-aks-prod' }}
-          AKS_PROD: ${{ vars.AKS_CLUSTER_NAME_PROD || 'aks-platform-prod' }}
-          AKS_RG_TOOLS: ${{ vars.AKS_RESOURCE_GROUP_TOOLS || 'rg-aks-tools' }}
-          AKS_TOOLS: ${{ vars.AKS_CLUSTER_NAME_TOOLS || 'aks-platform-tools' }}
+          AKS_RG_DEV: ${{ vars.AKS_RESOURCE_GROUP_DEV }}
+          AKS_DEV: ${{ vars.AKS_CLUSTER_NAME_DEV }}
+          AKS_RG_QA: ${{ vars.AKS_RESOURCE_GROUP_QA }}
+          AKS_QA: ${{ vars.AKS_CLUSTER_NAME_QA }}
+          AKS_RG_PROD: ${{ vars.AKS_RESOURCE_GROUP_PROD }}
+          AKS_PROD: ${{ vars.AKS_CLUSTER_NAME_PROD }}
+          AKS_RG_TOOLS: ${{ vars.AKS_RESOURCE_GROUP_TOOLS }}
+          AKS_TOOLS: ${{ vars.AKS_CLUSTER_NAME_TOOLS }}
         run: |
           # [[ "$PLATFORM_APP_CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::Falta o es inválida la variable PLATFORM_APP_CLIENT_ID (Client ID de la GitHub App de plataforma, empieza con Iv)"; exit 1; }
           [[ "$HAS_GH_TOKEN" == "true" ]] || { echo "::error::Falta el secret GH_TOKEN (reemplazo temporal de la GitHub App)"; exit 1; }
@@ -51,6 +51,7 @@ jobs:
             tools) RG="$AKS_RG_TOOLS"; AKS="$AKS_TOOLS" ;;
             *) echo "::error::environment inválido"; exit 1 ;;
           esac
+          [[ -n "$RG" && -n "$AKS" ]] || { echo "::error::Faltan las variables AKS_RESOURCE_GROUP_${ENVIRONMENT^^} y AKS_CLUSTER_NAME_${ENVIRONMENT^^} en la organización o el repo"; exit 1; }
           { echo "aks-resource-group=$RG"; echo "aks-cluster-name=$AKS"; echo "platform-client-id=$PLATFORM_APP_CLIENT_ID"; } >> "$GITHUB_OUTPUT"
 
   bootstrap:

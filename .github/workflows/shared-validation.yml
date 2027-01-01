@@ -223,8 +223,8 @@ jobs:
       pull-requests: read
     outputs:
       properties: ${{ steps.props.outputs.properties }}
-      dominio: ${{ steps.ctx.outputs.dominio }}
-      stack: ${{ steps.ctx.outputs.stack }}
+      dominio: ${{ steps.props.outputs.dominio }}
+      stack: ${{ steps.props.outputs.stack }}
       dynatrace-app-id: ${{ vars.DYNATRACE_APP_ID }}
       firebase-app-id-android: ${{ vars.FIREBASE_APP_ID_ANDROID }}
       firebase-app-id-ios: ${{ vars.FIREBASE_APP_ID_IOS }}
@@ -289,22 +289,13 @@ jobs:
         with:
           github-token: ${{ github.token }}
 
-      - name: Check context
-        id: ctx
+      - name: Check domain and stack
         env:
-          WORKFLOW: ${{ inputs.workflow }}
           DOMINIO: ${{ steps.props.outputs.dominio }}
           STACK: ${{ steps.props.outputs.stack }}
           EXPECTED_DOMINIO: ${{ inputs.dominio }}
           EXPECTED_STACK: ${{ inputs.stack }}
-          ENV_IN: ${{ inputs.environment }}
-          REASON: ${{ inputs.reason }}
-          EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref_name }}
-          PR: ${{ github.event.pull_request.number }}
-          RUN: ${{ github.run_number }}
         run: |
-          [[ "$WORKFLOW" =~ ^(pr|dev|qa|prod|rollback|feat)$ ]] || { echo "::error::workflow debe ser pr|dev|qa|prod|rollback|feat"; exit 1; }
           case "$DOMINIO" in
             backend-ms)  STACKS='java|nodejs|golang' ;;
             backend-fun) STACKS='python' ;;
@@ -317,6 +308,20 @@ jobs:
           [[ "$DOMINIO" == "$EXPECTED_DOMINIO" ]] || { echo "::error::El repo es dominio ${DOMINIO} (prefijo del nombre) y está llamando a un workflow de ${EXPECTED_DOMINIO}"; exit 1; }
           [[ "$STACK" =~ ^($STACKS)$ ]] || { echo "::error::La custom property cp_technology del repo ('${STACK}') no es válida para el dominio ${DOMINIO} (${STACKS})"; exit 1; }
           [[ -z "$EXPECTED_STACK" || "$STACK" == "$EXPECTED_STACK" ]] || { echo "::error::El repo es cp_technology ${STACK} y está llamando a un workflow de ${EXPECTED_STACK}"; exit 1; }
+
+      - name: Check workflow and event
+        id: ctx
+        env:
+          WORKFLOW: ${{ inputs.workflow }}
+          DOMINIO: ${{ steps.props.outputs.dominio }}
+          ENV_IN: ${{ inputs.environment }}
+          REASON: ${{ inputs.reason }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref_name }}
+          PR: ${{ github.event.pull_request.number }}
+          RUN: ${{ github.run_number }}
+        run: |
+          [[ "$WORKFLOW" =~ ^(pr|dev|qa|prod|rollback|feat)$ ]] || { echo "::error::workflow debe ser pr|dev|qa|prod|rollback|feat"; exit 1; }
           ENVIRONMENT=""; LABEL=""; EXPECTED=""; HOTFIX=false
           case "$WORKFLOW" in
             pr)
@@ -352,15 +357,22 @@ jobs:
               [[ "$ENV_IN" =~ ^(dev|qa)$ ]] || { echo "::error::environment debe ser dev|qa"; exit 1; }
               ENVIRONMENT="$ENV_IN" ;;
           esac
+          {
+            echo "environment=$ENVIRONMENT"; echo "label=$LABEL"; echo "expected-version=$EXPECTED"; echo "hotfix=$HOTFIX"
+          } >> "$GITHUB_OUTPUT"
+          printf '\033[36m[INFO]\033[0m %s\n' "Workflow $WORKFLOW · evento $EVENT · rama $REF · ambiente ${ENVIRONMENT:-ninguno}${LABEL:+ · etiqueta $LABEL}${EXPECTED:+ · versión esperada $EXPECTED}$([[ "$HOTFIX" == true ]] && echo ' · hotfix' || true)"
+
+      - name: Actor rules
+        id: actor-rules
+        env:
+          WORKFLOW: ${{ inputs.workflow }}
+          EVENT: ${{ github.event_name }}
+        run: |
           OWNER=false; [[ "$EVENT" == "workflow_dispatch" || "$WORKFLOW" =~ ^(prod|rollback)$ ]] && OWNER=true
           [[ "$EVENT" != "schedule" ]] || OWNER=false
           BOTS=true; [[ ! "$WORKFLOW" =~ ^(prod|rollback)$ ]] || BOTS=false
-          {
-            echo "environment=$ENVIRONMENT"; echo "label=$LABEL"; echo "expected-version=$EXPECTED"; echo "hotfix=$HOTFIX"
-            echo "require-owner=$OWNER"; echo "allow-bots=$BOTS"; echo "dominio=$DOMINIO"; echo "stack=$STACK"
-          } >> "$GITHUB_OUTPUT"
-          printf '\033[32m[OK]\033[0m   %s\n' "Contexto válido: workflow $WORKFLOW · dominio $DOMINIO · stack $STACK · evento $EVENT · rama $REF"
-          printf '\033[36m[INFO]\033[0m %s\n' "Ambiente: ${ENVIRONMENT:-ninguno}${LABEL:+ · etiqueta $LABEL}${EXPECTED:+ · versión esperada $EXPECTED}$([[ "$HOTFIX" == true ]] && echo ' · hotfix' || true) · exige dueño: $OWNER · bots permitidos: $BOTS"
+          { echo "require-owner=$OWNER"; echo "allow-bots=$BOTS"; } >> "$GITHUB_OUTPUT"
+          printf '\033[36m[INFO]\033[0m %s\n' "Exige dueño: $OWNER · bots permitidos: $BOTS"
 
       # - name: Resolve · environment
       #   id: resolve-env
@@ -385,13 +397,13 @@ jobs:
       - name: Check secrets and vars
         id: cfg
         env:
-          DOMINIO: ${{ steps.ctx.outputs.dominio }}
+          DOMINIO: ${{ steps.props.outputs.dominio }}
           WORKFLOW: ${{ inputs.workflow }}
           SERVICE: ${{ inputs.service-name || github.event.repository.name }}
           OWNER: ${{ github.repository_owner }}
           RUNNER_LINUX: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
           MACOS_RUNNER: ${{ vars.MACOS_RUNNER || 'macos-15' }}
-          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL || 'https://sonarqube.mi-dominio.internal' }}
+          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
           PLATFORM_APP_CLIENT_ID: ${{ vars.PLATFORM_APP_CLIENT_ID || '' }}
           TESTING_REF: ${{ vars.PLATFORM_TESTING_REF || 'main' }}
           CHAOS_REF: ${{ vars.PLATFORM_CHAOS_REF || 'main' }}
@@ -403,6 +415,10 @@ jobs:
           HAS_VAULT_URL: ${{ vars.VAULT_URL != '' }}
           HAS_DEV_VAULT: ${{ secrets.DEV_VAULT_ROLE_ID != '' && secrets.DEV_VAULT_SECRET_ID != '' }}
           HAS_QA_VAULT: ${{ secrets.QA_VAULT_ROLE_ID != '' && secrets.QA_VAULT_SECRET_ID != '' }}
+          HAS_SUB: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD != '' }}
+          HAS_CI: ${{ secrets.AZURE_CLIENT_ID_CI != '' }}
+          HAS_DEV: ${{ secrets.AZURE_CLIENT_ID_DEV != '' }}
+          HAS_QA: ${{ secrets.AZURE_CLIENT_ID_QA != '' }}
         run: |
           SERVICE="${SERVICE,,}"
           [[ "$SERVICE" =~ ^[a-z][a-z0-9-]{1,40}[a-z0-9]$ ]] || { echo "::error::service-name inválido: $SERVICE"; exit 1; }
@@ -410,6 +426,9 @@ jobs:
           # [[ -n "$CLIENT_ID" ]] || { echo "::error::Falta la variable de organización PLATFORM_APP_CLIENT_ID (Client ID de la GitHub App de plataforma)"; exit 1; }
           # [[ "$CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::PLATFORM_APP_CLIENT_ID debe ser el Client ID de la GitHub App (Settings → Developer settings → GitHub Apps → Client ID, empieza con Iv); el valor actual (${#CLIENT_ID} caracteres) no tiene ese formato: revisa espacios, comillas o saltos de línea"; exit 1; }
           [[ "$RUNNER_LINUX" =~ ^[A-Za-z0-9._-]{1,60}$ && "$MACOS_RUNNER" =~ ^[A-Za-z0-9._-]{1,60}$ ]] || { echo "::error::RUNNER_LINUX / MACOS_RUNNER inválidos"; exit 1; }
+          if [[ "$WORKFLOW" =~ ^(pr|qa)$ && "$DOMINIO" != "backend-api" && -z "$SONAR_HOST_URL" ]]; then
+            echo "::error::Falta la variable SONAR_HOST_URL (URL https de SonarQube) en la organización o el repo"; exit 1
+          fi
           need() { [[ "$2" == "true" ]] || MISSING+=("$1"); }
           MISSING=()
           # need PLATFORM_APP_PRIVATE_KEY "$HAS_APP_KEY"
@@ -421,6 +440,10 @@ jobs:
               need VAULT_URL "$HAS_VAULT_URL"; need DEV_VAULT_ROLE_ID/DEV_VAULT_SECRET_ID "$HAS_DEV_VAULT"; need QA_VAULT_ROLE_ID/QA_VAULT_SECRET_ID "$HAS_QA_VAULT"
             else
               need AZURE_TENANT_ID "$HAS_TENANT"
+              if [[ "$DOMINIO" == backend-* ]]; then
+                need AZURE_SUBSCRIPTION_ID_NONPROD "$HAS_SUB"; [[ "$DOMINIO" == "backend-api" ]] || need AZURE_CLIENT_ID_CI "$HAS_CI"
+                need AZURE_CLIENT_ID_DEV "$HAS_DEV"; need AZURE_CLIENT_ID_QA "$HAS_QA"
+              fi
             fi
           fi
           LOGIN=$([[ "$PROVIDER" == "hv" ]] && echo "service principal de Vault" || echo "OIDC")
@@ -433,33 +456,17 @@ jobs:
             echo "platform-client-id=$CLIENT_ID"; echo "testing-ref=$TESTING_REF"; echo "chaos-ref=$CHAOS_REF"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Check secrets · Azure
-        if: startsWith(steps.ctx.outputs.dominio, 'backend-') && inputs.workflow != 'pr' && (vars.SECRETS_PROVIDER || 'hv') != 'hv'
-        env:
-          DOMINIO: ${{ steps.ctx.outputs.dominio }}
-          HAS_SUB: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD != '' }}
-          HAS_CI: ${{ secrets.AZURE_CLIENT_ID_CI != '' }}
-          HAS_DEV: ${{ secrets.AZURE_CLIENT_ID_DEV != '' }}
-          HAS_QA: ${{ secrets.AZURE_CLIENT_ID_QA != '' }}
-        run: |
-          need() { [[ "$2" == "true" ]] || MISSING+=("$1"); }
-          MISSING=()
-          need AZURE_SUBSCRIPTION_ID_NONPROD "$HAS_SUB"; [[ "$DOMINIO" == "backend-api" ]] || need AZURE_CLIENT_ID_CI "$HAS_CI"
-          need AZURE_CLIENT_ID_DEV "$HAS_DEV"; need AZURE_CLIENT_ID_QA "$HAS_QA"
-          (( ${#MISSING[@]} == 0 )) || echo "::warning::Secretos de Azure (OIDC) no disponibles para este repo: ${MISSING[*]}. Créalos en el repo o habilita el repo en los secrets de la organización. Validación temporalmente no bloqueante: el flujo continúa"
-          (( ${#MISSING[@]} > 0 )) || printf '\033[32m[OK]\033[0m   %s\n' "Secretos de Azure (OIDC) disponibles"
-
       - name: Config · AKS
         id: cfg-aks
-        if: contains(fromJSON('["backend-ms","backend-fun"]'), steps.ctx.outputs.dominio)
+        if: contains(fromJSON('["backend-ms","backend-fun"]'), steps.props.outputs.dominio)
         env:
           ENVIRONMENT: ${{ steps.ctx.outputs.environment }}
-          AKS_RG_DEV: ${{ vars.AKS_RESOURCE_GROUP_DEV || 'rg-aks-dev' }}
-          AKS_DEV: ${{ vars.AKS_CLUSTER_NAME_DEV || 'aks-platform-dev' }}
-          AKS_RG_QA: ${{ vars.AKS_RESOURCE_GROUP_QA || 'rg-aks-qa' }}
-          AKS_QA: ${{ vars.AKS_CLUSTER_NAME_QA || 'aks-platform-qa' }}
-          AKS_RG_PROD: ${{ vars.AKS_RESOURCE_GROUP_PROD || 'rg-aks-prod' }}
-          AKS_PROD: ${{ vars.AKS_CLUSTER_NAME_PROD || 'aks-platform-prod' }}
+          AKS_RG_DEV: ${{ vars.AKS_RESOURCE_GROUP_DEV }}
+          AKS_DEV: ${{ vars.AKS_CLUSTER_NAME_DEV }}
+          AKS_RG_QA: ${{ vars.AKS_RESOURCE_GROUP_QA }}
+          AKS_QA: ${{ vars.AKS_CLUSTER_NAME_QA }}
+          AKS_RG_PROD: ${{ vars.AKS_RESOURCE_GROUP_PROD }}
+          AKS_PROD: ${{ vars.AKS_CLUSTER_NAME_PROD }}
         run: |
           case "$ENVIRONMENT" in
             dev)  AKS_RG="$AKS_RG_DEV";  AKS="$AKS_DEV" ;;
@@ -473,11 +480,11 @@ jobs:
             echo "aks-resource-group-qa=$AKS_RG_QA"; echo "aks-cluster-name-qa=$AKS_QA"
             echo "aks-resource-group-prod=$AKS_RG_PROD"; echo "aks-cluster-name-prod=$AKS_PROD"
           } >> "$GITHUB_OUTPUT"
-          printf '\033[36m[INFO]\033[0m %s\n' "AKS ${ENVIRONMENT:-sin ambiente}: ${AKS_RG:-—}/${AKS:-—} (dev $AKS_RG_DEV/$AKS_DEV · qa $AKS_RG_QA/$AKS_QA · prod $AKS_RG_PROD/$AKS_PROD)"
+          [[ -z "$AKS" ]] || printf '\033[36m[INFO]\033[0m %s\n' "AKS $ENVIRONMENT: $AKS_RG/$AKS"
 
       - name: Config · backend-ms
         id: cfg-ms
-        if: steps.ctx.outputs.dominio == 'backend-ms'
+        if: steps.props.outputs.dominio == 'backend-ms'
         env:
           ENVIRONMENT: ${{ steps.ctx.outputs.environment }}
           ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER || 'acrcvch29.azurecr.io' }}
@@ -491,7 +498,7 @@ jobs:
 
       - name: Config · backend-fun
         id: cfg-fun
-        if: steps.ctx.outputs.dominio == 'backend-fun'
+        if: steps.props.outputs.dominio == 'backend-fun'
         env:
           ENVIRONMENT: ${{ steps.ctx.outputs.environment }}
           FUNC_RG_DEV: ${{ vars.FUNC_RESOURCE_GROUP_DEV || 'rg-func-dev' }}
@@ -512,7 +519,7 @@ jobs:
 
       - name: Config · backend-api
         id: cfg-api
-        if: steps.ctx.outputs.dominio == 'backend-api'
+        if: steps.props.outputs.dominio == 'backend-api'
         env:
           APIM_RG: ${{ vars.APIM_RESOURCE_GROUP || 'rg-apim' }}
           APIM_PREFIX: ${{ vars.APIM_NAME_PREFIX || 'miorg' }}
@@ -522,7 +529,7 @@ jobs:
 
       - name: Config · mobile
         id: cfg-mobile
-        if: steps.ctx.outputs.dominio == 'mobile'
+        if: steps.props.outputs.dominio == 'mobile'
         env:
           GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER || '' }}
           GCP_SERVICE_ACCOUNT: ${{ vars.GCP_FIREBASE_SERVICE_ACCOUNT || '' }}
@@ -554,10 +561,10 @@ jobs:
 
       - name: Service profile
         id: profile
-        if: contains(fromJSON('["backend-ms","backend-fun"]'), steps.ctx.outputs.dominio)
+        if: contains(fromJSON('["backend-ms","backend-fun"]'), steps.props.outputs.dominio)
         uses: cvch29/platform-actions/shared/service-profile@main
         with:
-          stack: ${{ steps.ctx.outputs.stack }}
+          stack: ${{ steps.props.outputs.stack }}
 
       - name: Check CHANGELOG
         if: contains(fromJSON('["pr","dev","qa","feat"]'), inputs.workflow)
@@ -614,7 +621,7 @@ jobs:
       #     permission-contents: read
       #     permission-actions: read
       #     permission-pull-requests: read
-      #     permission-members: ${{ steps.ctx.outputs.require-owner == 'true' && github.event.repository.owner.type == 'Organization' && 'read' || '' }}
+      #     permission-members: ${{ steps.actor-rules.outputs.require-owner == 'true' && github.event.repository.owner.type == 'Organization' && 'read' || '' }}
 
       - name: Token
         id: token
@@ -630,12 +637,12 @@ jobs:
         uses: cvch29/platform-actions/shared/actor-validate@main
         with:
           github-token: ${{ steps.token.outputs.token || github.token }}
-          app-token: ${{ steps.ctx.outputs.require-owner == 'true' && github.event.repository.owner.type == 'Organization' && steps.token.outputs.token || '' }}
+          app-token: ${{ steps.actor-rules.outputs.require-owner == 'true' && github.event.repository.owner.type == 'Organization' && steps.token.outputs.token || '' }}
           vertical: ${{ steps.props.outputs.vertical }}
           actor: ${{ github.actor }}
           event: ${{ github.event_name }}
-          require-owner: ${{ steps.ctx.outputs.require-owner }}
-          allow-bots: ${{ steps.ctx.outputs.allow-bots }}
+          require-owner: ${{ steps.actor-rules.outputs.require-owner }}
+          allow-bots: ${{ steps.actor-rules.outputs.allow-bots }}
           trusted-bots: ${{ format('{0}{1}', vars.PIPELINE_TRUSTED_BOTS || 'renovate[bot],dependabot[bot]', steps.token.outputs.app-slug && format(',{0}[bot]', steps.token.outputs.app-slug) || '') }}
           admin-team: ${{ vars.PLATFORM_ADMIN_TEAM || 'devsecops-glb' }}
           operator-team: ${{ vars.PLATFORM_OPERATOR_TEAM || 'operator-glb' }}
@@ -650,7 +657,7 @@ jobs:
           GH_TOKEN: ${{ steps.token.outputs.token || github.token }}
           REPO: ${{ github.repository }}
           WORKFLOW: ${{ inputs.workflow }}
-          DOMINIO: ${{ steps.ctx.outputs.dominio }}
+          DOMINIO: ${{ steps.props.outputs.dominio }}
           ENVIRONMENT: ${{ steps.ctx.outputs.environment }}
         run: |
           github_api() { bash "$GITHUB_API_SH" "$@"; }
