@@ -154,6 +154,7 @@ jobs:
           TEAM: ${{ needs.authorize.outputs.owner-team }}
         run: |
           [[ "$PYTHON" =~ ^3\.[0-9]+$ ]] || { echo "::error::python-version inválida"; exit 1; }
+          [[ -n "$RG" && -n "$PLAN" ]] || { echo "::error::Faltan las variables FUNC_RESOURCE_GROUP_${ENVIRONMENT^^} y FUNC_SERVICE_PLAN_${ENVIRONMENT^^} en la organización o el repo"; exit 1; }
           SUB=$(az account show --query id -o tsv)
           FILE="$RUNNER_TEMP/vars.tfvars.json"
           jq -n --arg sub "$SUB" --arg svc "$SVC" --arg env "$ENVIRONMENT" --arg py "$PYTHON" --arg rg "$RG" --arg plan "$PLAN" --arg team "$TEAM" \

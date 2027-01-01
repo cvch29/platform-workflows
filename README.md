@@ -83,8 +83,8 @@ La configuración del job `validation` está separada en steps: uno común y uno
 | `Check secrets and vars` (`cfg`) | Todos | `RUNNER_LINUX`, `MACOS_RUNNER`, `SONAR_HOST_URL`, `PLATFORM_APP_CLIENT_ID`, `PLATFORM_TESTING_REF`, `PLATFORM_CHAOS_REF` · `SONAR_HOST_URL` es obligatoria en pr y qa (salvo `backend-api`) · comprueba `GH_TOKEN`, `SONAR_TOKEN` (pr) y, según `SECRETS_PROVIDER`, Vault (`VAULT_URL`, `*_VAULT_ROLE_ID`, `*_VAULT_SECRET_ID`) o Azure OIDC (`AZURE_TENANT_ID` y, en `backend-*`, `AZURE_SUBSCRIPTION_ID_NONPROD`, `AZURE_CLIENT_ID_CI` salvo `backend-api`, `AZURE_CLIENT_ID_DEV`, `AZURE_CLIENT_ID_QA`) | `service-name`, `runner`, `macos-runner`, `sonar-host-url`, `sonar-project-key`, `platform-client-id`, `testing-ref`, `chaos-ref` |
 | `Config · AKS` (`cfg-aks`) | `backend-ms`, `backend-fun` | `AKS_RESOURCE_GROUP_*`, `AKS_CLUSTER_NAME_*` (`DEV`, `QA`, `PROD`). `backend-fun` los usa para las pruebas de carga en qa. Sin default: si faltan, `aks-connect` falla indicando qué variables crear | `aks-resource-group`, `aks-cluster-name` (del ambiente destino) y los de cada ambiente (`-dev`, `-qa`, `-prod`) |
 | `Config · backend-ms` (`cfg-ms`) | `backend-ms` | `ACR_LOGIN_SERVER`, `ACR_LOGIN_SERVER_PROD` (en prod, si existe), `PLATFORM_CHARTS_REF` | `registry`, `platform-charts-ref` |
-| `Config · backend-fun` (`cfg-fun`) | `backend-fun` | `FUNC_RESOURCE_GROUP_*` | `func-resource-group` (del ambiente destino) y los de cada ambiente |
-| `Config · backend-api` (`cfg-api`) | `backend-api` | `APIM_RESOURCE_GROUP`, `APIM_NAME_PREFIX` | `apim-resource-group`, `apim-name-prefix` |
+| `Config · backend-fun` (`cfg-fun`) | `backend-fun` | `FUNC_RESOURCE_GROUP_*` (obligatoria para el ambiente destino) | `func-resource-group` (del ambiente destino) y los de cada ambiente |
+| `Config · backend-api` (`cfg-api`) | `backend-api` | `APIM_RESOURCE_GROUP`, `APIM_NAME_PREFIX` (obligatorias salvo en pr) | `apim-resource-group`, `apim-name-prefix` |
 | `Config · mobile` (`cfg-mobile`) | `mobile` | `GCP_WIF_PROVIDER`, `GCP_FIREBASE_SERVICE_ACCOUNT`, `DYNATRACE_URL`, `DYNATRACE_DSSCLIENT_URL`, `DYNATRACE_DSSCLIENT_SHA256` | `gcp-wif-provider`, `gcp-service-account`, `dynatrace-url`, `dynatrace-dssclient-url`, `dynatrace-dssclient-sha256` |
 
 Los outputs del job conservan sus nombres (`needs.validation.outputs.registry`, `aks-cluster-name`…): los orquestadores no cambian. En un dominio que no usa un valor, su output queda vacío.
@@ -97,7 +97,7 @@ Cambiar Sonar o el registro de artefactos (`ARTIFACT_*`) para toda la organizaci
 
 | Cambio | `pr-lint` | `validation`: gitleaks | `validation`: lint CI | `build` (+ IaC e imagen en ms), CodeQL, SCA / mobsfscan, contrato OpenAPI |
 |---|:-:|:-:|:-:|:-:|
-| Solo `.github/`, `renovate.json`, `.commitlintrc` | ✓ | ✓ | ✓ | — |
+| Solo `.github/`, `.commitlintrc` | ✓ | ✓ | ✓ | — |
 | Solo documentación | ✓ | ✓ | — | — |
 | Código, manifiestos, `CHANGELOG.md` | ✓ | ✓ | si también tocó `.github/` | ✓ |
 | Nocturno (`schedule`) o manual (`workflow_dispatch`) | — | ✓ historial completo | ✓ | ✓ |

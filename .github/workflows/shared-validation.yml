@@ -501,9 +501,9 @@ jobs:
         if: steps.props.outputs.dominio == 'backend-fun'
         env:
           ENVIRONMENT: ${{ steps.ctx.outputs.environment }}
-          FUNC_RG_DEV: ${{ vars.FUNC_RESOURCE_GROUP_DEV || 'rg-func-dev' }}
-          FUNC_RG_QA: ${{ vars.FUNC_RESOURCE_GROUP_QA || 'rg-func-qa' }}
-          FUNC_RG_PROD: ${{ vars.FUNC_RESOURCE_GROUP_PROD || 'rg-func-prod' }}
+          FUNC_RG_DEV: ${{ vars.FUNC_RESOURCE_GROUP_DEV }}
+          FUNC_RG_QA: ${{ vars.FUNC_RESOURCE_GROUP_QA }}
+          FUNC_RG_PROD: ${{ vars.FUNC_RESOURCE_GROUP_PROD }}
         run: |
           case "$ENVIRONMENT" in
             dev)  FUNC_RG="$FUNC_RG_DEV" ;;
@@ -511,6 +511,7 @@ jobs:
             prod) FUNC_RG="$FUNC_RG_PROD" ;;
             *)    FUNC_RG="" ;;
           esac
+          [[ -z "$ENVIRONMENT" || -n "$FUNC_RG" ]] || { echo "::error::Falta la variable FUNC_RESOURCE_GROUP_${ENVIRONMENT^^} en la organización o el repo"; exit 1; }
           {
             echo "func-resource-group=$FUNC_RG"
             echo "func-resource-group-dev=$FUNC_RG_DEV"; echo "func-resource-group-qa=$FUNC_RG_QA"; echo "func-resource-group-prod=$FUNC_RG_PROD"
@@ -521,9 +522,11 @@ jobs:
         id: cfg-api
         if: steps.props.outputs.dominio == 'backend-api'
         env:
-          APIM_RG: ${{ vars.APIM_RESOURCE_GROUP || 'rg-apim' }}
-          APIM_PREFIX: ${{ vars.APIM_NAME_PREFIX || 'miorg' }}
+          WORKFLOW: ${{ inputs.workflow }}
+          APIM_RG: ${{ vars.APIM_RESOURCE_GROUP }}
+          APIM_PREFIX: ${{ vars.APIM_NAME_PREFIX }}
         run: |
+          [[ "$WORKFLOW" == "pr" || ( -n "$APIM_RG" && -n "$APIM_PREFIX" ) ]] || { echo "::error::Faltan las variables APIM_RESOURCE_GROUP y APIM_NAME_PREFIX en la organización o el repo"; exit 1; }
           { echo "apim-resource-group=$APIM_RG"; echo "apim-name-prefix=$APIM_PREFIX"; } >> "$GITHUB_OUTPUT"
           printf '\033[36m[INFO]\033[0m %s\n' "APIM: resource group $APIM_RG · prefijo $APIM_PREFIX"
 
@@ -643,7 +646,7 @@ jobs:
           event: ${{ github.event_name }}
           require-owner: ${{ steps.actor-rules.outputs.require-owner }}
           allow-bots: ${{ steps.actor-rules.outputs.allow-bots }}
-          trusted-bots: ${{ format('{0}{1}', vars.PIPELINE_TRUSTED_BOTS || 'renovate[bot],dependabot[bot]', steps.token.outputs.app-slug && format(',{0}[bot]', steps.token.outputs.app-slug) || '') }}
+          trusted-bots: ${{ format('{0}{1}', vars.PIPELINE_TRUSTED_BOTS || 'dependabot[bot]', steps.token.outputs.app-slug && format(',{0}[bot]', steps.token.outputs.app-slug) || '') }}
           admin-team: ${{ vars.PLATFORM_ADMIN_TEAM || 'devsecops-glb' }}
           operator-team: ${{ vars.PLATFORM_OPERATOR_TEAM || 'operator-glb' }}
 

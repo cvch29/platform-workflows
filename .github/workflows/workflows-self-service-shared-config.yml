@@ -138,12 +138,12 @@ jobs:
           AKS_QA: ${{ vars.AKS_CLUSTER_NAME_QA }}
           AKS_RG_PROD: ${{ vars.AKS_RESOURCE_GROUP_PROD }}
           AKS_PROD: ${{ vars.AKS_CLUSTER_NAME_PROD }}
-          FUNC_RG_DEV: ${{ vars.FUNC_RESOURCE_GROUP_DEV || 'rg-func-dev' }}
-          FUNC_RG_QA: ${{ vars.FUNC_RESOURCE_GROUP_QA || 'rg-func-qa' }}
-          FUNC_RG_PROD: ${{ vars.FUNC_RESOURCE_GROUP_PROD || 'rg-func-prod' }}
-          FUNC_PLAN_DEV: ${{ vars.FUNC_SERVICE_PLAN_DEV || 'asp-func-dev' }}
-          FUNC_PLAN_QA: ${{ vars.FUNC_SERVICE_PLAN_QA || 'asp-func-qa' }}
-          FUNC_PLAN_PROD: ${{ vars.FUNC_SERVICE_PLAN_PROD || 'asp-func-prod' }}
+          FUNC_RG_DEV: ${{ vars.FUNC_RESOURCE_GROUP_DEV }}
+          FUNC_RG_QA: ${{ vars.FUNC_RESOURCE_GROUP_QA }}
+          FUNC_RG_PROD: ${{ vars.FUNC_RESOURCE_GROUP_PROD }}
+          FUNC_PLAN_DEV: ${{ vars.FUNC_SERVICE_PLAN_DEV }}
+          FUNC_PLAN_QA: ${{ vars.FUNC_SERVICE_PLAN_QA }}
+          FUNC_PLAN_PROD: ${{ vars.FUNC_SERVICE_PLAN_PROD }}
           TFSTATE_RG: ${{ vars.TFSTATE_RESOURCE_GROUP || '' }}
           TFSTATE_SA: ${{ vars.TFSTATE_STORAGE_ACCOUNT || '' }}
           TFSTATE_CT: ${{ vars.TFSTATE_CONTAINER || 'tfstate' }}
