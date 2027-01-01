@@ -43,7 +43,7 @@ defaults:
 
 jobs:
   helm:
-    name: Helm
+    name: Deploy config · helm
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
     permissions:
