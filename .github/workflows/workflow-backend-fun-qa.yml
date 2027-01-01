@@ -272,6 +272,7 @@ jobs:
     name: Security gates
     needs: [validation, quality, security]
     permissions:
+      contents: read
       actions: read
     uses: cvch29/platform-workflows/.github/workflows/platform-security-gate.yml@main
     with:

@@ -878,6 +878,7 @@ def _with_release_gate(rel_text):
     name: Security gates
     needs: [validation, quality, security]
     permissions:
+      contents: read
       actions: read
     uses: {wf('platform-security-gate')}
     with:
