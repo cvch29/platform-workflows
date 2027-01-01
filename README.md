@@ -16,7 +16,7 @@ servicio/.github/workflows/workflow-{pr,dev,qa,prod,rollback[,feat]}.yml   (secr
 
 GitHub no admite subcarpetas en `.github/workflows`; el dominio va como prefijo (validado por `self-lint.yml`).
 
-**Autoservicio (`workflows-self-service-*.yml`).** Aquí vive la lógica de las operaciones de `platform-selfservice`: una por operación, más `workflows-self-service-shared-config.yml`. En `platform-selfservice` solo quedan los callers con el mismo nombre sin prefijo (`github-repo-create.yml` → `workflows-self-service-github-repo-create.yml`), que conservan disparadores, `run-name` y `concurrency`, y pasan los secretos de forma explícita. `vars`, environments y checkout se resuelven en el repo que llama. Los inputs `choice` del caller llegan como `string`: los valores permitidos se fijan en el caller. Toda operación usa `self-service/authorize` y tiene `requested-by` (lo comprueba `self-lint`).
+**Autoservicio (`workflows-self-service-*.yml`).** Aquí vive la lógica de las operaciones de `platform-selfservice`: una por operación, más `workflows-self-service-shared-config.yml`. En `platform-selfservice` solo quedan los callers con el mismo nombre sin prefijo (`github-repo-create.yml` → `workflows-self-service-github-repo-create.yml`), que conservan disparadores, `run-name` y `concurrency`, y pasan los secretos de forma explícita. `vars`, environments y checkout se resuelven en el repo que llama. Los inputs `choice` del caller llegan como `string`: los valores permitidos se fijan en el caller. Toda operación usa `self-service/authorize` y tiene `requested-by` (lo comprueba `self-lint`), salvo `github-repo-vars`: aplica a demanda lo que ya se aprobó por PR en `vars/`, y `apply` solo corre desde `main`.
 
 ## Orquestadores
 
@@ -83,7 +83,7 @@ La configuración del job `validation` está separada en steps: uno común y uno
 
 | Step | Corre en | Variables y secretos | Outputs |
 |---|---|---|---|
-| `Check secrets and vars` (`cfg`) | Todos | `RUNNER_LINUX`, `MACOS_RUNNER`, `SONAR_HOST_URL`, `PLATFORM_APP_CLIENT_ID`, `PLATFORM_TESTING_REF`, `PLATFORM_CHAOS_REF` · `SONAR_HOST_URL` es obligatoria en pr y qa (salvo `backend-api`) · comprueba `GH_TOKEN`, `SONAR_TOKEN` (pr) y, según `SECRETS_PROVIDER`, Vault (`VAULT_URL`, `*_VAULT_ROLE_ID`, `*_VAULT_SECRET_ID`) o Azure OIDC (`AZURE_TENANT_ID` y, en `backend-*`, `AZURE_SUBSCRIPTION_ID_NONPROD`, `AZURE_CLIENT_ID_CI` salvo `backend-api`, `AZURE_CLIENT_ID_DEV`, `AZURE_CLIENT_ID_QA`) | `service-name`, `runner`, `macos-runner`, `sonar-host-url`, `sonar-project-key`, `platform-client-id`, `testing-ref`, `chaos-ref` |
+| `Check secrets and vars` (`cfg`) | Todos | `SONAR_HOST_URL`, `PLATFORM_APP_CLIENT_ID`, `PLATFORM_TESTING_REF`, `PLATFORM_CHAOS_REF` · `SONAR_HOST_URL` es obligatoria en pr y qa (salvo `backend-api`) · comprueba `GH_TOKEN`, `SONAR_TOKEN` (pr) y, según `SECRETS_PROVIDER`, Vault (`VAULT_URL`, `*_VAULT_ROLE_ID`, `*_VAULT_SECRET_ID`) o Azure OIDC (`AZURE_TENANT_ID` y, en `backend-*`, `AZURE_SUBSCRIPTION_ID_NONPROD`, `AZURE_CLIENT_ID_CI` salvo `backend-api`, `AZURE_CLIENT_ID_DEV`, `AZURE_CLIENT_ID_QA`) | `service-name`, `runner`, `macos-runner`, `sonar-host-url`, `sonar-project-key`, `platform-client-id`, `testing-ref`, `chaos-ref` |
 | `Config · AKS` (`cfg-aks`) | `backend-ms`, `backend-fun` | `AKS_RESOURCE_GROUP_*`, `AKS_CLUSTER_NAME_*` (`DEV`, `QA`, `PROD`). `backend-fun` los usa para las pruebas de carga en qa. Sin default: si faltan, `aks-connect` falla indicando qué variables crear | `aks-resource-group`, `aks-cluster-name` (del ambiente destino) y los de cada ambiente (`-dev`, `-qa`, `-prod`) |
 | `Config · backend-ms` (`cfg-ms`) | `backend-ms` | `ACR_LOGIN_SERVER` (obligatoria salvo en pr, sin valor por defecto), `ACR_LOGIN_SERVER_PROD` (en prod, si existe), `PLATFORM_CHARTS_REF` | `registry`, `platform-charts-ref` |
 | `Config · backend-fun` (`cfg-fun`) | `backend-fun` | `FUNC_RESOURCE_GROUP_*` (obligatoria para el ambiente destino) | `func-resource-group` (del ambiente destino) y los de cada ambiente |
@@ -263,7 +263,60 @@ Los builds de mobile (`mobile-*-package`, nativos y React Native), microservicio
 
 Por plataforma hay un archivo base (`mobile-android.yml`, `mobile-ios.yml`) y, por app, `apps/<app>.yml`, que lo sobrescribe. Los pipelines móviles los cargan **antes de compilar** con `app-config` (por defecto, el nombre del repo) y la variable `SECRETS_PROVIDER`: `hv | kv | none` (por defecto `hv`); el ambiente sale de la etapa: dev → `desarrollo`, release → `calidad`, prod → `produccion`. Se leen de `main` de este repo (o de `PLATFORM_CONFIG_REF`). En Android la firma la hace el proyecto: los secretos de plataforma escriben el keystore (`config/signedkey.jks`) y exportan `ANDROID_STORE_PWD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PWD`, y el `signingConfig` de la app los lee (por ejemplo con un `env.properties` que mapea cada propiedad a su variable). `build-release` solo compila con la versión y falla si el AAB o el APK no salen firmados.
 
-Requisitos: **hv** → variables `VAULT_URL`, `VAULT_PREFIX` y un AppRole por ambiente, cada uno con una política de Vault que solo lea las rutas de su ambiente: secretos `DEV_VAULT_ROLE_ID` / `DEV_VAULT_SECRET_ID` (dev), `QA_VAULT_ROLE_ID` / `QA_VAULT_SECRET_ID` (release) y `PROD_VAULT_ROLE_ID` / `PROD_VAULT_SECRET_ID` (prod); **kv** → secretos `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` de una identidad con *Key Vault Secrets User*. La App de plataforma necesita *Contents: read* sobre `platform-workflows`.
+Requisitos: **hv** → variables `VAULT_URL`, `VAULT_PREFIX` y un AppRole por clave y ambiente, cada uno con una política de Vault que solo lea sus rutas: secretos de organización `<DEV|QA|PROD>_<clave>_VAULT_ROLE_ID` / `_VAULT_SECRET_ID` (dev, release y prod). La clave de cada repo sale del catálogo [`config/vault-approles.yml`](#catálogo-de-approles-de-vault); `validation` la resuelve (output `vault-key`) y falla si ninguna regla aplica o si es ambigua; los orquestadores piden el secreto con `secrets[format('DEV_{0}_VAULT_ROLE_ID', …)]`. Cada secreto va con visibilidad *selected repositories* limitada a los repos de su clave (lo mantiene `github-org-vault-secrets` de platform-selfservice), así un repo no puede leer el AppRole de otro; **kv** → secretos `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` de una identidad con *Key Vault Secrets User*. La App de plataforma necesita *Contents: read* sobre `platform-workflows`.
+
+### Catálogo de runners
+
+`config/runners.yml` decide en qué runner corren los jobs de cada repo. `validation` corre siempre en `ubuntu-24.04`, resuelve el catálogo y publica los outputs `runner` (Linux) y `macos-runner`, que usan los jobs siguientes. Reemplaza a las variables `RUNNER_LINUX` y `MACOS_RUNNER`. Cambios por PR con revisión de DevSecOps.
+
+El valor es el label del runner: con ARC, el nombre del scale set (por convención `rg-<clave>-<dominio>-<ambiente>`).
+
+```yaml
+defaults:
+  linux: ubuntu-24.04
+  macos: macos-15
+
+rules:
+  - match:
+      cp_vertical: tribu-canales-digitales
+      dominio: mobile
+      environment: dev
+    linux: rg-cd-mobile-dev
+  - match:
+      cp_vertical: tribu-canales-digitales
+      dominio: backend-ms
+      environment: prod
+    linux: rg-cd-backend-prod
+
+repos:
+  lib-commons-android:
+    linux: rg-cd-nexus
+```
+
+Resolución por tipo de runner (`linux`, `macos`): primero la excepción en `repos`; si no, la regla que define ese tipo y cuyo `match` cumple más propiedades; si no, `defaults`. En `match` valen las custom properties del repo y además `dominio` (prefijo del nombre: `backend-ms`, `backend-fun`, `backend-api`, `mobile`, `library`), `environment` (`dev` \| `qa` \| `prod`; el PR usa `dev`) y `workflow` (`pr` \| `dev` \| `qa` \| `prod` \| `rollback` \| `feat`). Dos reglas igual de específicas con runners distintos hacen fallar `validation`. iOS sigue en macOS (`macos`): ARC solo crea runners Linux. Los jobs con runner fijo (`sonar-01`) no cambian.
+
+### Catálogo de AppRoles de Vault
+
+`config/vault-approles.yml` decide qué AppRole de Vault recibe cada repo. Lo leen `validation` (desde `PLATFORM_CONFIG_REF`, por defecto `main`), `github-repo-create` / `github-repo-adopt` y `github-org-vault-secrets`, así que lo que pide el pipeline y a quién se le da acceso salen de la misma fuente. Cambios por PR con revisión de DevSecOps.
+
+```yaml
+rules:
+  - key: CD
+    match:
+      cp_vertical: tribu-canales-digitales
+  - key: CDCASH
+    match:
+      cp_vertical: tribu-canales-digitales
+      cp_squad: cash
+  - key: UR
+    match:
+      cp_vertical: tribu-canales-tradicionales
+
+repos:
+  ms-legacy-pagos: UR
+```
+
+Resolución: primero la excepción por nombre en `repos`; si no, la regla cuyo `match` cumple más custom properties (en el ejemplo, el squad `cash` usa `CDCASH` y el resto de canales digitales `CD`). Si ninguna regla aplica, o dos reglas igual de específicas dan claves distintas, `validation` falla con el motivo; no hay clave por defecto. Claves: mayúsculas y dígitos, 1-10.
 
 ### Versión certificada (tag final) y GitHub Release
 

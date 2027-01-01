@@ -1,0 +1,9 @@
+rules:
+  - key: CD
+    match:
+      cp_vertical: tribu-canales-digitales
+  - key: UR
+    match:
+      cp_vertical: tribu-canales-tradicionales
+
+repos: {}

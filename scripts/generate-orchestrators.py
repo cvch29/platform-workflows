@@ -229,12 +229,18 @@ _JOB = re.compile(r'\n  ([a-z0-9-]+):\n((?:    .*\n|\n)+?)(?=\n  [a-z0-9-]+:\n|\
 _SP_ENV = {'dev': 'DEV', 'qa': 'QA', 'prod': 'PROD'}
 
 
+def vault_secret(prefix, s):
+    """AppRole de Vault del repo: <PREFIJO>_<vault-key>_<s>, con vault-key del catálogo config/vault-approles.yml."""
+    p = f"'{prefix}'" if prefix.isupper() else prefix
+    return f"secrets[format('{{0}}_{{1}}_{s}', {p}, needs.validation.outputs.vault-key)]"
+
+
 def _sp_vault(env, s):
     if env in _SP_ENV:
-        return E(f'secrets.{_SP_ENV[env]}_{s}')
+        return E(vault_secret(_SP_ENV[env], s))
     if env == E('inputs.environment'):
-        return E(f"inputs.environment == 'prod' && secrets.PROD_{s} || (inputs.environment == 'qa' && secrets.QA_{s} || secrets.DEV_{s})")
-    return E(f'secrets.QA_{s}')
+        return E(vault_secret("inputs.environment == 'prod' && 'PROD' || (inputs.environment == 'qa' && 'QA' || 'DEV')", s))
+    return E(vault_secret('QA', s))
 
 
 def service_principal(text):
@@ -258,9 +264,25 @@ def service_principal(text):
     return _JOB.sub(job, text)
 
 
+RUNNER_WORKFLOWS = ('backend-ms-appservice-deploy', 'backend-ms-ocp-deploy', 'mobile-android-package',
+                    'mobile-react-native-android-package', 'quality-mobile-react-native')
+
+
+def runner_input(text):
+    """Los workflows de dominio sin runner propio reciben el runner Linux que resuelve validation (config/runners.yml)."""
+    def job(m):
+        body = m.group(2)
+        u = re.search(r'uses: cvch29/platform-workflows/\.github/workflows/([a-z0-9-]+)\.yml@', body)
+        if not u or u.group(1) not in RUNNER_WORKFLOWS or '\n      runner: ' in '\n' + body:
+            return m.group(0)
+        assert '    with:\n' in body, m.group(1)
+        return f'\n  {m.group(1)}:\n' + body.replace('    with:\n', f"    with:\n      runner: {C('runner')}\n", 1)
+    return _JOB.sub(job, text)
+
+
 def emit(path, text):
     if os.path.basename(path).startswith('workflow-'):
-        text = service_principal(text)
+        text = runner_input(service_principal(text))
     with open(path, 'w', encoding='utf-8') as f:
         f.write(step_gap(transform(text)))
 
@@ -317,7 +339,7 @@ def validation_job(job, dominio, stack=None, extra=''):
 
 
 def secrets_block(items):
-    return '    secrets:\n' + ''.join(f'      {k}: {E("secrets." + v)}\n' for k, v in items)
+    return '    secrets:\n' + ''.join(f'      {k}: {E(v if v.startswith("secrets[") else "secrets." + v)}\n' for k, v in items)
 
 
 AZ_NONPROD = lambda client: [('AZURE_CLIENT_ID', client), ('AZURE_TENANT_ID', 'AZURE_TENANT_ID'),
@@ -666,7 +688,7 @@ def dast_pf_job(jid, name, env, needs, client):
       aks-cluster-name: {C('aks-cluster-name-' + env)}
       secrets-provider: {SECRETS_PROVIDER}
       app-config: {E('inputs.app-config || github.event.repository.name')}
-{secrets_block(AZ_NONPROD(client) + [('GH_TOKEN', 'GH_TOKEN'), ('VAULT_ROLE_ID', vault + '_VAULT_ROLE_ID'), ('VAULT_SECRET_ID', vault + '_VAULT_SECRET_ID')])}"""
+{secrets_block(AZ_NONPROD(client) + [('GH_TOKEN', 'GH_TOKEN')] + [(x, vault_secret(vault, x)) for x in ('VAULT_ROLE_ID', 'VAULT_SECRET_ID')])}"""
 
 
 def gates_job(needs, results, tag='needs.validation.outputs.tag', anchor='deploy-qa'):
@@ -748,7 +770,7 @@ APP_CONFIG_IN = inp('app-config', 'Configuración de plataforma de la app en pla
 SECRETS_PROVIDER = E("vars.SECRETS_PROVIDER || 'hv'")
 CONFIG_ENV = {'dev': 'desarrollo', 'release': 'calidad', 'prod': 'produccion'}
 VAULT_ENV = {'dev': 'DEV', 'release': 'QA', 'prod': 'PROD'}
-VAULT = lambda job: [(s, f'{VAULT_ENV[job]}_{s}') for s in ('VAULT_ROLE_ID', 'VAULT_SECRET_ID')]
+VAULT = lambda job: [(s, vault_secret(VAULT_ENV[job], s)) for s in ('VAULT_ROLE_ID', 'VAULT_SECRET_ID')]
 def build_task_in(what, same=True):
     return inp('build-task', f'{what}, solo los que DevSecOps permite para el ambiente, la vertical y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista.'
                + (' Usa el mismo en dev, release y prod.' if same else ''), req=False, default='')
@@ -1798,7 +1820,9 @@ def gen_mobile(stack):
         b = mobile_build_job(p, framework, 'dev', symbols=False)
         b = b.replace('config-environment: desarrollo', 'config-environment: ' + E("inputs.environment == 'qa' && 'calidad' || 'desarrollo'"))
         for s in ('VAULT_ROLE_ID', 'VAULT_SECRET_ID'):
-            b = b.replace(f"{s}: {E('secrets.DEV_' + s)}", f"{s}: " + E(f"inputs.environment == 'qa' && secrets.QA_{s} || secrets.DEV_{s}"))
+            old = f"{s}: {E(vault_secret('DEV', s))}"
+            assert old in b, s
+            b = b.replace(old, f"{s}: " + E(vault_secret("inputs.environment == 'qa' && 'QA' || 'DEV'", s)))
         only = 'firebase' if p == 'android' else 'testflight'
         d = mobile_distribute_job(p, 'dev', f'[validation, build-{p}]', firebase=(p == 'android'), extra=f'\n      only: {only}')
         d = d.replace(f'    name: Deploy dev {p}', f"    name: {'Firebase' if p == 'android' else 'TestFlight'} {feat_env} {p}")

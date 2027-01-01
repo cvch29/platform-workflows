@@ -72,6 +72,7 @@ jobs:
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/quality-mobile-react-native.yml@main
     with:
+      runner: ${{ needs.validation.outputs.runner }}
       build-task: ${{ inputs.build-task }}
       sonar-host-url: ${{ needs.validation.outputs.sonar-host-url }}
       sonar-project-key: ${{ needs.validation.outputs.sonar-project-key }}

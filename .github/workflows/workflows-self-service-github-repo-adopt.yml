@@ -125,6 +125,17 @@ jobs:
           squad: ${{ inputs.squad }}
           team: ${{ inputs.team }}
 
+      - name: Checkout catálogo de AppRoles
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/platform-workflows
+          ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+          token: ${{ steps.token.outputs.token }}
+          path: .platform-config
+          persist-credentials: false
+          sparse-checkout: config/vault-approles.yml
+          sparse-checkout-cone-mode: false
+
       - name: Adoptar (propiedad, permisos, seguridad y CODEOWNERS)
         id: repo
         uses: cvch29/platform-actions/self-service/github-repo-create@main
@@ -139,6 +150,7 @@ jobs:
           squad: ${{ inputs.squad }}
           team: ${{ inputs.team }}
           technology: ${{ inputs.technology }}
+          vault-catalog: .platform-config/config/vault-approles.yml
           admin-team: ${{ needs.config.outputs.admin-team }}
           security-team: ${{ needs.config.outputs.security-team }}
           operator-team: ${{ needs.config.outputs.operator-team }}

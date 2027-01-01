@@ -38,8 +38,8 @@ on:
         type: string
         required: false
         default: "internal"
-      use-template:
-        description: "Usar el template de golden path de la familia/stack (si existe; solo al crear)."
+      golden-path:
+        description: "Subir el golden path golden-paths/<dominio>-<technology>/ del repo que llama (si existe; solo al crear)."
         type: boolean
         required: false
         default: true
@@ -83,13 +83,13 @@ jobs:
     timeout-minutes: 5
     outputs:
       repository: ${{ steps.plan.outputs.repository }}
-      template: ${{ steps.plan.outputs.template }}
+      golden-path: ${{ steps.plan.outputs.golden-path }}
       vertical: ${{ steps.owner.outputs.vertical }}
       grupo: ${{ steps.owner.outputs.grupo }}
       owner-team: ${{ steps.owner.outputs.dev-team }}
       requester: ${{ steps.authz.outputs.requester }}
     steps:
-      # - name: Token (lectura de equipos y templates)
+      # - name: Token (lectura de equipos)
       #   id: token
       #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
       #   with:
@@ -98,7 +98,7 @@ jobs:
       #     owner: ${{ needs.config.outputs.organization }}
       #     permission-members: read
 
-      - name: Token (lectura de equipos y templates)
+      - name: Token (lectura de equipos)
         id: token
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
@@ -106,21 +106,14 @@ jobs:
           echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
           if [[ -n "$GH_TOKEN" ]]; then printf '\033[32m[OK]\033[0m   %s\n' "Token disponible"; else printf '\033[33m[WARN]\033[0m %s\n' "Token vacío: revisa el secreto GH_TOKEN"; fi
 
-      - name: GitHub API client
-        uses: cvch29/platform-actions/shared/github-api@main
-
-      - name: Resolver nombre y template
+      - name: Resolver nombre y golden path
         id: plan
         env:
-          GH_TOKEN: ${{ steps.token.outputs.token }}
-          ORG: ${{ needs.config.outputs.organization }}
           DOMINIO: ${{ inputs.dominio }}
           STACK: ${{ inputs.technology }}
           NAME: ${{ inputs.name }}
-          USE_TEMPLATE: ${{ inputs.use-template }}
-          TEMPLATE_PREFIX: ${{ needs.config.outputs.template-prefix }}
+          GOLDEN_PATH: ${{ inputs.golden-path }}
         run: |
-          github_api() { bash "$GITHUB_API_SH" "$@"; }
           case "$DOMINIO" in
             backend-ms)  PREFIX=ms;  STACKS='java|nodejs|golang' ;;
             backend-fun) PREFIX=fun; STACKS='python' ;;
@@ -133,14 +126,10 @@ jobs:
           [[ "$STACK" =~ ^($STACKS)$ ]] || { echo "::error::$STACK no es una technology válida para $DOMINIO ($STACKS)"; exit 1; }
           [[ "$NAME" =~ ^[a-z][a-z0-9-]{1,40}[a-z0-9]$ ]] || { echo "::error::name inválido (kebab-case, 3-42)"; exit 1; }
           [[ "$NAME" != "$PREFIX"-* ]] || { echo "::error::No incluyas el prefijo $PREFIX- en name: se agrega solo"; exit 1; }
-          REPO="$PREFIX-$NAME"; TEMPLATE=""
-          if [[ "$USE_TEMPLATE" == "true" ]]; then
-            CANDIDATE="$ORG/${TEMPLATE_PREFIX}${DOMINIO}-${STACK}"
-            if [[ "$(github_api "repos/$CANDIDATE" --jq '.is_template' 2>/dev/null || true)" == "true" ]]; then TEMPLATE="$CANDIDATE"
-            else echo "::warning::No hay template $CANDIDATE: se crea un repositorio vacío"; fi
-          fi
+          REPO="$PREFIX-$NAME"; GP=""
+          [[ "$GOLDEN_PATH" != "true" ]] || GP="golden-paths/$DOMINIO-$STACK"
           echo "repository=$REPO" >> "$GITHUB_OUTPUT"
-          echo "template=$TEMPLATE" >> "$GITHUB_OUTPUT"
+          echo "golden-path=$GP" >> "$GITHUB_OUTPUT"
 
       - name: Resolver vertical / squad o team
         id: owner
@@ -173,10 +162,26 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Checkout golden path
+        if: ${{ needs.authorize.outputs.golden-path != '' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: ${{ needs.authorize.outputs.golden-path }}
+
+      - name: Golden path
+        id: gp
+        env:
+          GP: ${{ needs.authorize.outputs.golden-path }}
+        run: |
+          if [[ -n "$GP" && -d "$GP" ]]; then echo "dir=$GP" >> "$GITHUB_OUTPUT"; printf '\033[32m[OK]\033[0m   %s\n' "Golden path $GP"
+          elif [[ -n "$GP" ]]; then echo "::warning::No hay golden path $GP: se crea un repositorio con README"
+          else printf '\033[90m[SKIP]\033[0m %s\n' "Sin golden path"; fi
+
       - name: Plan
         env:
           REPO: ${{ needs.authorize.outputs.repository }}
-          TEMPLATE: ${{ needs.authorize.outputs.template }}
+          GOLDEN_PATH: ${{ steps.gp.outputs.dir }}
           VERTICAL: ${{ needs.authorize.outputs.vertical }}
           GRUPO: ${{ needs.authorize.outputs.grupo }}
           VISIBILITY: ${{ inputs.visibility }}
@@ -185,9 +190,9 @@ jobs:
           TITLE="Plan"; [[ "$DRY_RUN" != "true" ]] || TITLE="Plan (dry-run: no se crea nada)"
           {
             echo "### $TITLE"
-            echo "| Repositorio | Template | Vertical / squad o team | Visibilidad |"
+            echo "| Repositorio | Golden path | Vertical / squad o team | Visibilidad |"
             echo "|---|---|---|---|"
-            echo "| $REPO | ${TEMPLATE:-vacío} | $VERTICAL / $GRUPO | $VISIBILITY |"
+            echo "| $REPO | ${GOLDEN_PATH:-no} | $VERTICAL / $GRUPO | $VISIBILITY |"
           } >> "$GITHUB_STEP_SUMMARY"
 
       # - name: Token (administración de repos y equipos)
@@ -227,6 +232,18 @@ jobs:
           squad: ${{ inputs.squad }}
           team: ${{ inputs.team }}
 
+      - name: Checkout catálogo de AppRoles
+        if: ${{ !inputs.dry-run }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/platform-workflows
+          ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+          token: ${{ steps.token.outputs.token }}
+          path: .platform-config
+          persist-credentials: false
+          sparse-checkout: config/vault-approles.yml
+          sparse-checkout-cone-mode: false
+
       - name: Repositorio (propiedad, permisos, seguridad y CODEOWNERS)
         if: ${{ !inputs.dry-run }}
         id: repo
@@ -238,11 +255,12 @@ jobs:
           repository: ${{ needs.authorize.outputs.repository }}
           description: ${{ inputs.description }}
           visibility: ${{ inputs.visibility }}
-          template-repository: ${{ needs.authorize.outputs.template }}
+          golden-path: ${{ steps.gp.outputs.dir }}
           vertical: ${{ needs.authorize.outputs.vertical }}
           squad: ${{ inputs.squad }}
           team: ${{ inputs.team }}
           technology: ${{ inputs.technology }}
+          vault-catalog: .platform-config/config/vault-approles.yml
           admin-team: ${{ needs.config.outputs.admin-team }}
           security-team: ${{ needs.config.outputs.security-team }}
           operator-team: ${{ needs.config.outputs.operator-team }}

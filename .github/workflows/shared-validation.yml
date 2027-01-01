@@ -45,6 +45,9 @@ on:
       properties:
         description: "Custom properties del repositorio como JSON {nombre: valor}."
         value: ${{ jobs.validation.outputs.properties }}
+      vault-key:
+        description: "Clave del AppRole de Vault del repo (catálogo config/vault-approles.yml de platform-workflows): los secretos son <DEV|QA|PROD>_<clave>_VAULT_ROLE_ID y _VAULT_SECRET_ID."
+        value: ${{ jobs.validation.outputs.vault-key }}
       dominio:
         description: "Dominio del repo (prefijo del nombre): backend-ms | backend-fun | backend-api | mobile | library."
         value: ${{ jobs.validation.outputs.dominio }}
@@ -64,10 +67,10 @@ on:
         description: "Ambiente destino (dev | qa | prod; vacío en pr)."
         value: ${{ jobs.validation.outputs.environment }}
       runner:
-        description: "Runner Linux de la plataforma."
+        description: "Runner Linux del repo (catálogo config/runners.yml de platform-workflows)."
         value: ${{ jobs.validation.outputs.runner }}
       macos-runner:
-        description: "Runner macOS (iOS)."
+        description: "Runner macOS del repo (catálogo config/runners.yml de platform-workflows)."
         value: ${{ jobs.validation.outputs.macos-runner }}
       label:
         description: "Solo pr: etiqueta del run (pr-N | nightly-N | manual-N)."
@@ -215,7 +218,7 @@ defaults:
 jobs:
   validation:
     name: Validate · ${{ inputs.workflow }}
-    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -223,14 +226,15 @@ jobs:
       pull-requests: read
     outputs:
       properties: ${{ steps.props.outputs.properties }}
+      vault-key: ${{ steps.vault.outputs.key }}
       dominio: ${{ steps.props.outputs.dominio }}
       stack: ${{ steps.props.outputs.stack }}
       dynatrace-app-id: ${{ vars.DYNATRACE_APP_ID }}
       firebase-app-id-android: ${{ vars.FIREBASE_APP_ID_ANDROID }}
       firebase-app-id-ios: ${{ vars.FIREBASE_APP_ID_IOS }}
       environment: ${{ steps.ctx.outputs.environment }}
-      runner: ${{ steps.cfg.outputs.runner }}
-      macos-runner: ${{ steps.cfg.outputs.macos-runner }}
+      runner: ${{ steps.runners.outputs.linux }}
+      macos-runner: ${{ steps.runners.outputs.macos }}
       label: ${{ steps.ctx.outputs.label }}
       expected-version: ${{ steps.ctx.outputs.expected-version }}
       hotfix: ${{ steps.ctx.outputs.hotfix }}
@@ -394,6 +398,57 @@ jobs:
       #   with:
       #     environment: ${{ steps.resolve-env.outputs.environment }}
 
+      # - name: Token · platform config
+      #   id: config-token
+      #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      #   with:
+      #     client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
+      #     private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      #     owner: ${{ github.repository_owner }}
+      #     repositories: platform-workflows
+      #     permission-contents: read
+
+      - name: Token · platform config
+        id: config-token
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: |
+          echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+          if [[ -n "$GH_TOKEN" ]]; then printf '\033[32m[OK]\033[0m   %s\n' "Token disponible"; else printf '\033[33m[WARN]\033[0m %s\n' "Token vacío: revisa el secreto GH_TOKEN"; fi
+
+      - name: Checkout catálogos de plataforma
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/platform-workflows
+          ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+          token: ${{ steps.config-token.outputs.token }}
+          path: .platform-config
+          persist-credentials: false
+          sparse-checkout: |
+            config/vault-approles.yml
+            config/runners.yml
+          sparse-checkout-cone-mode: false
+
+      - name: Runners
+        id: runners
+        uses: cvch29/platform-actions/shared/runner-resolve@main
+        with:
+          catalog: .platform-config/config/runners.yml
+          repository: ${{ github.event.repository.name }}
+          properties: ${{ steps.props.outputs.properties }}
+          dominio: ${{ steps.props.outputs.dominio }}
+          environment: ${{ steps.ctx.outputs.environment || 'dev' }}
+          workflow: ${{ inputs.workflow }}
+
+      - name: Vault AppRole
+        id: vault
+        if: vars.SECRETS_PROVIDER != 'kv' && vars.SECRETS_PROVIDER != 'none' && steps.props.outputs.dominio != 'library' && inputs.workflow != 'pr'
+        uses: cvch29/platform-actions/shared/vault-approle-resolve@main
+        with:
+          catalog: .platform-config/config/vault-approles.yml
+          repository: ${{ github.event.repository.name }}
+          properties: ${{ steps.props.outputs.properties }}
+
       - name: Check secrets and vars
         id: cfg
         env:
@@ -401,8 +456,7 @@ jobs:
           WORKFLOW: ${{ inputs.workflow }}
           SERVICE: ${{ inputs.service-name || github.event.repository.name }}
           OWNER: ${{ github.repository_owner }}
-          RUNNER_LINUX: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
-          MACOS_RUNNER: ${{ vars.MACOS_RUNNER || 'macos-15' }}
+          RUNNER_LINUX: ${{ steps.runners.outputs.linux }}
           SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
           PLATFORM_APP_CLIENT_ID: ${{ vars.PLATFORM_APP_CLIENT_ID || '' }}
           TESTING_REF: ${{ vars.PLATFORM_TESTING_REF || 'main' }}
@@ -413,8 +467,9 @@ jobs:
           HAS_TENANT: ${{ secrets.AZURE_TENANT_ID != '' }}
           PROVIDER: ${{ vars.SECRETS_PROVIDER || 'hv' }}
           HAS_VAULT_URL: ${{ vars.VAULT_URL != '' }}
-          HAS_DEV_VAULT: ${{ secrets.DEV_VAULT_ROLE_ID != '' && secrets.DEV_VAULT_SECRET_ID != '' }}
-          HAS_QA_VAULT: ${{ secrets.QA_VAULT_ROLE_ID != '' && secrets.QA_VAULT_SECRET_ID != '' }}
+          VAULT_KEY: ${{ steps.vault.outputs.key }}
+          HAS_DEV_VAULT: ${{ secrets[format('DEV_{0}_VAULT_ROLE_ID', steps.vault.outputs.key)] != '' && secrets[format('DEV_{0}_VAULT_SECRET_ID', steps.vault.outputs.key)] != '' }}
+          HAS_QA_VAULT: ${{ secrets[format('QA_{0}_VAULT_ROLE_ID', steps.vault.outputs.key)] != '' && secrets[format('QA_{0}_VAULT_SECRET_ID', steps.vault.outputs.key)] != '' }}
           HAS_SUB: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD != '' }}
           HAS_CI: ${{ secrets.AZURE_CLIENT_ID_CI != '' }}
           HAS_DEV: ${{ secrets.AZURE_CLIENT_ID_DEV != '' }}
@@ -425,7 +480,6 @@ jobs:
           CLIENT_ID="$PLATFORM_APP_CLIENT_ID"
           # [[ -n "$CLIENT_ID" ]] || { echo "::error::Falta la variable de organización PLATFORM_APP_CLIENT_ID (Client ID de la GitHub App de plataforma)"; exit 1; }
           # [[ "$CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::PLATFORM_APP_CLIENT_ID debe ser el Client ID de la GitHub App (Settings → Developer settings → GitHub Apps → Client ID, empieza con Iv); el valor actual (${#CLIENT_ID} caracteres) no tiene ese formato: revisa espacios, comillas o saltos de línea"; exit 1; }
-          [[ "$RUNNER_LINUX" =~ ^[A-Za-z0-9._-]{1,60}$ && "$MACOS_RUNNER" =~ ^[A-Za-z0-9._-]{1,60}$ ]] || { echo "::error::RUNNER_LINUX / MACOS_RUNNER inválidos"; exit 1; }
           if [[ "$WORKFLOW" =~ ^(pr|qa)$ && "$DOMINIO" != "backend-api" && -z "$SONAR_HOST_URL" ]]; then
             echo "::error::Falta la variable SONAR_HOST_URL (URL https de SonarQube) en la organización o el repo"; exit 1
           fi
@@ -437,7 +491,7 @@ jobs:
           [[ "$PROVIDER" =~ ^(hv|kv|none)$ ]] || echo "::warning::SECRETS_PROVIDER debe ser hv, kv o none (valor: $PROVIDER)"
           if [[ "$DOMINIO" != "library" && "$WORKFLOW" != "pr" ]]; then
             if [[ "$PROVIDER" == "hv" ]]; then
-              need VAULT_URL "$HAS_VAULT_URL"; need DEV_VAULT_ROLE_ID/DEV_VAULT_SECRET_ID "$HAS_DEV_VAULT"; need QA_VAULT_ROLE_ID/QA_VAULT_SECRET_ID "$HAS_QA_VAULT"
+              need VAULT_URL "$HAS_VAULT_URL"; need "DEV_${VAULT_KEY}_VAULT_ROLE_ID/DEV_${VAULT_KEY}_VAULT_SECRET_ID" "$HAS_DEV_VAULT"; need "QA_${VAULT_KEY}_VAULT_ROLE_ID/QA_${VAULT_KEY}_VAULT_SECRET_ID" "$HAS_QA_VAULT"
             else
               need AZURE_TENANT_ID "$HAS_TENANT"
               if [[ "$DOMINIO" == backend-* ]]; then
@@ -451,7 +505,7 @@ jobs:
           (( ${#MISSING[@]} > 0 )) || printf '\033[32m[OK]\033[0m   %s\n' "Secretos y variables requeridos disponibles (SECRETS_PROVIDER=$PROVIDER)"
           printf '\033[36m[INFO]\033[0m %s\n' "Servicio $SERVICE · runner $RUNNER_LINUX · proyecto Sonar ${OWNER}_${SERVICE}"
           {
-            echo "service-name=$SERVICE"; echo "runner=$RUNNER_LINUX"; echo "macos-runner=$MACOS_RUNNER"
+            echo "service-name=$SERVICE"
             echo "sonar-host-url=$SONAR_HOST_URL"; echo "sonar-project-key=${OWNER}_${SERVICE}"
             echo "platform-client-id=$CLIENT_ID"; echo "testing-ref=$TESTING_REF"; echo "chaos-ref=$CHAOS_REF"
           } >> "$GITHUB_OUTPUT"

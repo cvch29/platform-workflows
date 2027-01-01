@@ -3,6 +3,10 @@ name: quality-mobile-react-native
 on:
   workflow_call:
     inputs:
+      runner:
+        description: "Runner Linux (output runner de validation, catálogo config/runners.yml)."
+        type: string
+        required: true
       build-task:
         description: "Scripts npm de verificación, solo los que DevSecOps permite para el ambiente, la vertical y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista."
         type: string
@@ -66,7 +70,7 @@ jobs:
       sonar-quality-gate: ${{ steps.sonar.outputs.sonar-quality-gate }}
       sonar-dashboard-url: ${{ steps.sonar.outputs.sonar-dashboard-url }}
       sonar-summary: ${{ steps.sonar.outputs.sonar-summary }}
-    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 45
     permissions:
       contents: read

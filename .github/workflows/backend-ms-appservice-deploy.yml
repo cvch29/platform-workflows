@@ -3,6 +3,10 @@ name: backend-ms-appservice-deploy
 on:
   workflow_call:
     inputs:
+      runner:
+        description: "Runner Linux (output runner de validation, catálogo config/runners.yml)."
+        type: string
+        required: true
       environment:
         description: "Ambiente (dev | qa | prod)."
         type: string
@@ -92,7 +96,7 @@ defaults:
 jobs:
   deploy:
     name: ${{ inputs.change-type == 'rollback' && 'Rollback' || 'Deploy' }} · ${{ inputs.environment }} (App Service)
-    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 30
     environment:
       name: ${{ inputs.environment }}

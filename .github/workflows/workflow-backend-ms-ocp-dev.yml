@@ -92,8 +92,8 @@ jobs:
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_CI }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
-      VAULT_ROLE_ID: ${{ secrets.DEV_VAULT_ROLE_ID }}
-      VAULT_SECRET_ID: ${{ secrets.DEV_VAULT_SECRET_ID }}
+      VAULT_ROLE_ID: ${{ secrets[format('{0}_{1}_VAULT_ROLE_ID', 'DEV', needs.validation.outputs.vault-key)] }}
+      VAULT_SECRET_ID: ${{ secrets[format('{0}_{1}_VAULT_SECRET_ID', 'DEV', needs.validation.outputs.vault-key)] }}
 
   deploy-dev:
     name: Deploy dev
@@ -103,6 +103,7 @@ jobs:
       id-token: write
     uses: cvch29/platform-workflows/.github/workflows/backend-ms-ocp-deploy.yml@main
     with:
+      runner: ${{ needs.validation.outputs.runner }}
       secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}
       app-config: ${{ inputs.app-config || github.event.repository.name }}
       environment: dev
@@ -115,8 +116,8 @@ jobs:
       test-suite: ${{ inputs.test-suite }}
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
     secrets:
-      VAULT_ROLE_ID: ${{ secrets.DEV_VAULT_ROLE_ID }}
-      VAULT_SECRET_ID: ${{ secrets.DEV_VAULT_SECRET_ID }}
+      VAULT_ROLE_ID: ${{ secrets[format('{0}_{1}_VAULT_ROLE_ID', 'DEV', needs.validation.outputs.vault-key)] }}
+      VAULT_SECRET_ID: ${{ secrets[format('{0}_{1}_VAULT_SECRET_ID', 'DEV', needs.validation.outputs.vault-key)] }}
       OCP_TOKEN: ${{ secrets.OCP_TOKEN }}
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_DEV }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}

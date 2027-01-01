@@ -147,8 +147,8 @@ jobs:
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
       testing-ref: ${{ needs.validation.outputs.testing-ref }}
     secrets:
-      VAULT_ROLE_ID: ${{ inputs.environment == 'prod' && secrets.PROD_VAULT_ROLE_ID || (inputs.environment == 'qa' && secrets.QA_VAULT_ROLE_ID || secrets.DEV_VAULT_ROLE_ID) }}
-      VAULT_SECRET_ID: ${{ inputs.environment == 'prod' && secrets.PROD_VAULT_SECRET_ID || (inputs.environment == 'qa' && secrets.QA_VAULT_SECRET_ID || secrets.DEV_VAULT_SECRET_ID) }}
+      VAULT_ROLE_ID: ${{ secrets[format('{0}_{1}_VAULT_ROLE_ID', inputs.environment == 'prod' && 'PROD' || (inputs.environment == 'qa' && 'QA' || 'DEV'), needs.validation.outputs.vault-key)] }}
+      VAULT_SECRET_ID: ${{ secrets[format('{0}_{1}_VAULT_SECRET_ID', inputs.environment == 'prod' && 'PROD' || (inputs.environment == 'qa' && 'QA' || 'DEV'), needs.validation.outputs.vault-key)] }}
       AZURE_CLIENT_ID: ${{ inputs.environment == 'qa' && secrets.AZURE_CLIENT_ID_QA || (inputs.environment == 'dev' && secrets.AZURE_CLIENT_ID_DEV || '') }}
       AZURE_SUBSCRIPTION_ID: ${{ inputs.environment != 'prod' && secrets.AZURE_SUBSCRIPTION_ID_NONPROD || '' }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}

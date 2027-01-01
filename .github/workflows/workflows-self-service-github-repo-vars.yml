@@ -1,0 +1,99 @@
+name: workflows-self-service-github-repo-vars
+
+on:
+  workflow_call:
+    inputs:
+      mode:
+        description: "plan (muestra los cambios) | apply (aplica vars/ de main) | import (genera los yml con las variables actuales de un repo)."
+        type: string
+        required: false
+        default: "plan"
+      repository:
+        description: "Solo este repositorio (vacío = todos los de vars/). Obligatorio en import."
+        type: string
+        required: false
+        default: ""
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de autoservicio."
+        required: false
+      GH_TOKEN:
+        description: "Token de GitHub (reemplazo temporal de la GitHub App de plataforma)."
+        required: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  config:
+    name: Config
+    uses: cvch29/platform-workflows/.github/workflows/workflows-self-service-shared-config.yml@main
+    secrets:
+      SELFSERVICE_APP_PRIVATE_KEY: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
+
+  sync:
+    name: ${{ inputs.mode == 'apply' && 'Aplicar' || inputs.mode == 'import' && 'Importar' || 'Plan' }} variables
+    needs: config
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Validate inputs
+        env:
+          MODE: ${{ inputs.mode }}
+          REPOSITORY: ${{ inputs.repository }}
+          REF: ${{ github.ref }}
+        run: |
+          [[ "$MODE" =~ ^(plan|apply|import)$ ]] || { echo "::error::mode debe ser plan | apply | import"; exit 1; }
+          [[ -z "$REPOSITORY" || "$REPOSITORY" =~ ^[A-Za-z0-9_.-]{1,100}$ ]] || { echo "::error::repository inválido"; exit 1; }
+          [[ "$MODE" != "import" || -n "$REPOSITORY" ]] || { echo "::error::import necesita repository"; exit 1; }
+          [[ "$MODE" != "apply" || "$REF" == "refs/heads/main" ]] || { echo "::error::apply solo desde main (lo revisado en el PR)"; exit 1; }
+
+      # - name: Token (variables de los repos)
+      #   id: token
+      #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      #   with:
+      #     client-id: ${{ needs.config.outputs.client-id }}
+      #     private-key: ${{ secrets.SELFSERVICE_APP_PRIVATE_KEY }}
+      #     owner: ${{ needs.config.outputs.organization }}
+      #     permission-actions-variables: write
+      #     permission-environments: write
+      #     permission-metadata: read
+
+      - name: Token (variables de los repos)
+        id: token
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: |
+          echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+          if [[ -n "$GH_TOKEN" ]]; then printf '\033[32m[OK]\033[0m   %s\n' "Token disponible"; else printf '\033[33m[WARN]\033[0m %s\n' "Token vacío: revisa el secreto GH_TOKEN"; fi
+
+      - name: Checkout
+        if: inputs.mode != 'import'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: vars
+
+      - name: Variables ${{ inputs.mode }}
+        uses: cvch29/platform-actions/self-service/github-repo-vars@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          organization: ${{ needs.config.outputs.organization }}
+          directory: vars
+          repository: ${{ inputs.repository }}
+          mode: ${{ inputs.mode }}
+
+      - name: Auditoría
+        env:
+          ACTOR: ${{ github.actor }}
+          MODE: ${{ inputs.mode }}
+          SHA: ${{ github.sha }}
+        run: |
+          echo "Ejecutado por: $ACTOR · modo: $MODE · commit: $SHA" >> "$GITHUB_STEP_SUMMARY"

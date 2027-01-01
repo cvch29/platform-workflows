@@ -46,9 +46,6 @@ on:
       trusted-dispatchers:
         description: "Bots que autorizan en origen (Port), separados por coma."
         value: ${{ jobs.resolve.outputs.trusted-dispatchers }}
-      template-prefix:
-        description: "Prefijo de los templates de golden path (<prefijo><familia>-<stack>)."
-        value: ${{ jobs.resolve.outputs.template-prefix }}
       gitops-repository:
         description: "Repositorio GitOps owner/nombre."
         value: ${{ jobs.resolve.outputs.gitops-repository }}
@@ -103,7 +100,6 @@ jobs:
       platform-app-id: ${{ steps.cfg.outputs.platform-app-id }}
       required-reviewers: ${{ steps.cfg.outputs.required-reviewers }}
       trusted-dispatchers: ${{ steps.cfg.outputs.trusted-dispatchers }}
-      template-prefix: ${{ steps.cfg.outputs.template-prefix }}
       gitops-repository: ${{ steps.cfg.outputs.gitops-repository }}
       gitops-repository-name: ${{ steps.cfg.outputs.gitops-repository-name }}
       func-service-plan: ${{ steps.cfg.outputs.func-service-plan }}
@@ -129,7 +125,6 @@ jobs:
           PLATFORM_APP_ID: ${{ vars.PLATFORM_APP_ID || '' }}
           PLATFORM_APP_SLUG: ${{ vars.PLATFORM_APP_SLUG || format('{0}-platform-pipelines', github.repository_owner) }}
           REQUIRED_REVIEWERS: ${{ vars.PLATFORM_REQUIRED_REVIEWERS || '' }}
-          TEMPLATE_PREFIX: ${{ vars.SELFSERVICE_TEMPLATE_PREFIX || 'template-' }}
           GITOPS_REPO: ${{ vars.PLATFORM_GITOPS_REPOSITORY || format('{0}/platform-gitops-aks', github.repository_owner) }}
           GITOPS_REF: ${{ vars.PLATFORM_GITOPS_REF || 'main' }}
           AKS_RG_DEV: ${{ vars.AKS_RESOURCE_GROUP_DEV }}
@@ -168,7 +163,6 @@ jobs:
           REQUIRED_REVIEWERS=$(tr '\n' ';' <<< "$REQUIRED_REVIEWERS" | tr -d ' \r' | sed -E 's/;+/;/g; s/^;//; s/;$//')
           RR_ENTRY='(\{vertical\}-)?[a-z0-9][a-z0-9-]*:([0-9]|10):!?[A-Za-z0-9._*?/{}-]+(,!?[A-Za-z0-9._*?/{}-]+)*'
           [[ -z "$REQUIRED_REVIEWERS" || "$REQUIRED_REVIEWERS" =~ ^$RR_ENTRY(\;$RR_ENTRY)*$ ]] || { echo "::error::PLATFORM_REQUIRED_REVIEWERS inválido (equipo:mínimo:patrón,patrón;…; el marcador es {vertical}, ya no {unidad})"; exit 1; }
-          [[ "$TEMPLATE_PREFIX" =~ ^[a-z][a-z0-9-]{0,20}$ ]] || { echo "::error::SELFSERVICE_TEMPLATE_PREFIX inválido"; exit 1; }
           [[ -z "$TFSTATE_RG" || "$TFSTATE_RG" =~ ^[A-Za-z0-9._()-]{1,90}$ ]] || { echo "::error::TFSTATE_RESOURCE_GROUP inválido"; exit 1; }
           [[ -z "$TFSTATE_SA" || "$TFSTATE_SA" =~ ^[a-z0-9]{3,24}$ ]] || { echo "::error::TFSTATE_STORAGE_ACCOUNT inválido"; exit 1; }
           [[ "$TFSTATE_CT" =~ ^[a-z0-9-]{3,63}$ ]] || { echo "::error::TFSTATE_CONTAINER inválido"; exit 1; }
@@ -182,7 +176,7 @@ jobs:
             echo "organization=$OWNER"; echo "client-id=$CLIENT_ID"; echo "admin-team=$ADMIN_TEAM"; echo "breakglass-team=$BREAKGLASS_TEAM"
             echo "security-team=$SECURITY_TEAM"; echo "operator-team=$OPERATOR_TEAM"
             echo "platform-app-slug=$PLATFORM_APP_SLUG"; echo "platform-app-id=$PLATFORM_APP_ID"; echo "required-reviewers=$REQUIRED_REVIEWERS"
-            echo "trusted-dispatchers=$TRUSTED"; echo "template-prefix=$TEMPLATE_PREFIX"
+            echo "trusted-dispatchers=$TRUSTED"
             echo "gitops-repository-name=${GITOPS_REPO#*/}"; echo "func-service-plan=$FUNC_PLAN"
             echo "gitops-repository=$GITOPS_REPO"; echo "gitops-ref=$GITOPS_REF"
             echo "aks-resource-group=$AKS_RG"; echo "aks-cluster-name=$AKS"; echo "func-resource-group=$FUNC_RG"

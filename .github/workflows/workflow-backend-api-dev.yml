@@ -63,8 +63,8 @@ jobs:
       smoke: ${{ inputs.smoke }}
       runner: ${{ needs.validation.outputs.runner }}
     secrets:
-      VAULT_ROLE_ID: ${{ secrets.DEV_VAULT_ROLE_ID }}
-      VAULT_SECRET_ID: ${{ secrets.DEV_VAULT_SECRET_ID }}
+      VAULT_ROLE_ID: ${{ secrets[format('{0}_{1}_VAULT_ROLE_ID', 'DEV', needs.validation.outputs.vault-key)] }}
+      VAULT_SECRET_ID: ${{ secrets[format('{0}_{1}_VAULT_SECRET_ID', 'DEV', needs.validation.outputs.vault-key)] }}
       GH_TOKEN: ${{ secrets.GH_TOKEN }}
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_DEV }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}

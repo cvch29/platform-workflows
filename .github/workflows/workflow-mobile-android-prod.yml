@@ -84,6 +84,7 @@ jobs:
       attestations: write
     uses: cvch29/platform-workflows/.github/workflows/mobile-android-package.yml@main
     with:
+      runner: ${{ needs.validation.outputs.runner }}
       version-name: ${{ needs.validation.outputs.version }}
       build-number: ${{ needs.validation.outputs.build-number }}
       bundle-id: ${{ inputs.android-package }}
@@ -98,8 +99,8 @@ jobs:
     secrets:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       GH_TOKEN: ${{ secrets.GH_TOKEN }}
-      VAULT_ROLE_ID: ${{ secrets.PROD_VAULT_ROLE_ID }}
-      VAULT_SECRET_ID: ${{ secrets.PROD_VAULT_SECRET_ID }}
+      VAULT_ROLE_ID: ${{ secrets[format('{0}_{1}_VAULT_ROLE_ID', 'PROD', needs.validation.outputs.vault-key)] }}
+      VAULT_SECRET_ID: ${{ secrets[format('{0}_{1}_VAULT_SECRET_ID', 'PROD', needs.validation.outputs.vault-key)] }}
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
