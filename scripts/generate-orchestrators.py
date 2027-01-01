@@ -434,13 +434,30 @@ def ms_quality_job(cond=None):
       stack: {C('stack')}{BUILD_TASK}
       service-name: {C('service-name')}
       version: {C('label')}
-      environments: dev qa prod
       runner: {C('runner')}
       sonar-host-url: {C('sonar-host-url')}
       sonar-project-key: {C('sonar-project-key')}
       platform-client-id: {CLIENT_ID}
-      platform-charts-ref: {C('platform-charts-ref')}
 {secrets_block(SONAR + ARTIFACT + PLAT)}"""
+
+
+def ms_deploy_config_job(cond=None):
+    """Solo PR / nocturno / manual: values dev/qa/prod contra el chart y los values GitOps. En dev, release y prod lo valida el build."""
+    c = f'\n    if: {cond}' if cond else ''
+    return f"""
+  deploy-config:
+    name: Deploy config
+    needs: validation{c}
+    permissions:
+      contents: read
+    uses: {wf('deploy-config-backend-ms')}
+    with:
+      service-name: {C('service-name')}
+      environments: dev qa prod
+      runner: {C('runner')}
+      platform-client-id: {CLIENT_ID}
+      platform-charts-ref: {C('platform-charts-ref')}
+{secrets_block(PLAT)}"""
 
 
 def ms_deploy_job(jid, name, env, needs, tag_expr, client, cond=None):
@@ -800,11 +817,11 @@ PR_ANALYSIS_IF = E(f"!cancelled() && needs.validation.result == 'success' && (ne
 
 def pr_after_lint(text):
     old = f"    needs: validation\n    if: {APP_CHANGED}\n"
-    assert text.count(old) == 2
+    assert text.count(old) in (2, 3)
     return text.replace(old, f"    needs: [validation, pr-lint]\n    if: {PR_ANALYSIS_IF}\n")
 
 
-PR_GATE_JOBS = {'validation': 'Validate', 'pr-lint': 'PR lint', 'quality': 'Quality', 'security': 'Security'}
+PR_GATE_JOBS = {'validation': 'Validate', 'pr-lint': 'PR lint', 'quality': 'Quality', 'deploy-config': 'Deploy config', 'security': 'Security'}
 
 
 def pr_gate_job(needs):
@@ -858,8 +875,6 @@ def release_analysis(pr_text):
         if j == 'quality' and _sonar_gated(b):
             assert b.count('    with:\n') == 1, j
             b = b.replace('    with:\n', '    with:\n      quality-gate-mode: report\n', 1)
-            if 'quality-backend-ms.yml@' in b:
-                b = b.replace('    with:\n', '    with:\n      helm-checks: false\n', 1)
         out += b
     return out
 
@@ -906,19 +921,21 @@ def with_analysis(rel_text, pr_text, before, gated):
     return _with_release_gate(rel_text) if gated_sec else rel_text
 
 
-ms_pr = header(f"{NAMES['aks']}-pr", MS_PR_TASK_IN + PR_COMMON_IN + OPENAPI_IN) \
-    + validation_job('pr', 'backend-ms') + PR_LINT_JOB \
-    + ms_quality_job(cond=APP_CHANGED) \
-    + security_job('security-backend-ms', f"      stack: {C('stack')}\n", artifacts=True, extra_secrets=[('GH_TOKEN', 'GH_TOKEN')]) + API_CONTRACT_JOB \
-    + pr_gate_job(['validation', 'pr-lint', 'quality', 'security'])
-ms_pr = pr_after_lint(ms_pr)
+def _ms_pr(helm):
+    text = header(f"{NAMES['aks']}-pr", MS_PR_TASK_IN + PR_COMMON_IN + OPENAPI_IN) \
+        + validation_job('pr', 'backend-ms') + PR_LINT_JOB \
+        + ms_quality_job(cond=APP_CHANGED) + (ms_deploy_config_job(cond=APP_CHANGED) if helm else '') \
+        + security_job('security-backend-ms', f"      stack: {C('stack')}\n", artifacts=True, extra_secrets=[('GH_TOKEN', 'GH_TOKEN')]) + API_CONTRACT_JOB \
+        + pr_gate_job(['validation', 'pr-lint', 'quality'] + (['deploy-config'] if helm else []) + ['security'])
+    return pr_after_lint(text)
+
+
+ms_pr = _ms_pr(True)
 emit(f"{OUT}/{NAMES['aks']}-pr.yml", ms_pr)
 emit(f"{OUT}/{NAMES['ocp']}-pr.yml", ms_pr.replace(f"name: {NAMES['aks']}-pr", f"name: {NAMES['ocp']}-pr", 1)
                                                 .replace("golang) · AKS.", "golang) · OpenShift (OCP).", 1))
-_app_quality = _job_block(ms_pr, 'quality')
-emit(f"{OUT}/{NAMES['app']}-pr.yml", ms_pr.replace(f"name: {NAMES['aks']}-pr", f"name: {NAMES['app']}-pr", 1)
-                                                .replace("golang) · AKS.", "golang) · App Service.", 1)
-                                                .replace(_app_quality, _app_quality.replace('    with:\n', '    with:\n      helm-checks: false\n', 1), 1))
+emit(f"{OUT}/{NAMES['app']}-pr.yml", _ms_pr(False).replace(f"name: {NAMES['aks']}-pr", f"name: {NAMES['app']}-pr", 1)
+                                                    .replace("golang) · AKS.", "golang) · App Service.", 1))
 
 FN_PR_BUILD = f"""
   quality:

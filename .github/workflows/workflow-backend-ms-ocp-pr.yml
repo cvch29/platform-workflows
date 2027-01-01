@@ -80,17 +80,32 @@ jobs:
       build-task: ${{ inputs.build-task }}
       service-name: ${{ needs.validation.outputs.service-name }}
       version: ${{ needs.validation.outputs.label }}
-      environments: dev qa prod
       runner: ${{ needs.validation.outputs.runner }}
       sonar-host-url: ${{ needs.validation.outputs.sonar-host-url }}
       sonar-project-key: ${{ needs.validation.outputs.sonar-project-key }}
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
-      platform-charts-ref: ${{ needs.validation.outputs.platform-charts-ref }}
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
       ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
       ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
       GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
+
+  deploy-config:
+    name: Deploy config
+    needs: [validation, pr-lint]
+    if: ${{ !cancelled() && needs.validation.result == 'success' && (needs.pr-lint.result == 'success' || needs.pr-lint.result == 'skipped') && needs.validation.outputs.app == 'true' }}
+    permissions:
+      contents: read
+    uses: cvch29/platform-workflows/.github/workflows/deploy-config-backend-ms.yml@main
+    with:
+      service-name: ${{ needs.validation.outputs.service-name }}
+      environments: dev qa prod
+      runner: ${{ needs.validation.outputs.runner }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+      platform-charts-ref: ${{ needs.validation.outputs.platform-charts-ref }}
+    secrets:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       GH_TOKEN: ${{ secrets.GH_TOKEN }}
 
@@ -115,7 +130,7 @@ jobs:
   gate:
     name: PR gate
     if: always()
-    needs: [validation, pr-lint, quality, security]
+    needs: [validation, pr-lint, quality, deploy-config, security]
     runs-on: ${{ needs.validation.outputs.runner || 'ubuntu-24.04' }}
     timeout-minutes: 3
     permissions:
@@ -135,4 +150,5 @@ jobs:
             validation=Validate
             pr-lint=PR lint
             quality=Quality
+            deploy-config=Deploy config
             security=Security

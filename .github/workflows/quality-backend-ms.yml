@@ -20,16 +20,6 @@ on:
         description: "Etiqueta del análisis (pr-N | nightly-N | manual-N)."
         type: string
         required: true
-      helm-checks:
-        description: "Job Helm: values dev/qa/prod contra el chart (false en release: ya lo valida el build con los values GitOps del momento)."
-        type: boolean
-        required: false
-        default: true
-      environments:
-        description: "Ambientes cuyos values se renderizan y validan."
-        type: string
-        required: false
-        default: "dev qa prod"
       runner:
         description: "Runner Linux (output runner de shared-validation)."
         type: string
@@ -47,11 +37,6 @@ on:
         description: "Client ID de la GitHub App de plataforma (lectura de platform-charts y platform-gitops-aks)."
         type: string
         required: true
-      platform-charts-ref:
-        description: "Tag inmutable de platform-charts contra el que se valida."
-        type: string
-        required: false
-        default: "main"
       quality-gate-mode:
         description: "enforce = un Quality Gate ERROR falla el job | report = solo se informa en sonar-quality-gate (release: lo aprueba seguridad)."
         type: string
@@ -239,85 +224,3 @@ jobs:
       #     path: ${{ steps.e2e.outputs.reports-artifact-path }}
       #     retention-days: 7
       #     if-no-files-found: ignore
-
-  helm:
-    name: Helm
-    if: inputs.helm-checks
-    runs-on: ${{ inputs.runner }}
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout app
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Clean dependency config
-        uses: cvch29/platform-actions/shared/clean-dependency-config@main
-        with:
-          technology: ${{ inputs.stack == 'java' && 'maven' || (inputs.stack == 'nodejs' && 'npm' || 'go') }}
-
-      - name: Artifact registry
-        id: artifacts
-        uses: cvch29/platform-actions/shared/setup-artifact-registry@main
-        env:
-          ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
-          ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
-        with:
-          provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
-          url: ${{ vars.ARTIFACT_URL }}
-          allow-http: ${{ vars.ARTIFACT_ALLOW_HTTP == 'true' }}
-          repository: ${{ vars.ARTIFACT_REPOSITORY }}
-          technology: ${{ inputs.stack == 'java' && 'maven' || (inputs.stack == 'nodejs' && 'npm' || 'go') }}
-
-      - name: GitHub Packages
-        uses: cvch29/platform-actions/shared/setup-github-packages@main
-        with:
-          token: ${{ secrets.GH_PACKAGES_TOKEN }}
-
-      # - name: Token · charts
-      #   id: app-token
-      #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-      #   with:
-      #     client-id: ${{ inputs.platform-client-id }}
-      #     private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
-      #     owner: ${{ github.repository_owner }}
-      #     repositories: platform-charts,platform-gitops-aks
-      #     permission-contents: read
-
-      - name: Token · charts
-        id: app-token
-        env:
-          GH_TOKEN: ${{ secrets.GH_TOKEN }}
-        run: |
-          echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
-          if [[ -n "$GH_TOKEN" ]]; then printf '\033[32m[OK]\033[0m   %s\n' "Token disponible"; else printf '\033[33m[WARN]\033[0m %s\n' "Token vacío: revisa el secreto GH_TOKEN"; fi
-
-      - name: Checkout charts
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ github.repository_owner }}/platform-charts
-          ref: ${{ inputs.platform-charts-ref }}
-          token: ${{ steps.app-token.outputs.token }}
-          path: .platform-charts
-          persist-credentials: false
-
-      - name: Checkout GitOps
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ github.repository_owner }}/platform-gitops-aks
-          token: ${{ steps.app-token.outputs.token }}
-          path: .platform-gitops-aks
-          sparse-checkout: envs
-          persist-credentials: false
-
-      - name: Helm checks
-        uses: cvch29/platform-actions/delivery/helm-validate@main
-        with:
-          service-name: ${{ inputs.service-name }}
-          environments: ${{ inputs.environments }}
-          platform-charts-path: .platform-charts
-          gitops-path: .platform-gitops-aks
-          registry: ${{ vars.ACR_LOGIN_SERVER }}
-          output-dir: .rendered

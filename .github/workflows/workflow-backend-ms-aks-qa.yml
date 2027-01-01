@@ -130,17 +130,14 @@ jobs:
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/quality-backend-ms.yml@main
     with:
-      helm-checks: false
       quality-gate-mode: report
       stack: ${{ needs.validation.outputs.stack }}
       service-name: ${{ needs.validation.outputs.service-name }}
       version: ${{ needs.validation.outputs.label }}
-      environments: dev qa prod
       runner: ${{ needs.validation.outputs.runner }}
       sonar-host-url: ${{ needs.validation.outputs.sonar-host-url }}
       sonar-project-key: ${{ needs.validation.outputs.sonar-project-key }}
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
-      platform-charts-ref: ${{ needs.validation.outputs.platform-charts-ref }}
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
       ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
