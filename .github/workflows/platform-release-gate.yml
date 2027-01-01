@@ -24,31 +24,6 @@ on:
         description: "Client ID de la GitHub App de plataforma (variable PLATFORM_APP_CLIENT_ID): crea el tag final."
         type: string
         required: true
-      security-scan:
-        description: "El release corrió SAST y SCA: corre Security gates antes del sign-off de QA."
-        type: boolean
-        required: false
-        default: false
-      sast-findings:
-        description: "Alertas abiertas de CodeQL high o critical, para el resumen (output sast-findings de security-<familia>)."
-        type: string
-        required: false
-        default: ""
-      sca-findings:
-        description: "Vulnerabilidades MEDIUM o superiores que no bloquearon el SCA, para el resumen (output sca-findings de security-<familia>)."
-        type: string
-        required: false
-        default: ""
-      security-findings:
-        description: "true si SAST o SCA dejaron hallazgos (output findings de security-<familia>): Security gates pide la aprobación de seguridad."
-        type: string
-        required: false
-        default: "false"
-      sonar-quality-gate:
-        description: "Estado del Quality Gate de SonarQube del release (OK | ERROR | WARN | NONE): lo acepta QA al aprobar el sign-off."
-        type: string
-        required: false
-        default: ""
     secrets:
       PLATFORM_APP_PRIVATE_KEY:
         description: "Llave privada de la GitHub App de plataforma."
@@ -75,53 +50,8 @@ defaults:
     shell: bash
 
 jobs:
-  security:
-    name: Security gates
-    if: inputs.security-scan
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    environment:
-      name: ${{ inputs.security-findings == 'true' && 'security-approval' || '' }}
-      deployment: false
-    permissions:
-      actions: read
-    steps:
-      - name: Evaluate findings
-        env:
-          SAST: ${{ inputs.sast-findings }}
-          SCA: ${{ inputs.sca-findings }}
-          SONAR: ${{ inputs.sonar-quality-gate }}
-          SECURITY: ${{ inputs.security-findings }}
-        run: |
-          {
-            echo "### Release gate"
-            echo "| Análisis | Resultado | Aprueba |"
-            echo "|---|---|---|"
-            echo "| SAST (CodeQL high/critical abiertas) | ${SAST:-—} | $([[ $SECURITY == true ]] && echo "Seguridad" || echo "—") |"
-            echo "| SCA (MEDIUM o superior sin bloquear) | ${SCA:-—} | $([[ $SECURITY == true ]] && echo "Seguridad" || echo "—") |"
-            echo "| Quality Gate de SonarQube | ${SONAR:-—} | $([[ $SONAR == ERROR ]] && echo "QA (al aprobar el sign-off)" || echo "—") |"
-          } >> "$GITHUB_STEP_SUMMARY"
-          printf '\033[36m[INFO]\033[0m %s\n' "SAST ${SAST:-—} · SCA ${SCA:-—} · Quality Gate ${SONAR:-—}"
-          [[ "$SONAR" != "ERROR" ]] || printf '\033[33m[WARN]\033[0m %s\n' "Quality Gate no aprobado: QA lo acepta al aprobar el sign-off"
-
-      - name: Check reviewers
-        if: inputs.security-findings == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          API: ${{ github.api_url }}
-          REPO: ${{ github.repository }}
-          RC: ${{ inputs.source-rc-tag }}
-        run: |
-          curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$API/repos/$REPO/environments/security-approval" \
-            | jq -e '[.protection_rules[]? | select(.type == "required_reviewers")] | length > 0' >/dev/null \
-            || { echo "::error::El environment security-approval no tiene revisores: configúralo con el equipo de seguridad (autoservicio github-repo-environments)"; exit 1; }
-          echo "### Riesgo aceptado por seguridad en \`$RC\`" >> "$GITHUB_STEP_SUMMARY"
-          printf '\033[32m[OK]\033[0m   %s\n' "Seguridad aceptó los hallazgos de SAST/SCA"
-
   promote:
     name: QA sign-off
-    needs: security
-    if: ${{ !cancelled() && (needs.security.result == 'success' || needs.security.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment:

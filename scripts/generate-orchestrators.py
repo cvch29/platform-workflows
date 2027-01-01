@@ -716,7 +716,6 @@ def release_gate_job(kind, needs='[validation, gates]', cond="needs.gates.output
     needs: {needs}{c}
     permissions:
       contents: read
-      actions: read
     uses: {wf('platform-release-gate')}
     with:
       tag: {E("format('v{0}', needs.validation.outputs.version)")}
@@ -868,18 +867,27 @@ def _sonar_gated(quality_block):
 
 
 def _with_release_gate(rel_text):
+    """Security gates corre apenas termina el análisis (en paralelo a qa); el sign-off de QA espera a los dos."""
     blk = _job_block(rel_text, 'release-gate')
     assert blk, 'release-gate'
     m = re.search(r'\n    needs: (\[[^\]]*\]|[a-z0-9-]+)\n', blk)
     needs = m.group(1).strip('[]').split(', ')
-    new = blk.replace(m.group(0), f"\n    needs: [{', '.join(needs + ['quality', 'security'])}]\n", 1)
-    new = new.replace('      artifact-kind:', f"""      security-scan: true
+    rel_text = rel_text.replace(blk, blk.replace(m.group(0), f"\n    needs: [{', '.join(needs + ['security-gates'])}]\n", 1), 1)
+    job = f"""
+  security-gates:
+    name: Security gates
+    needs: [validation, quality, security]
+    permissions:
+      actions: read
+    uses: {wf('platform-security-gate')}
+    with:
+      source-rc-tag: {E('needs.validation.outputs.tag')}
       sast-findings: {E('needs.security.outputs.sast-findings')}
       sca-findings: {E('needs.security.outputs.sca-findings')}
       security-findings: {E('needs.security.outputs.findings')}
       sonar-quality-gate: {E('needs.quality.outputs.sonar-quality-gate')}
-      artifact-kind:""", 1)
-    return rel_text.replace(blk, new, 1)
+"""
+    return rel_text.replace('\n  release-gate:\n', job + '\n  release-gate:\n', 1)
 
 
 def with_analysis(rel_text, pr_text, before, gated):

@@ -99,7 +99,6 @@ jobs:
     needs: [validation, deploy-qa]
     permissions:
       contents: read
-      actions: read
     uses: cvch29/platform-workflows/.github/workflows/platform-release-gate.yml@main
     with:
       tag: ${{ format('v{0}', needs.validation.outputs.version) }}

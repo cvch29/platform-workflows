@@ -346,23 +346,30 @@ jobs:
           [[ "$PASSED" != "true" ]] || printf '\033[32m[OK]\033[0m   %s\n' "Gates de qa aprobados: el rc puede liberarse"
           [[ "$PASSED" == "true" ]] || { echo "::error::Gates de qa no aprobados: el rc no puede liberarse"; exit 1; }
 
+  security-gates:
+    name: Security gates
+    needs: [validation, quality, security]
+    permissions:
+      actions: read
+    uses: cvch29/platform-workflows/.github/workflows/platform-security-gate.yml@main
+    with:
+      source-rc-tag: ${{ needs.validation.outputs.tag }}
+      sast-findings: ${{ needs.security.outputs.sast-findings }}
+      sca-findings: ${{ needs.security.outputs.sca-findings }}
+      security-findings: ${{ needs.security.outputs.findings }}
+      sonar-quality-gate: ${{ needs.quality.outputs.sonar-quality-gate }}
+
   release-gate:
     name: Release gate
-    needs: [validation, gates, quality, security]
+    needs: [validation, gates, security-gates]
     if: needs.gates.outputs.passed == 'true'
     permissions:
       contents: read
-      actions: read
     uses: cvch29/platform-workflows/.github/workflows/platform-release-gate.yml@main
     with:
       tag: ${{ format('v{0}', needs.validation.outputs.version) }}
       source-rc-tag: ${{ needs.validation.outputs.tag }}
       service-name: ${{ needs.validation.outputs.service-name }}
-      security-scan: true
-      sast-findings: ${{ needs.security.outputs.sast-findings }}
-      sca-findings: ${{ needs.security.outputs.sca-findings }}
-      security-findings: ${{ needs.security.outputs.findings }}
-      sonar-quality-gate: ${{ needs.quality.outputs.sonar-quality-gate }}
       artifact-kind: image
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
     secrets:
