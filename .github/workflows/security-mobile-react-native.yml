@@ -40,6 +40,9 @@ on:
       sca-findings:
         description: "Vulnerabilidades MEDIUM o superiores que no bloquearon el SCA (sin fix o bajo el umbral)."
         value: ${{ jobs.sca.outputs.findings }}
+      findings:
+        description: "true si SAST o SCA dejaron hallazgos (release: los aprueba seguridad en el release gate)."
+        value: ${{ (jobs.sast.outputs.high-alerts != '' && jobs.sast.outputs.high-alerts != '0') || (jobs.sast-android.outputs.high-alerts != '' && jobs.sast-android.outputs.high-alerts != '0') || (jobs.sca.outputs.findings != '' && jobs.sca.outputs.findings != '0') }}
 
 permissions:
   contents: read

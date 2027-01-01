@@ -361,6 +361,7 @@ jobs:
       security-scan: true
       sast-findings: ${{ needs.security.outputs.sast-findings }}
       sca-findings: ${{ needs.security.outputs.sca-findings }}
+      security-findings: ${{ needs.security.outputs.findings }}
       sonar-quality-gate: ${{ needs.quality.outputs.sonar-quality-gate }}
       artifact-kind: image
       platform-client-id: ${{ needs.validation.outputs.platform-client-id }}

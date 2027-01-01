@@ -876,6 +876,7 @@ def _with_release_gate(rel_text):
     new = new.replace('      artifact-kind:', f"""      security-scan: true
       sast-findings: {E('needs.security.outputs.sast-findings')}
       sca-findings: {E('needs.security.outputs.sca-findings')}
+      security-findings: {E('needs.security.outputs.findings')}
       sonar-quality-gate: {E('needs.quality.outputs.sonar-quality-gate')}
       artifact-kind:""", 1)
     return rel_text.replace(blk, new, 1)
