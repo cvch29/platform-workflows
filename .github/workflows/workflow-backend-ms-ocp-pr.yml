@@ -91,7 +91,6 @@ jobs:
       ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
       ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
       GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
-      PACT_BROKER_TOKEN: ${{ secrets.PACT_BROKER_TOKEN }}
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       GH_TOKEN: ${{ secrets.GH_TOKEN }}
 

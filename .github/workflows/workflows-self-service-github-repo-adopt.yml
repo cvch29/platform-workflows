@@ -153,6 +153,7 @@ jobs:
           release-reviewers-team: ${{ steps.owner.outputs.qa-team }}
           prod-reviewers-team: ${{ needs.config.outputs.operator-team }}
           platform-reviewers-team: ${{ needs.config.outputs.admin-team }}
+          security-reviewers-team: ${{ needs.config.outputs.security-team }}
           release-bypass-app-ids: ${{ needs.config.outputs.platform-app-id }}
           release-bypass-apps: ${{ needs.config.outputs.platform-app-slug }}
           bypass-teams-pr: ${{ needs.config.outputs.admin-team }}

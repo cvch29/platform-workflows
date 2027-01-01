@@ -105,3 +105,4 @@ jobs:
           release-reviewers-team: ${{ steps.owner.outputs.qa-team }}
           prod-reviewers-team: ${{ needs.config.outputs.operator-team }}
           platform-reviewers-team: ${{ needs.config.outputs.admin-team }}
+          security-reviewers-team: ${{ needs.config.outputs.security-team }}

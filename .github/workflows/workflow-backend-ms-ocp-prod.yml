@@ -62,20 +62,6 @@ jobs:
       require-merged-to: ${{ inputs.require-merged-to }}
     secrets: inherit
 
-  contracts-check:
-    name: Contracts check
-    needs: validation
-    permissions:
-      contents: read
-      pull-requests: read
-    uses: cvch29/platform-workflows/.github/workflows/platform-contracts.yml@main
-    with:
-      operation: check
-      service-name: ${{ needs.validation.outputs.service-name }}
-      version: ${{ needs.validation.outputs.final-tag }}
-    secrets:
-      PACT_BROKER_TOKEN: ${{ secrets.PACT_BROKER_TOKEN }}
-
   build:
     name: Build
     needs: [validation]
@@ -113,7 +99,7 @@ jobs:
 
   approval:
     name: Approval
-    needs: [validation, contracts-check, build]
+    needs: [validation, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment:
@@ -186,20 +172,6 @@ jobs:
       GH_TOKEN: ${{ secrets.GH_TOKEN }}
       JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
       TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
-
-  contracts-record:
-    name: Contracts record
-    needs: [validation, deploy-prod]
-    permissions:
-      contents: read
-      pull-requests: read
-    uses: cvch29/platform-workflows/.github/workflows/platform-contracts.yml@main
-    with:
-      operation: record
-      service-name: ${{ needs.validation.outputs.service-name }}
-      version: ${{ needs.validation.outputs.final-tag }}
-    secrets:
-      PACT_BROKER_TOKEN: ${{ secrets.PACT_BROKER_TOKEN }}
 
   change-close:
     name: Change close

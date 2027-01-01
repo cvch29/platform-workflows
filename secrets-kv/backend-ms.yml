@@ -9,7 +9,5 @@ keyvault:
 secrets:
   - env: GOPRIVATE_TOKEN
     key: go-private-token
-  - env: PACT_BROKER_TOKEN
-    key: pact-broker-token
   - env: SONAR_TOKEN
     key: sonar-token

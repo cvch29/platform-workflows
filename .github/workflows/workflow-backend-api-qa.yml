@@ -94,12 +94,13 @@ jobs:
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
 
-  qa-signoff:
-    name: QA sign-off
+  release-gate:
+    name: Release gate
     needs: [validation, deploy-qa]
     permissions:
       contents: read
-    uses: cvch29/platform-workflows/.github/workflows/platform-release-promote.yml@main
+      actions: read
+    uses: cvch29/platform-workflows/.github/workflows/platform-release-gate.yml@main
     with:
       tag: ${{ format('v{0}', needs.validation.outputs.version) }}
       source-rc-tag: ${{ needs.validation.outputs.tag }}

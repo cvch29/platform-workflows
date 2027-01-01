@@ -47,6 +47,11 @@ on:
         type: string
         required: false
         default: "main"
+      quality-gate-mode:
+        description: "enforce = un Quality Gate ERROR falla el job | report = solo se informa en sonar-quality-gate (release: lo aprueba seguridad)."
+        type: string
+        required: false
+        default: "enforce"
     outputs:
       sonar-quality-gate:
         description: "Estado del Quality Gate de SonarQube: OK | ERROR | WARN | NONE (vacío si no corrió)."
@@ -70,9 +75,6 @@ on:
       SONAR_TOKEN:
         description: "Token de SonarQube."
         required: true
-      PACT_BROKER_TOKEN:
-        description: "Token del Pact Broker (solo con las variables PACT_BROKER_URL y PACT_ENABLED)."
-        required: false
       PLATFORM_APP_PRIVATE_KEY:
         description: "Llave privada de la GitHub App de plataforma."
         required: true
@@ -152,19 +154,14 @@ jobs:
 
       - name: Build, test and Sonar
         id: sonar
-        continue-on-error: true
         uses: cvch29/platform-actions/domains/backend-ms/test@main
-        env:
-          PACT_BROKER_BASE_URL: ${{ vars.PACT_ENABLED == 'true' && vars.PACT_BROKER_URL || '' }}
-          PACT_BROKER_TOKEN: ${{ vars.PACT_ENABLED == 'true' && secrets.PACT_BROKER_TOKEN || '' }}
-          PACT_PROVIDER_VERSION: ${{ github.event.pull_request.head.sha || github.sha }}
-          PACT_PROVIDER_BRANCH: ${{ github.head_ref || github.ref_name }}
         with:
           build-task: ${{ steps.task.outputs.task }}
           stack: ${{ inputs.stack }}
           sonar-host-url: ${{ inputs.sonar-host-url }}
           sonar-allow-http: ${{ vars.SONAR_ALLOW_HTTP == 'true' }}
           sonar-token: ${{ secrets.SONAR_TOKEN }}
+          quality-gate-mode: ${{ inputs.quality-gate-mode }}
           sonar-project-key: ${{ inputs.sonar-project-key }}
 
       - name: Upload test reports
@@ -237,16 +234,6 @@ jobs:
       #     path: ${{ steps.e2e.outputs.reports-artifact-path }}
       #     retention-days: 7
       #     if-no-files-found: ignore
-
-      - name: Publish contracts
-        if: github.event_name == 'pull_request' && vars.PACT_BROKER_URL != '' && vars.PACT_ENABLED == 'true'
-        uses: cvch29/platform-actions/testing-automation/contract-publish@main
-        with:
-          broker-url: ${{ vars.PACT_BROKER_URL }}
-          broker-token: ${{ secrets.PACT_BROKER_TOKEN }}
-          pacticipant: ${{ inputs.service-name }}
-          commit: ${{ github.event.pull_request.head.sha }}
-          branch: ${{ github.head_ref }}
 
   helm:
     name: Helm

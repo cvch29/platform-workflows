@@ -486,11 +486,13 @@ jobs:
         id: cfg-ms
         if: steps.props.outputs.dominio == 'backend-ms'
         env:
+          WORKFLOW: ${{ inputs.workflow }}
           ENVIRONMENT: ${{ steps.ctx.outputs.environment }}
-          ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER || 'acrcvch29.azurecr.io' }}
-          ACR_LOGIN_SERVER_PROD: ${{ vars.ACR_LOGIN_SERVER_PROD || '' }}
+          ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER }}
+          ACR_LOGIN_SERVER_PROD: ${{ vars.ACR_LOGIN_SERVER_PROD }}
           PLATFORM_CHARTS_REF: ${{ vars.PLATFORM_CHARTS_REF || 'v2.2.0' }}
         run: |
+          [[ "$WORKFLOW" == "pr" || -n "$ACR_LOGIN_SERVER" ]] || { echo "::error::Falta la variable ACR_LOGIN_SERVER (login server del ACR, ej. <nombre>.azurecr.io) en la organización o el repo"; exit 1; }
           REGISTRY="$ACR_LOGIN_SERVER"
           [[ "$ENVIRONMENT" != "prod" || -z "$ACR_LOGIN_SERVER_PROD" ]] || REGISTRY="$ACR_LOGIN_SERVER_PROD"
           { echo "registry=$REGISTRY"; echo "platform-charts-ref=$PLATFORM_CHARTS_REF"; } >> "$GITHUB_OUTPUT"

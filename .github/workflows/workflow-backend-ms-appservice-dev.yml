@@ -1,0 +1,121 @@
+name: workflow-backend-ms-appservice-dev
+
+on:
+  workflow_call:
+    inputs:
+      build-task:
+        description: "Task de build (java: goals y perfiles de Maven · nodejs: scripts npm · golang: build …), solo los que DevSecOps permite para el ambiente, la vertical y el repo (platform-actions/shared/build-task/allowlist.yml). Vacío = el default de esa lista. Usa el mismo en dev, release y prod."
+        type: string
+        required: false
+        default: ""
+      service-name:
+        description: "Nombre del servicio (vacío = nombre del repositorio)."
+        type: string
+        required: false
+        default: ""
+      app-config:
+        description: "Configuración de plataforma de la app en platform-workflows (env-vars/apps/<app-config>.yml, secrets-<proveedor>/apps/<app-config>.yml). Vacío = el nombre del repo."
+        type: string
+        required: false
+        default: ""
+      test-suite:
+        description: "Carpetas de features Karate separadas por coma (vacío = service-name)."
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  validation:
+    name: Validate
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    uses: cvch29/platform-workflows/.github/workflows/shared-validation.yml@main
+    with:
+      workflow: dev
+      dominio: backend-ms
+      service-name: ${{ inputs.service-name }}
+    secrets: inherit
+
+  build:
+    name: Build
+    needs: [validation]
+    if: needs.validation.outputs.app == 'true'
+    permissions:
+      contents: read
+      security-events: write
+      id-token: write
+    uses: cvch29/platform-workflows/.github/workflows/backend-ms-aks-build.yml@main
+    with:
+      stack: ${{ needs.validation.outputs.stack }}
+      build-task: ${{ inputs.build-task }}
+      service-name: ${{ needs.validation.outputs.service-name }}
+      version: ${{ needs.validation.outputs.tag }}
+      publish: true
+      environments: dev
+      helm-checks: false
+      runner: ${{ needs.validation.outputs.runner }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+      platform-charts-ref: ${{ needs.validation.outputs.platform-charts-ref }}
+      registry: ${{ needs.validation.outputs.registry }}
+      app-config: ${{ inputs.app-config || github.event.repository.name }}
+      config-environment: desarrollo
+      secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}
+    secrets:
+      ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
+      ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
+      GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_CI }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
+      VAULT_ROLE_ID: ${{ secrets.DEV_VAULT_ROLE_ID }}
+      VAULT_SECRET_ID: ${{ secrets.DEV_VAULT_SECRET_ID }}
+
+  deploy-dev:
+    name: Deploy dev
+    needs: [validation, build]
+    permissions:
+      contents: read
+      id-token: write
+    uses: cvch29/platform-workflows/.github/workflows/backend-ms-appservice-deploy.yml@main
+    with:
+      secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}
+      app-config: ${{ inputs.app-config || github.event.repository.name }}
+      environment: dev
+      change-type: deploy
+      service-name: ${{ needs.validation.outputs.service-name }}
+      image-tag: ${{ needs.validation.outputs.tag }}
+      registry: ${{ needs.validation.outputs.registry }}
+      health-path: ${{ needs.validation.outputs.readiness-path }}
+      test-suite: ${{ inputs.test-suite }}
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+      testing-ref: ${{ needs.validation.outputs.testing-ref }}
+    secrets:
+      VAULT_ROLE_ID: ${{ secrets.DEV_VAULT_ROLE_ID }}
+      VAULT_SECRET_ID: ${{ secrets.DEV_VAULT_SECRET_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_DEV }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID_NONPROD }}
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
+
+  cherry-pick:
+    name: Cherry-pick
+    needs: validation
+    if: github.event_name == 'push' && needs.validation.outputs.app == 'true' && needs.validation.outputs.cherry-pick == 'true'
+    permissions:
+      contents: read
+    uses: cvch29/platform-workflows/.github/workflows/shared-cherry-pick.yml@main
+    with:
+      commit-sha: ${{ github.sha }}
+      only-labeled: true
+      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+    secrets:
+      PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}

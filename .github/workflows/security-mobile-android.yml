@@ -28,6 +28,13 @@ on:
       GH_PACKAGES_TOKEN:
         description: "PAT (classic) con read:packages: los paquetes internos se descargan directo de GitHub Packages."
         required: false
+    outputs:
+      sast-findings:
+        description: "Alertas abiertas de CodeQL high o critical en la ref (fuera de PR; si hay varios análisis, un número por análisis)."
+        value: ${{ jobs.sast-android.outputs.high-alerts }}
+      sca-findings:
+        description: "Vulnerabilidades MEDIUM o superiores que no bloquearon el SCA (sin fix o bajo el umbral)."
+        value: ${{ jobs.sca.outputs.findings }}
 
 permissions:
   contents: read
@@ -36,6 +43,8 @@ jobs:
   sast-android:
     name: SAST · android
     runs-on: ubuntu-24.04
+    outputs:
+      high-alerts: ${{ steps.codeql.outputs.high-alerts }}
     timeout-minutes: 60
     permissions:
       contents: read
@@ -85,6 +94,7 @@ jobs:
           working-directory: .
 
       - name: CodeQL
+        id: codeql
         uses: cvch29/platform-actions/security/codeql-scan@main
         with:
           language: java-kotlin
@@ -135,6 +145,8 @@ jobs:
   sca:
     name: SCA
     runs-on: ubuntu-24.04
+    outputs:
+      findings: ${{ steps.sca.outputs.findings }}
     timeout-minutes: 30
     permissions:
       contents: write
@@ -202,6 +214,7 @@ jobs:
           mode: ${{ vars.LICENSE_GATE == 'true' && 'block' || 'report' }}
 
       - name: Trivy
+        id: sca
         uses: cvch29/platform-actions/security/sca-scan@main
         with:
           severity: ${{ inputs.severity }}

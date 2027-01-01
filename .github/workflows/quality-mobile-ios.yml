@@ -36,6 +36,11 @@ on:
         type: string
         required: false
         default: ""
+      quality-gate-mode:
+        description: "enforce = un Quality Gate ERROR falla el job | report = solo se informa en sonar-quality-gate (release: lo aprueba seguridad)."
+        type: string
+        required: false
+        default: "enforce"
     outputs:
       sonar-quality-gate:
         description: "Estado del Quality Gate de SonarQube: OK | ERROR | WARN | NONE (vacío si no corrió)."
@@ -125,6 +130,7 @@ jobs:
           sonar-host-url: ${{ inputs.sonar-host-url }}
           sonar-allow-http: ${{ vars.SONAR_ALLOW_HTTP == 'true' }}
           sonar-token: ${{ secrets.SONAR_TOKEN }}
+          quality-gate-mode: ${{ inputs.quality-gate-mode }}
           sonar-project-key: ${{ inputs.sonar-project-key }}
 
       - name: Upload test reports

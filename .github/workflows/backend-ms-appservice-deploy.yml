@@ -1,0 +1,288 @@
+name: backend-ms-appservice-deploy
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: "Ambiente (dev | qa | prod)."
+        type: string
+        required: true
+      change-type:
+        description: "deploy | rollback."
+        type: string
+        required: false
+        default: "deploy"
+      service-name:
+        description: "Nombre del servicio / imagen (Web App: app-<servicio>-<env>)."
+        type: string
+        required: true
+      image-tag:
+        description: "Tag de la imagen a desplegar (vacío = solo swap, rollback inmediato en prod)."
+        type: string
+        required: false
+        default: ""
+      registry:
+        description: "Login server de ACR de la imagen."
+        type: string
+        required: true
+      health-path:
+        description: "Ruta de salud del servicio (output readiness-path de shared-validation)."
+        type: string
+        required: false
+        default: "/actuator/health/readiness"
+      test-suite:
+        description: "Suite Karate del smoke (vacío = service-name)."
+        type: string
+        required: false
+        default: ""
+      platform-client-id:
+        description: "Client ID de la GitHub App de plataforma (variable PLATFORM_APP_CLIENT_ID)."
+        type: string
+        required: false
+        default: ""
+      testing-ref:
+        description: "Tag de platform-testing-automation."
+        type: string
+        required: false
+        default: "v3.0.0"
+      secrets-provider:
+        description: "Origen de los secretos (variable SECRETS_PROVIDER): hv = login a Azure con el service principal de HashiCorp Vault | kv | none = OIDC."
+        type: string
+        required: false
+        default: "hv"
+      app-config:
+        description: "App en platform-workflows (secrets-hv/apps/<app-config>.yml) de la que se lee el service principal con hv. Vacío = el nombre del repo."
+        type: string
+        required: false
+        default: ""
+    secrets:
+      AZURE_CLIENT_ID:
+        description: "Identidad OIDC con Website Contributor sobre las Web Apps (prod: secret del environment)."
+        required: false
+      AZURE_TENANT_ID:
+        description: "Tenant ID. Con secrets-provider hv puede venir de Vault (AZURE_TENANT_ID)."
+        required: false
+      AZURE_SUBSCRIPTION_ID:
+        description: "Subscription (prod: secret del environment)."
+        required: false
+      PLATFORM_APP_PRIVATE_KEY:
+        description: "Llave privada de la GitHub App de plataforma."
+        required: false
+      GH_TOKEN:
+        description: "Token de GitHub (reemplazo temporal de la GitHub App de plataforma)."
+        required: false
+      VAULT_ROLE_ID:
+        description: "AppRole role_id de HashiCorp Vault del ambiente (secrets-provider hv)."
+        required: false
+      VAULT_SECRET_ID:
+        description: "AppRole secret_id de HashiCorp Vault del ambiente (secrets-provider hv)."
+        required: false
+    outputs:
+      url:
+        description: "URL de la Web App desplegada."
+        value: ${{ jobs.deploy.outputs.url }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  deploy:
+    name: ${{ inputs.change-type == 'rollback' && 'Rollback' || 'Deploy' }} · ${{ inputs.environment }} (App Service)
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    environment:
+      name: ${{ inputs.environment }}
+    concurrency:
+      group: deploy-${{ inputs.service-name }}-${{ inputs.environment }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RG: ${{ inputs.environment == 'prod' && vars.APPSERVICE_RESOURCE_GROUP_PROD || (inputs.environment == 'qa' && vars.APPSERVICE_RESOURCE_GROUP_QA || vars.APPSERVICE_RESOURCE_GROUP_DEV) }}
+      WEBAPP: app-${{ inputs.service-name }}-${{ inputs.environment }}
+      CONFIG_ENVIRONMENT: ${{ inputs.environment == 'prod' && 'produccion' || (inputs.environment == 'qa' && 'calidad' || 'desarrollo') }}
+    outputs:
+      url: ${{ steps.url.outputs.url }}
+    steps:
+      - name: Validate pre-deploy
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          CHANGE: ${{ inputs.change-type }}
+          IMAGE_TAG: ${{ inputs.image-tag }}
+          PROVIDER: ${{ inputs.secrets-provider }}
+        run: |
+          [[ "$ENVIRONMENT" =~ ^(dev|qa|prod)$ ]] || { echo "::error::environment debe ser dev|qa|prod"; exit 1; }
+          [[ "$CHANGE" =~ ^(deploy|rollback)$ ]] || { echo "::error::change-type debe ser deploy|rollback"; exit 1; }
+          [[ "$PROVIDER" =~ ^(hv|kv|none)$ ]] || { echo "::error::secrets-provider debe ser hv | kv | none"; exit 1; }
+          [[ -n "$RG" ]] || { echo "::error::Falta la variable APPSERVICE_RESOURCE_GROUP_${ENVIRONMENT^^} en la organización o el repo"; exit 1; }
+          if [[ -z "$IMAGE_TAG" ]]; then
+            [[ "$CHANGE" == "rollback" && "$ENVIRONMENT" == "prod" ]] || { echo "::error::Sin image-tag solo se permite el rollback por swap en prod"; exit 1; }
+          else
+            case "$ENVIRONMENT" in
+              prod) RE='^v[0-9]+\.[0-9]+\.[0-9]+$' ;;
+              qa)   RE='^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$' ;;
+              dev)  RE='^v[0-9]+\.[0-9]+\.[0-9]+(-(rc|dev)\.[0-9]+)?$' ;;
+            esac
+            [[ "$IMAGE_TAG" =~ $RE ]] || { echo "::error::Versión $IMAGE_TAG no permitida en $ENVIRONMENT"; exit 1; }
+          fi
+
+      - name: Checkout platform config
+        if: inputs.secrets-provider != 'none'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/platform-workflows
+          ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+          token: ${{ secrets.GH_TOKEN }}
+          path: .platform-config
+          persist-credentials: false
+          sparse-checkout: |
+            secrets-hv
+            secrets-kv
+
+      - name: Platform secrets · HashiCorp Vault
+        if: inputs.secrets-provider == 'hv'
+        uses: cvch29/platform-actions/shared/platform-secrets-hv@main
+        with:
+          app-config: ${{ inputs.app-config || github.event.repository.name }}
+          type: backend-ms
+          environment: ${{ env.CONFIG_ENVIRONMENT }}
+          vault-url: ${{ vars.VAULT_URL }}
+          vault-prefix: ${{ vars.VAULT_PREFIX }}
+          vault-tls-skip-verify: ${{ vars.VAULT_TLS_SKIP_VERIFY || 'false' }}
+          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
+          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+
+      - name: Platform secrets · Key Vault
+        if: inputs.secrets-provider == 'kv'
+        uses: cvch29/platform-actions/shared/platform-secrets-kv@main
+        with:
+          app-config: ${{ inputs.app-config || github.event.repository.name }}
+          type: backend-ms
+          environment: ${{ env.CONFIG_ENVIRONMENT }}
+          azure-auth-type: oidc
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          identities: ${{ vars.AZURE_GH_IDENTITIES }}
+          fail-on-missing: ${{ vars.KV_FAIL_ON_MISSING || 'false' }}
+
+      - name: Clean platform config
+        if: always() && inputs.secrets-provider != 'none'
+        run: |
+          rm -rf .platform-config
+          printf '\033[32m[OK]\033[0m   %s\n' "Limpieza: .platform-config"
+
+      - name: Azure login
+        uses: cvch29/platform-actions/shared/platform-azure-login@main
+        with:
+          secrets-provider: ${{ inputs.secrets-provider }}
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          identities: ${{ vars.AZURE_GH_IDENTITIES }}
+
+      - name: Deploy image
+        id: deploy
+        if: inputs.image-tag != ''
+        uses: cvch29/platform-actions/domains/backend-ms/appservice/deploy@main
+        with:
+          resource-group: ${{ env.RG }}
+          app-name: ${{ env.WEBAPP }}
+          slot: ${{ inputs.environment == 'prod' && 'staging' || '' }}
+          image: ${{ inputs.registry }}/${{ inputs.service-name }}:${{ inputs.image-tag }}
+          version: ${{ inputs.image-tag }}
+          health-path: ${{ inputs.health-path }}
+
+      # - name: Token · testing repo
+      #   id: testing-token
+      #   if: inputs.image-tag != ''
+      #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      #   with:
+      #     client-id: ${{ inputs.platform-client-id }}
+      #     private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
+      #     owner: ${{ github.repository_owner }}
+      #     repositories: platform-testing-automation
+      #     permission-contents: read
+
+      - name: Token · testing repo
+        id: testing-token
+        if: inputs.image-tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: |
+          echo "token=$GH_TOKEN" >> "$GITHUB_OUTPUT"
+          if [[ -n "$GH_TOKEN" ]]; then printf '\033[32m[OK]\033[0m   %s\n' "Token disponible"; else printf '\033[33m[WARN]\033[0m %s\n' "Token vacío: revisa el secreto GH_TOKEN"; fi
+
+      - name: Smoke test
+        id: karate
+        if: inputs.image-tag != ''
+        uses: cvch29/platform-actions/testing-automation/karate-tests@main
+        with:
+          suite: smoke
+          target-mode: url
+          base-url: ${{ steps.deploy.outputs.url }}
+          service-name: ${{ inputs.service-name }}
+          test-suite: ${{ inputs.test-suite }}
+          environment: ${{ inputs.environment }}
+          testing-repository: ${{ github.repository_owner }}/platform-testing-automation
+          testing-ref: ${{ inputs.testing-ref }}
+          repo-token: ${{ steps.testing-token.outputs.token }}
+
+      - name: Upload Karate reports
+        if: ${{ !cancelled() && steps.karate.outputs.reports-artifact-path != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.karate.outputs.reports-artifact-name }}
+          path: ${{ steps.karate.outputs.reports-artifact-path }}
+          retention-days: 14
+          if-no-files-found: warn
+          include-hidden-files: true
+
+      - name: Checkout service collection
+        if: inputs.image-tag != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.environment == 'dev' && github.sha || format('refs/tags/{0}', inputs.image-tag) }}
+          path: .service-tests
+          sparse-checkout: collections
+          persist-credentials: false
+
+      - name: Smoke test · collection
+        id: newman
+        if: inputs.image-tag != '' && hashFiles('.service-tests/collections/smoke.postman_collection.json') != ''
+        uses: cvch29/platform-actions/testing-automation/newman-tests@main
+        with:
+          collection: .service-tests/collections/smoke.postman_collection.json
+          service-name: ${{ inputs.service-name }}
+          environment: ${{ inputs.environment }}
+          target-mode: url
+          base-url: ${{ steps.deploy.outputs.url }}
+
+      - name: Upload Newman reports
+        if: ${{ !cancelled() && steps.newman.outputs.reports-artifact-path != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.newman.outputs.reports-artifact-name }}
+          path: ${{ steps.newman.outputs.reports-artifact-path }}
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Swap slots
+        if: inputs.environment == 'prod'
+        uses: cvch29/platform-actions/domains/backend-ms/appservice/slot-swap@main
+        with:
+          resource-group: ${{ env.RG }}
+          app-name: ${{ env.WEBAPP }}
+          expected-version: ${{ inputs.image-tag }}
+
+      - name: Summary
+        id: url
+        run: |
+          URL="https://$(az webapp show -g "$RG" -n "$WEBAPP" --query defaultHostName -o tsv)"
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          printf '\033[32m[OK]\033[0m   %s\n' "Web App $WEBAPP · $URL"
