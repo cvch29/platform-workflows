@@ -59,6 +59,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   publish:
     name: Publish ${{ inputs.tag }}
@@ -91,8 +95,6 @@ jobs:
           SPECS: ${{ vars.IOS_SPECS_REPOSITORY || 'platform-ios-specs' }}
           REPO: ${{ github.event.repository.name }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate inputs · WORKFLOW=${WORKFLOW:-—} · TAG=${TAG:-—} · STACK=${STACK:-—} · ARTIFACT=${ARTIFACT:-—} · PROVIDER=${PROVIDER:-—}"' EXIT
           [[ "$STACK" =~ ^(maven|gradle|npm|android|ios)$ ]] || { echo "::error::stack debe ser maven|gradle|npm|android|ios"; exit 1; }
           [[ "$PUBLISH" =~ ^(github|nexus)$ ]] || { echo "::error::La variable ARTIFACT_PUBLISH debe ser github|nexus (valor: '$PUBLISH')"; exit 1; }
           if [[ "$STACK" == "ios" ]]; then
@@ -167,8 +169,6 @@ jobs:
         env:
           STAGE: ${{ steps.v.outputs.stage }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Provenance subjects · STAGE=${STAGE:-—}"' EXIT
           FILES=$(find "$STAGE" -type f \( -name '*.jar' -o -name '*.aar' -o -name '*.tgz' -o -name '*.xcframework.zip' \) | sort)
           if [[ -z "$FILES" ]]; then
             echo "::notice::Sin archivos que atestar en el paquete"

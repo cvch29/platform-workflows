@@ -28,6 +28,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   resolve:
     name: Resolve
@@ -61,8 +65,6 @@ jobs:
           AKS_RG_TOOLS: ${{ vars.AKS_RESOURCE_GROUP_TOOLS || 'rg-aks-tools' }}
           AKS_TOOLS: ${{ vars.AKS_CLUSTER_NAME_TOOLS || 'aks-platform-tools' }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Resolve config · ENVIRONMENT=${ENVIRONMENT:-—} · TOOLS=${TOOLS:-—} · PLATFORM_APP_CLIENT_ID=${PLATFORM_APP_CLIENT_ID:-—} · TFSTATE_RG=${TFSTATE_RG:-—} · TFSTATE_SA=${TFSTATE_SA:-—}"' EXIT
           CLIENT_ID="$PLATFORM_APP_CLIENT_ID"
           # [[ -n "$CLIENT_ID" ]] || { echo "::error::Falta la variable de organización PLATFORM_APP_CLIENT_ID (Client ID de la GitHub App de plataforma)"; exit 1; }
           # [[ "$CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::PLATFORM_APP_CLIENT_ID debe ser el Client ID de la GitHub App (Settings → Developer settings → GitHub Apps → Client ID, empieza con Iv); el valor actual (${#CLIENT_ID} caracteres) no tiene ese formato: revisa espacios, comillas o saltos de línea"; exit 1; }

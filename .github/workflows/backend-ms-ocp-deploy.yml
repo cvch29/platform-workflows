@@ -87,6 +87,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   deploy:
     name: "${{ inputs.change-type == 'rollback' && 'Rollback' || 'Deploy' }} · ${{ inputs.environment }} (OCP)"
@@ -112,8 +116,6 @@ jobs:
           NAMESPACE: ${{ inputs.namespace }}
           IMAGE_TAG: ${{ inputs.image-tag }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate pre-deploy · APP=${APP:-—} · CONFIG_REF=${CONFIG_REF:-—} · PROVIDER=${PROVIDER:-—} · ENVIRONMENT=${ENVIRONMENT:-—} · CHANGE=${CHANGE:-—}"' EXIT
           [[ -z "$APP" || ( "$APP" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$ && "$APP" != *..* ) ]] || { echo "::error::app-config inválido: '$APP'. Debe ser el nombre del archivo apps/<app-config>.yml sin extensión ni ruta: letras, números, guion medio, guion bajo o punto (por defecto, el nombre del repo)"; exit 1; }
           [[ "$CONFIG_REF" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "::error::La variable PLATFORM_CONFIG_REF es inválida: '$CONFIG_REF'"; exit 1; }
           [[ "$PROVIDER" =~ ^(hv|kv|none)$ ]] || { echo "::error::secrets-provider debe ser hv | kv | none"; exit 1; }
@@ -203,7 +205,6 @@ jobs:
           IMAGE: ${{ inputs.registry }}/${{ inputs.service-name }}:${{ inputs.image-tag }}
           HAS_TOKEN: ${{ secrets.OCP_TOKEN != '' }}
         run: |
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "OCP deploy · ENVIRONMENT=${ENVIRONMENT:-—} · CHANGE=${CHANGE:-—} · SERVICE=${SERVICE:-—} · NAMESPACE=${NAMESPACE:-—} · IMAGE=${IMAGE:-—}"' EXIT
           {
             echo "### OCP · $CHANGE $SERVICE → $ENVIRONMENT (pendiente)"
             echo "| Dato | Valor |"

@@ -35,6 +35,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   config:
     name: Config
@@ -57,8 +61,6 @@ jobs:
           CODE: ${{ inputs.code }}
           REASON: ${{ inputs.reason }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validar · APP=${APP:-—} · CODE=${CODE:-—} · REASON=${REASON:-—}"' EXIT
           [[ "$APP" =~ ^(platform|selfservice)$ ]] || { echo "::error::app inválida"; exit 1; }
           [[ -z "$CODE" || "$CODE" =~ ^[A-Za-z0-9_-]{1,100}$ ]] || { echo "::error::code inválido: copia solo el valor de ?code= (sin &state ni la URL)"; exit 1; }
           (( ${#REASON} >= 10 && ${#REASON} <= 200 )) || { echo "::error::reason entre 10 y 200 caracteres"; exit 1; }
@@ -111,8 +113,6 @@ jobs:
           ORG: ${{ needs.config.outputs.organization }}
           REPO: ${{ github.repository }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Generar página con el manifest · APP=${APP:-—} · ORG=${ORG:-—} · REPO=${REPO:-—}"' EXIT
           WORKFLOW_URL="https://github.com/$REPO/actions/workflows/github-app-create.yml"
           python3 github-apps/create-app.py --app "$APP" --owner "$ORG" --owner-type organization \
             --html "out/crear-app-$APP.html" --redirect-url "$WORKFLOW_URL"
@@ -154,8 +154,6 @@ jobs:
           # HAS_KEY: ${{ secrets.BOOTSTRAP_APP_PRIVATE_KEY != '' }}
           HAS_GH_TOKEN: ${{ secrets.GH_TOKEN != '' }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Configuración de bootstrap · BOOTSTRAP_APP_CLIENT_ID=${BOOTSTRAP_APP_CLIENT_ID:-—}"' EXIT
           CLIENT_ID="$BOOTSTRAP_APP_CLIENT_ID"
           # [[ "$CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::Falta BOOTSTRAP_APP_CLIENT_ID (Client ID, empieza con Iv) en el environment github-apps: create-app.py --app bootstrap"; exit 1; }
           # [[ "$HAS_KEY" == "true" ]] || { echo "::error::Falta BOOTSTRAP_APP_PRIVATE_KEY en el environment github-apps"; exit 1; }
@@ -191,8 +189,6 @@ jobs:
           CODE: ${{ inputs.code }}
           ORG: ${{ needs.config.outputs.organization }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Canjear el código y guardar App ID (variable) y llave (secret) · APP=${APP:-—} · CODE=${CODE:-—} · ORG=${ORG:-—}"' EXIT
           python3 github-apps/create-app.py --app "$APP" --owner "$ORG" --owner-type organization --code "$CODE" --yes
 
       - name: Auditoría
@@ -200,5 +196,4 @@ jobs:
           REQUESTER: ${{ needs.authorize.outputs.requester }}
           REASON: ${{ inputs.reason }}
         run: |
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Auditoría · REQUESTER=${REQUESTER:-—} · REASON=${REASON:-—}"' EXIT
           echo "Solicitado por: $REQUESTER · motivo: $REASON" >> "$GITHUB_STEP_SUMMARY"

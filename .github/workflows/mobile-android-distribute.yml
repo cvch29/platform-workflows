@@ -109,6 +109,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   firebase:
     name: Firebase
@@ -136,8 +140,6 @@ jobs:
           WIF: ${{ inputs.gcp-wif-provider }}
           GSA: ${{ inputs.gcp-service-account }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate inputs · WORKFLOW=${WORKFLOW:-—} · ONLY=${ONLY:-—} · BIN=${BIN:-—} · VN=${VN:-—} · FB_APP=${FB_APP:-—}"' EXIT
           [[ "$ONLY" =~ ^(|firebase)$ ]] || { echo "::error::only debe ser firebase o vacío"; exit 1; }
           [[ "$ONLY" != "firebase" || "$WORKFLOW" =~ ^(dev|qa)$ ]] || { echo "::error::only=firebase solo en dev o qa"; exit 1; }
           [[ "$VN" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version-name debe ser X.Y.Z"; exit 1; }
@@ -180,7 +182,6 @@ jobs:
         id: native
         if: inputs.crashlytics-app-id != '' && inputs.symbols-artifact != ''
         run: |
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Native symbols"' EXIT
           if [[ -d .symbols/native ]]; then echo "path=.symbols/native" >> "$GITHUB_OUTPUT"; fi
 
       - name: Firebase Crashlytics
@@ -210,8 +211,6 @@ jobs:
           BN: ${{ inputs.build-number }}
           HAS_TOKEN: ${{ secrets.DYNATRACE_API_TOKEN != '' }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate inputs · DT_URL=${DT_URL:-—} · BN=${BN:-—}"' EXIT
           [[ "$BN" =~ ^[0-9]+$ ]] || { echo "::error::build-number debe ser entero"; exit 1; }
           [[ "$DT_URL" =~ ^https:// ]] || { echo "::error::Dynatrace requiere DYNATRACE_URL (https)"; exit 1; }
           [[ "$HAS_TOKEN" == "true" ]] || { echo "::error::Falta el secreto DYNATRACE_API_TOKEN"; exit 1; }
@@ -255,8 +254,6 @@ jobs:
           HAS_USER: ${{ secrets.KOBITON_USERNAME != '' }}
           HAS_KEY: ${{ secrets.KOBITON_API_KEY != '' }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate inputs · WORKFLOW=${WORKFLOW:-—} · BIN=${BIN:-—}"' EXIT
           [[ -n "$BIN" ]] || { echo "::error::binaries-artifact requerido en $WORKFLOW"; exit 1; }
           [[ "$HAS_USER" == "true" && "$HAS_KEY" == "true" ]] || { echo "::error::Faltan los secretos KOBITON_USERNAME / KOBITON_API_KEY"; exit 1; }
 
@@ -285,8 +282,6 @@ jobs:
         id: chaos-apk
         if: inputs.chaos-artifact != ''
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Locate chaos build"' EXIT
           APK=$(find .chaos -name '*.apk' | head -1)
           [[ -f "$APK" ]] || { echo "::error::El artifact del build chaos no tiene APK"; exit 1; }
           echo "path=$APK" >> "$GITHUB_OUTPUT"
@@ -318,8 +313,6 @@ jobs:
           BIN: ${{ inputs.binaries-artifact }}
           BN: ${{ inputs.build-number }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate inputs · WORKFLOW=${WORKFLOW:-—} · BIN=${BIN:-—} · BN=${BN:-—}"' EXIT
           if [[ "$WORKFLOW" =~ ^(qa|prod)$ ]]; then [[ -n "$BIN" ]] || { echo "::error::binaries-artifact requerido en $WORKFLOW"; exit 1; }; fi
           if [[ "$WORKFLOW" == "halt" ]]; then [[ "$BN" =~ ^[0-9]+$ ]] || { echo "::error::build-number requerido"; exit 1; }; fi
 

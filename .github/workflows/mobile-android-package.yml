@@ -115,6 +115,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   package:
     name: Build
@@ -144,8 +148,6 @@ jobs:
           BN: ${{ inputs.build-number }}
           CHAOS: ${{ inputs.chaos-build }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate pre-build · APP=${APP:-—} · CONFIG_ENV=${CONFIG_ENV:-—} · CONFIG_REF=${CONFIG_REF:-—} · PROVIDER=${PROVIDER:-—} · VN=${VN:-—}"' EXIT
           [[ -z "$APP" || ( "$APP" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$ && "$APP" != *..* ) ]] || { echo "::error::app-config inválido: '$APP'. Debe ser el nombre del archivo apps/<app-config>.yml sin extensión ni ruta: letras, números, guion medio, guion bajo o punto (por defecto, el nombre del repo)"; exit 1; }
           [[ "$CONFIG_ENV" =~ ^(desarrollo|calidad|produccion)$ ]] || { echo "::error::config-environment debe ser desarrollo | calidad | produccion"; exit 1; }
           [[ "$CONFIG_REF" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "::error::La variable PLATFORM_CONFIG_REF es inválida: '$CONFIG_REF'"; exit 1; }
@@ -287,8 +289,6 @@ jobs:
           AAB: ${{ steps.aab.outputs.aab-path }}
           APK: ${{ steps.aab.outputs.apk-path }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Package binaries · BID=${BID:-—} · EXPECTED_BID=${EXPECTED_BID:-—} · AAB=${AAB:-—} · APK=${APK:-—}"' EXIT
           [[ -z "$EXPECTED_BID" || "$EXPECTED_BID" == "$BID" ]] || { echo "::error::El APK tiene applicationId $BID y se esperaba $EXPECTED_BID"; exit 1; }
           mkdir -p mobile-dist
           cp "$AAB" mobile-dist/app-release.aab; cp "$APK" mobile-dist/app-release.apk
@@ -307,8 +307,6 @@ jobs:
           AAB: mobile-dist/app-release.aab
           APK: mobile-dist/app-release.apk
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Chaos SDK guard · AAB=${AAB:-—} · APK=${APK:-—}"' EXIT
           for f in "$APK" "$AAB"; do
             n=$(unzip -Z1 "$f" | grep -E '(^|/)classes[0-9]*\.dex$' | while read -r dex; do unzip -p "$f" "$dex"; done | LC_ALL=C grep -ac 'Lcom/miorg/chaos/' || true)
             if (( ${n:-0} > 0 )); then
@@ -325,8 +323,6 @@ jobs:
         env:
           CHAOS_SDK_KEY: ${{ secrets.CHAOS_SDK_KEY }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Check Chaos SDK key"' EXIT
           [[ -n "$CHAOS_SDK_KEY" ]] || { echo "::error::El secret CHAOS_SDK_KEY está vacío o no está disponible para este repo (créalo en la org o en el repo; genera uno con: openssl rand -hex 32)"; exit 1; }
           K="${CHAOS_SDK_KEY//[[:space:]]/}"
           [[ "$K" == "$CHAOS_SDK_KEY" ]] || { echo "::error::CHAOS_SDK_KEY tiene espacios o saltos de línea: guárdalo sin ellos"; exit 1; }
@@ -404,7 +400,6 @@ jobs:
       - name: Check symbols config
         if: inputs.config-environment != 'desarrollo' && inputs.dynatrace-app-id == ''
         run: |
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Check symbols config"' EXIT
           echo "::notice::Sin DYNATRACE_APP_ID: no se suben símbolos a Dynatrace"
           echo "Sin variable \`DYNATRACE_APP_ID\` en el repo: no se suben símbolos a Dynatrace" >> "$GITHUB_STEP_SUMMARY"
 
@@ -425,8 +420,6 @@ jobs:
           NATIVE: ${{ steps.aab.outputs.native-libs-path }}
           CRASHLYTICS: ${{ inputs.crashlytics-app-id != '' }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Collect symbols · MAPPING=${MAPPING:-—} · RES=${RES:-—} · NATIVE=${NATIVE:-—} · CRASHLYTICS=${CRASHLYTICS:-—}"' EXIT
           mkdir -p symbols-out
           cp "$MAPPING" symbols-out/mapping.txt
           if [[ "$CRASHLYTICS" == "true" ]]; then

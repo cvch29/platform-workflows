@@ -64,6 +64,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   config:
     name: Config
@@ -116,8 +120,6 @@ jobs:
           USE_TEMPLATE: ${{ inputs.use-template }}
           TEMPLATE_PREFIX: ${{ needs.config.outputs.template-prefix }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Resolver nombre y template · ORG=${ORG:-—} · DOMINIO=${DOMINIO:-—} · STACK=${STACK:-—} · NAME=${NAME:-—} · USE_TEMPLATE=${USE_TEMPLATE:-—}"' EXIT
           github_api() { bash "$GITHUB_API_SH" "$@"; }
           case "$DOMINIO" in
             backend-ms)  PREFIX=ms;  STACKS='java|nodejs|golang' ;;
@@ -180,7 +182,6 @@ jobs:
           VISIBILITY: ${{ inputs.visibility }}
           DRY_RUN: ${{ inputs.dry-run }}
         run: |
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Plan · REPO=${REPO:-—} · TEMPLATE=${TEMPLATE:-—} · VERTICAL=${VERTICAL:-—} · GRUPO=${GRUPO:-—} · VISIBILITY=${VISIBILITY:-—}"' EXIT
           TITLE="Plan"; [[ "$DRY_RUN" != "true" ]] || TITLE="Plan (dry-run: no se crea nada)"
           {
             echo "### $TITLE"
@@ -281,7 +282,6 @@ jobs:
           REQUESTER: ${{ needs.authorize.outputs.requester }}
           CONFIG_PR: ${{ steps.platform-config.outputs.url }}
         run: |
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Próximos pasos · URL=${URL:-—} · DOMINIO=${DOMINIO:-—} · REQUESTER=${REQUESTER:-—} · CONFIG_PR=${CONFIG_PR:-—}"' EXIT
           {
             echo "### Repositorio listo: $URL"
             echo "Solicitado por: $REQUESTER · github-repo-diagnose detecta desvíos del estándar"

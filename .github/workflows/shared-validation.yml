@@ -208,6 +208,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   validation:
     name: Validate · ${{ inputs.workflow }}
@@ -300,7 +304,6 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           RUN: ${{ github.run_number }}
         run: |
-          set -euo pipefail
           [[ "$WORKFLOW" =~ ^(pr|dev|qa|prod|rollback|feat)$ ]] || { echo "::error::workflow debe ser pr|dev|qa|prod|rollback|feat"; exit 1; }
           case "$DOMINIO" in
             backend-ms)  STACKS='java|nodejs|golang' ;;
@@ -308,7 +311,7 @@ jobs:
             backend-api) STACKS='openapi' ;;
             mobile)      STACKS='android|ios|react-native' ;;
             library)     STACKS='maven|gradle|npm|android|ios' ;;
-            '') echo "::error::El nombre del repo no tiene un prefijo de dominio conocido (ms- o mic- · fun- o fn- · api- · app- · lib-)"; exit 1 ;;
+            '') echo "::error::El nombre del repo no tiene un prefijo de dominio conocido (ms-, mic- o ncd-mic- · fun- o fn- · api- · app- · lib-)"; exit 1 ;;
             *) echo "::error::El dominio ${DOMINIO} (prefijo del repo) todavía no tiene pipeline de plataforma"; exit 1 ;;
           esac
           [[ "$DOMINIO" == "$EXPECTED_DOMINIO" ]] || { echo "::error::El repo es dominio ${DOMINIO} (prefijo del nombre) y está llamando a un workflow de ${EXPECTED_DOMINIO}"; exit 1; }
@@ -401,7 +404,6 @@ jobs:
           HAS_DEV_VAULT: ${{ secrets.DEV_VAULT_ROLE_ID != '' && secrets.DEV_VAULT_SECRET_ID != '' }}
           HAS_QA_VAULT: ${{ secrets.QA_VAULT_ROLE_ID != '' && secrets.QA_VAULT_SECRET_ID != '' }}
         run: |
-          set -euo pipefail
           SERVICE="${SERVICE,,}"
           [[ "$SERVICE" =~ ^[a-z][a-z0-9-]{1,40}[a-z0-9]$ ]] || { echo "::error::service-name inválido: $SERVICE"; exit 1; }
           CLIENT_ID="$PLATFORM_APP_CLIENT_ID"
@@ -440,7 +442,6 @@ jobs:
           HAS_DEV: ${{ secrets.AZURE_CLIENT_ID_DEV != '' }}
           HAS_QA: ${{ secrets.AZURE_CLIENT_ID_QA != '' }}
         run: |
-          set -euo pipefail
           need() { [[ "$2" == "true" ]] || MISSING+=("$1"); }
           MISSING=()
           need AZURE_SUBSCRIPTION_ID_NONPROD "$HAS_SUB"; [[ "$DOMINIO" == "backend-api" ]] || need AZURE_CLIENT_ID_CI "$HAS_CI"
@@ -460,7 +461,6 @@ jobs:
           AKS_RG_PROD: ${{ vars.AKS_RESOURCE_GROUP_PROD || 'rg-aks-prod' }}
           AKS_PROD: ${{ vars.AKS_CLUSTER_NAME_PROD || 'aks-platform-prod' }}
         run: |
-          set -euo pipefail
           case "$ENVIRONMENT" in
             dev)  AKS_RG="$AKS_RG_DEV";  AKS="$AKS_DEV" ;;
             qa)   AKS_RG="$AKS_RG_QA";   AKS="$AKS_QA" ;;
@@ -484,7 +484,6 @@ jobs:
           ACR_LOGIN_SERVER_PROD: ${{ vars.ACR_LOGIN_SERVER_PROD || '' }}
           PLATFORM_CHARTS_REF: ${{ vars.PLATFORM_CHARTS_REF || 'v2.2.0' }}
         run: |
-          set -euo pipefail
           REGISTRY="$ACR_LOGIN_SERVER"
           [[ "$ENVIRONMENT" != "prod" || -z "$ACR_LOGIN_SERVER_PROD" ]] || REGISTRY="$ACR_LOGIN_SERVER_PROD"
           { echo "registry=$REGISTRY"; echo "platform-charts-ref=$PLATFORM_CHARTS_REF"; } >> "$GITHUB_OUTPUT"
@@ -499,7 +498,6 @@ jobs:
           FUNC_RG_QA: ${{ vars.FUNC_RESOURCE_GROUP_QA || 'rg-func-qa' }}
           FUNC_RG_PROD: ${{ vars.FUNC_RESOURCE_GROUP_PROD || 'rg-func-prod' }}
         run: |
-          set -euo pipefail
           case "$ENVIRONMENT" in
             dev)  FUNC_RG="$FUNC_RG_DEV" ;;
             qa)   FUNC_RG="$FUNC_RG_QA" ;;
@@ -519,7 +517,6 @@ jobs:
           APIM_RG: ${{ vars.APIM_RESOURCE_GROUP || 'rg-apim' }}
           APIM_PREFIX: ${{ vars.APIM_NAME_PREFIX || 'miorg' }}
         run: |
-          set -euo pipefail
           { echo "apim-resource-group=$APIM_RG"; echo "apim-name-prefix=$APIM_PREFIX"; } >> "$GITHUB_OUTPUT"
           printf '\033[36m[INFO]\033[0m %s\n' "APIM: resource group $APIM_RG · prefijo $APIM_PREFIX"
 
@@ -533,7 +530,6 @@ jobs:
           DSSCLIENT_URL: ${{ vars.DYNATRACE_DSSCLIENT_URL || '' }}
           DSSCLIENT_SHA256: ${{ vars.DYNATRACE_DSSCLIENT_SHA256 || '' }}
         run: |
-          set -euo pipefail
           {
             echo "gcp-wif-provider=$GCP_WIF_PROVIDER"; echo "gcp-service-account=$GCP_SERVICE_ACCOUNT"
             echo "dynatrace-url=${DYNATRACE_URL%/}"; echo "dynatrace-dssclient-url=$DSSCLIENT_URL"; echo "dynatrace-dssclient-sha256=$DSSCLIENT_SHA256"
@@ -549,7 +545,6 @@ jobs:
       - name: Check YAML extensions
         shell: bash
         run: |
-          set -euo pipefail
           BAD=$(find helm api apim e2e -type f -iname '*.yaml' 2>/dev/null | sort || true)
           [[ -n "$BAD" ]] || { printf '\033[32m[OK]\033[0m   %s\n' "helm/, api/, apim/ y e2e/ usan solo .yml"; exit 0; }
           while IFS= read -r f; do
@@ -569,7 +564,6 @@ jobs:
         env:
           WORKFLOW: ${{ inputs.workflow }}
         run: |
-          set -euo pipefail
           F=CHANGELOG.md
           if [[ ! -f "$F" ]]; then
             echo "::error file=$F::No existe $F en la raíz del repo. Es obligatorio: de ahí sale la versión (## [X.Y.Z])."
@@ -590,7 +584,6 @@ jobs:
         env:
           REF: ${{ github.ref_name }}
         run: |
-          set -euo pipefail
           BASE=main
           git rev-parse -q --verify "refs/remotes/origin/$BASE" >/dev/null || { echo "::error::No existe origin/$BASE"; exit 1; }
           git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sed 's#^#^refs/tags/#' > "$RUNNER_TEMP/finals" || true
@@ -660,7 +653,6 @@ jobs:
           DOMINIO: ${{ steps.ctx.outputs.dominio }}
           ENVIRONMENT: ${{ steps.ctx.outputs.environment }}
         run: |
-          set -euo pipefail
           github_api() { bash "$GITHUB_API_SH" "$@"; }
           ENVS="$ENVIRONMENT"; [[ "$WORKFLOW" != "qa" ]] || ENVS="qa release-approval"; [[ "$WORKFLOW" != "prod" ]] || ENVS="prod prod-approval"
           for e in $ENVS; do
@@ -681,7 +673,6 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
         run: |
-          set -euo pipefail
           github_api() { bash "$GITHUB_API_SH" "$@"; }
           if ! JSON=$(github_api "repos/$REPO/commits/$SHA/pulls" 2>&1); then
             echo "::warning::No se pudo leer el PR del commit ($JSON); el cherry-pick decidirá por su cuenta"
@@ -752,7 +743,6 @@ jobs:
           REF_TYPE: ${{ github.ref_type }}
           REF: ${{ github.ref_name }}
         run: |
-          set -euo pipefail
           TAG="$INPUT_TAG"
           [[ -n "$TAG" || "$REF_TYPE" != "tag" ]] || TAG="$REF"
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \

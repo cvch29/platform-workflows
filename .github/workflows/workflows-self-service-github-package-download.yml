@@ -31,6 +31,10 @@ permissions:
   contents: read
   packages: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   config:
     name: Config
@@ -56,8 +60,6 @@ jobs:
           TYPE: ${{ inputs.package-type }}
           PKG: ${{ inputs.package }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Repositorio del package · ORG=${ORG:-—} · TYPE=${TYPE:-—} · PKG=${PKG:-—}"' EXIT
           github_api() { bash "$GITHUB_API_SH" "$@"; }
           ORG_LC=$(tr '[:upper:]' '[:lower:]' <<<"$ORG")
           case "$TYPE" in

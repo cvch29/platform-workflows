@@ -367,9 +367,9 @@ def security_code_job(needs='[validation]'):
 """
 
 
-def security_job(wfname, with_lines='', contents='read', artifacts=False):
+def security_job(wfname, with_lines='', contents='read', artifacts=False, extra_secrets=()):
     """PR: SAST CodeQL + SCA (+ mobsfscan en mobile) con el reusable de la plataforma (security-<plataforma>).
-    contents='write' cuando el reusable envía el árbol de dependencias al Dependency Graph (Gradle / Android)."""
+    contents='write' cuando el reusable envía el árbol de dependencias al Dependency Graph (Gradle / Android). backend-ms envía el de Maven con GH_TOKEN y mantiene contents: read."""
     w = f"    with:\n{with_lines}" if with_lines else ''
     c = 'write' if contents == 'write' else 'read'
     return f"""
@@ -383,7 +383,7 @@ def security_job(wfname, with_lines='', contents='read', artifacts=False):
       actions: read
       pull-requests: write
     uses: {wf(wfname)}
-{w}{secrets_block(ARTIFACT) if artifacts else ''}"""
+{w}{secrets_block(ARTIFACT + list(extra_secrets)) if artifacts else ''}"""
 
 
 
@@ -872,7 +872,7 @@ def with_analysis(rel_text, pr_text, before, gated):
 ms_pr = header(f"{NAMES['aks']}-pr", MS_PR_TASK_IN + PR_COMMON_IN + OPENAPI_IN) \
     + validation_job('pr', 'backend-ms') + PR_LINT_JOB \
     + ms_quality_job(cond=APP_CHANGED) \
-    + security_job('security-backend-ms', f"      stack: {C('stack')}\n", artifacts=True) + API_CONTRACT_JOB \
+    + security_job('security-backend-ms', f"      stack: {C('stack')}\n", artifacts=True, extra_secrets=[('GH_TOKEN', 'GH_TOKEN')]) + API_CONTRACT_JOB \
     + pr_gate_job(['validation', 'pr-lint', 'quality', 'security'])
 ms_pr = pr_after_lint(ms_pr)
 emit(f"{OUT}/{NAMES['aks']}-pr.yml", ms_pr)
@@ -909,6 +909,7 @@ ms_dev = header(f"{NAMES['aks']}-dev", MS_IN + MS_DEV_TEMP_IN) + validation_job(
     + ms_deploy_job('deploy-dev', 'Deploy dev', 'dev', '[validation, build]', E('needs.validation.outputs.tag'), 'AZURE_CLIENT_ID_DEV') \
     + api_publish_job('api-dev', 'dev', '[validation, deploy-dev]', f"http://{C('service-name')}.{E('inputs.namespace')}.svc.cluster.local:{E('inputs.service-port')}", E('needs.validation.outputs.tag'), 'AZURE_CLIENT_ID_DEV') \
     + regression_job('regression-dev', 'Regression dev', 'dev', '[validation, deploy-dev]', 'AZURE_CLIENT_ID_DEV') \
+    + dast_pf_job('dast-dev', 'DAST dev', 'dev', '[validation, deploy-dev]', 'AZURE_CLIENT_ID_DEV') \
     + perf_dev_job('[validation, deploy-dev, regression-dev]') \
     + chaos_dev_job('[validation, deploy-dev, performance-dev]') \
     + CHERRY_PICK_JOB

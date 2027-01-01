@@ -53,6 +53,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   quality:
     name: Quality · python
@@ -72,8 +76,6 @@ jobs:
           SONAR_KEY: ${{ inputs.sonar-project-key }}
           ALLOW_HTTP: ${{ vars.SONAR_ALLOW_HTTP == 'true' }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate inputs · SONAR_URL=${SONAR_URL:-—} · ALLOW_HTTP=${ALLOW_HTTP:-—}"' EXIT
           [[ -n "$SONAR_KEY" ]] || { echo "::error::sonar-project-key es obligatorio"; exit 1; }
           [[ "$SONAR_URL" =~ ^https:// || ( "$SONAR_URL" =~ ^http:// && "$ALLOW_HTTP" == "true" ) ]] \
             || { echo "::error::sonar-host-url debe ser https (http solo con la variable SONAR_ALLOW_HTTP=true)"; exit 1; }

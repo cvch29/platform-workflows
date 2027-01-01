@@ -70,6 +70,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   plan:
     name: Plan · ${{ inputs.environment }}/${{ inputs.stack }}
@@ -99,8 +103,6 @@ jobs:
           STACK: ${{ inputs.stack }}
           CMD: ${{ inputs.command }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate inputs · ENVIRONMENT=${ENVIRONMENT:-—} · STACK=${STACK:-—} · CMD=${CMD:-—}"' EXIT
           [[ "$ENVIRONMENT" =~ ^(shared|dev|qa|prod|tools)$ ]] || { echo "::error::environment debe ser shared|dev|qa|prod|tools"; exit 1; }
           [[ "$STACK" =~ ^[a-z][a-z0-9-]{1,40}$ ]] || { echo "::error::stack inválido"; exit 1; }
           [[ "$CMD" =~ ^(plan|apply)$ ]] || { echo "::error::command debe ser plan|apply"; exit 1; }
@@ -217,8 +219,6 @@ jobs:
           STACK: ${{ inputs.stack }}
           CMD: ${{ inputs.command }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate inputs · ENVIRONMENT=${ENVIRONMENT:-—} · STACK=${STACK:-—} · CMD=${CMD:-—}"' EXIT
           [[ "$ENVIRONMENT" =~ ^(shared|dev|qa|prod|tools)$ ]] || { echo "::error::environment debe ser shared|dev|qa|prod|tools"; exit 1; }
           [[ "$STACK" =~ ^[a-z][a-z0-9-]{1,40}$ ]] || { echo "::error::stack inválido"; exit 1; }
           [[ "$CMD" =~ ^(plan|apply)$ ]] || { echo "::error::command debe ser plan|apply"; exit 1; }

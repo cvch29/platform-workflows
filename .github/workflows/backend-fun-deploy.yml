@@ -94,6 +94,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   deploy:
     name: ${{ inputs.change-type == 'rollback' && 'Rollback' || 'Deploy' }} · ${{ inputs.environment }}
@@ -118,8 +122,6 @@ jobs:
           CHANGE: ${{ inputs.change-type }}
           VERSION: ${{ inputs.version }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate pre-deploy · ENVIRONMENT=${ENVIRONMENT:-—} · SOURCE=${SOURCE:-—} · CHANGE=${CHANGE:-—} · VERSION=${VERSION:-—}"' EXIT
           [[ "$ENVIRONMENT" =~ ^(dev|qa|prod)$ ]] || { echo "::error::environment inválido"; exit 1; }
           [[ "$SOURCE" =~ ^(artifact|release|swap)$ ]] || { echo "::error::package-source inválido"; exit 1; }
           [[ "$CHANGE" =~ ^(deploy|rollback)$ ]] || { echo "::error::change-type inválido"; exit 1; }
@@ -169,8 +171,6 @@ jobs:
           VERSION: ${{ inputs.version }}
           REPO: ${{ github.repository }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Download release package · VERSION=${VERSION:-—} · REPO=${REPO:-—}"' EXIT
           github_api() { bash "$GITHUB_API_SH" "$@"; }
           github_api release download "$VERSION" --repo "$REPO" --dir .pkg --pattern "function-*.zip*"
 
@@ -178,8 +178,6 @@ jobs:
         if: inputs.package-source != 'swap'
         id: pkg
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Verify checksum"' EXIT
           cd .pkg
           shasum -a 256 -c ./*.sha256
           echo "zip=$PWD/$(ls function-*.zip | head -1)" >> "$GITHUB_OUTPUT"

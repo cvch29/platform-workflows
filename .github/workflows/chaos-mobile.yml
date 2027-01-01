@@ -64,6 +64,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   experiment:
     name: Chaos · ${{ matrix.experiment }}
@@ -140,8 +144,6 @@ jobs:
           EXPERIMENT: ${{ matrix.experiment }}
           VERDICT: ${{ steps.exp.outputs.verdict || 'Error' }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Record verdict · EXPERIMENT=${EXPERIMENT:-—} · VERDICT=${VERDICT:-—}"' EXIT
           mkdir -p .verdict
           jq -n --arg e "$EXPERIMENT" --arg v "$VERDICT" '{experiment:$e, verdict:$v}' > ".verdict/verdict-$RANDOM$RANDOM.json"
 
@@ -177,8 +179,6 @@ jobs:
           PLATFORM: ${{ inputs.platform }}
           EXPECTED: ${{ inputs.experiments }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Summary · BLOCKING=${BLOCKING:-—} · PLATFORM=${PLATFORM:-—} · EXPECTED=${EXPECTED:-—}"' EXIT
           [[ "$BLOCKING" =~ ^(true|false)$ ]] || { echo "::error::blocking debe ser true o false"; exit 1; }
           shopt -s nullglob
           files=(.verdicts/*.json)

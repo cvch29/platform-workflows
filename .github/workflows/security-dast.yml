@@ -107,6 +107,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   dast:
     name: DAST${{ inputs.target-mode == 'port-forward' && format(' · {0}', inputs.environment) || '' }}
@@ -144,8 +148,6 @@ jobs:
           AKS: ${{ inputs.aks-cluster-name }}
           PROVIDER: ${{ inputs.secrets-provider }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate DAST_ENGINE · ENGINE=${ENGINE:-—} · MODE=${MODE:-—} · URL=${URL:-—} · TYPE=${TYPE:-—} · ENVIRONMENT=${ENVIRONMENT:-—}"' EXIT
           [[ "$ENGINE" =~ ^(zap|fortify-sc-dast|fortify-fod)$ ]] || { echo "::error::DAST_ENGINE debe ser zap | fortify-sc-dast | fortify-fod"; exit 1; }
           [[ "$MODE" =~ ^(url|port-forward)$ ]] || { echo "::error::target-mode debe ser url | port-forward"; exit 1; }
           if [[ "$MODE" == "url" ]]; then
@@ -232,8 +234,6 @@ jobs:
           SVC: ${{ inputs.service-name }}
           PORT: ${{ inputs.service-port }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Port-forward · NS=${NS:-—} · SVC=${SVC:-—} · PORT=${PORT:-—}"' EXIT
           nohup kubectl -n "$NS" port-forward "svc/$SVC" 18081:"$PORT" > "$RUNNER_TEMP/pf-dast.log" 2>&1 &
           echo "pid=$!" >> "$GITHUB_OUTPUT"
           CODE=000

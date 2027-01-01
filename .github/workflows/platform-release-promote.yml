@@ -45,6 +45,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   promote:
     name: QA sign-off · ${{ inputs.tag }}
@@ -66,8 +70,6 @@ jobs:
           # CLIENT_ID: ${{ inputs.platform-client-id }}
           HAS_GH_TOKEN: ${{ secrets.GH_TOKEN != '' }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate inputs · TAG=${TAG:-—} · RC=${RC:-—} · KIND=${KIND:-—}"' EXIT
           [[ "$KIND" =~ ^(image|assets|package)$ ]] || { echo "::error::artifact-kind debe ser image|assets|package"; exit 1; }
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$RC" =~ ^${TAG//./\\.}-rc\.[0-9]+$ ]] || { echo "::error::tag final o source-rc-tag inválido"; exit 1; }
           # [[ "$CLIENT_ID" =~ ^([0-9]{1,12}|Iv[0-9A-Za-z.]{6,40})$ ]] || { echo "::error::platform-client-id requerido (variable PLATFORM_APP_CLIENT_ID)"; exit 1; }
@@ -101,8 +103,6 @@ jobs:
           RC: ${{ inputs.source-rc-tag }}
           REPO: ${{ github.repository }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Check latest RC · TAG=${TAG:-—} · RC=${RC:-—} · REPO=${REPO:-—}"' EXIT
           github_api() { bash "$GITHUB_API_SH" "$@"; }
           LAST=$(github_api "repos/$REPO/git/matching-refs/tags/$TAG-rc." --jq '.[].ref' | sed 's|^refs/tags/||' \
             | grep -E "^${TAG//./\\.}-rc\.[0-9]+$" | sort -t. -k4 -n | tail -1)
@@ -154,7 +154,6 @@ jobs:
           TAG: ${{ inputs.tag }}
           RC: ${{ inputs.source-rc-tag }}
         run: |
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Summary · TAG=${TAG:-—} · RC=${RC:-—}"' EXIT
           {
             echo "### QA sign-off de \`$RC\` ✔ → \`$TAG\`"
             echo "Versión certificada (Release en pre-release). Despliegue: **Actions → prod → Run workflow** con \`release-tag: $TAG\`."

@@ -22,6 +22,9 @@ on:
       GH_PACKAGES_TOKEN:
         description: "PAT (classic) con read:packages: los paquetes internos se descargan directo de GitHub Packages."
         required: false
+      GH_TOKEN:
+        description: "PAT con permiso de escritura de contenido en el repo: envía el árbol de dependencias de Maven al Dependency Graph (el job no pide contents: write)."
+        required: false
 
 permissions:
   contents: read
@@ -72,7 +75,7 @@ jobs:
   sca:
     name: SCA
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       contents: read
       security-events: write
@@ -83,10 +86,56 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Clean dependency config
+        if: inputs.stack == 'java'
+        uses: cvch29/platform-actions/shared/clean-dependency-config@main
+        with:
+          technology: maven
+
+      - name: Artifact registry
+        if: inputs.stack == 'java'
+        uses: cvch29/platform-actions/shared/setup-artifact-registry@main
+        env:
+          ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME || env.ARTIFACT_USERNAME }}
+          ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD || env.ARTIFACT_PASSWORD }}
+        with:
+          provider: ${{ vars.ARTIFACT_PROVIDER || 'none' }}
+          url: ${{ vars.ARTIFACT_URL }}
+          allow-http: ${{ vars.ARTIFACT_ALLOW_HTTP == 'true' }}
+          repository: ${{ vars.ARTIFACT_REPOSITORY }}
+          technology: maven
+
+      - name: GitHub Packages
+        if: inputs.stack == 'java'
+        uses: cvch29/platform-actions/shared/setup-github-packages@main
+        with:
+          token: ${{ secrets.GH_PACKAGES_TOKEN }}
+
+      - name: Setup Java
+        if: inputs.stack == 'java'
+        uses: cvch29/platform-actions/domains/backend-ms/java/setup@main
+
+      - name: Maven wrapper
+        if: inputs.stack == 'java'
+        shell: bash
+        run: |
+          if [[ -f .mvn/wrapper/maven-wrapper.properties ]]; then chmod +x mvnw
+          elif [[ -f mvnw ]]; then mv mvnw .mvnw.incompleto; fi
+
+      - name: Dependency graph (Maven)
+        if: inputs.stack == 'java'
+        uses: advanced-security/maven-dependency-submission-action@a64327a7329c9939cf675e458452febe1894a70c # v6.0.1
+        with:
+          directory: ${{ github.workspace }}
+          maven-args: -B -ntp
+          token: ${{ secrets.GH_TOKEN }}
+
       - name: Dependency review
         if: github.event_name == 'pull_request'
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
+          retry-on-snapshot-warnings: ${{ inputs.stack == 'java' }}
+          retry-on-snapshot-warnings-timeout: 180
           fail-on-severity: high
           deny-licenses: AGPL-1.0, AGPL-3.0, GPL-2.0, GPL-3.0, SSPL-1.0
           comment-summary-in-pr: on-failure

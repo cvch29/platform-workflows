@@ -83,7 +83,6 @@ jobs:
           HAS_GH_TOKEN: ${{ secrets.GH_TOKEN != '' }}
           ON_CLEAN: ${{ inputs.on-clean }}
         run: |
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate inputs · PR=${PR:-—} · SHA=${SHA:-—} · ON_CLEAN=${ON_CLEAN:-—}"' EXIT
           [[ "$ON_CLEAN" == push || "$ON_CLEAN" == pr ]] || { echo "::error::on-clean debe ser push o pr"; exit 1; }
           [[ "$PR" =~ ^[0-9]+$ || ( -z "$PR" && "$SHA" =~ ^[0-9a-f]{40}$ ) ]] || { echo "::error::Indica pr-number o commit-sha válidos"; exit 1; }
           # [[ "$CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::platform-client-id requerido (variable PLATFORM_APP_CLIENT_ID)"; exit 1; }

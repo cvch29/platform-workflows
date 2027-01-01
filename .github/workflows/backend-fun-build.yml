@@ -79,6 +79,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   build:
     name: Build · python
@@ -103,8 +107,6 @@ jobs:
           PROVIDER: ${{ inputs.secrets-provider }}
           VERSION: ${{ inputs.version }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate pre-build · APP=${APP:-—} · CONFIG_ENV=${CONFIG_ENV:-—} · CONFIG_REF=${CONFIG_REF:-—} · PROVIDER=${PROVIDER:-—} · VERSION=${VERSION:-—}"' EXIT
           [[ -z "$APP" || ( "$APP" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$ && "$APP" != *..* ) ]] || { echo "::error::app-config inválido: '$APP'. Debe ser el nombre del archivo apps/<app-config>.yml sin extensión ni ruta: letras, números, guion medio, guion bajo o punto (por defecto, el nombre del repo)"; exit 1; }
           [[ "$CONFIG_ENV" =~ ^(desarrollo|calidad|produccion)$ ]] || { echo "::error::config-environment debe ser desarrollo | calidad | produccion"; exit 1; }
           [[ "$CONFIG_REF" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "::error::La variable PLATFORM_CONFIG_REF es inválida: '$CONFIG_REF'"; exit 1; }

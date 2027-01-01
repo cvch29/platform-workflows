@@ -16,6 +16,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   config:
     name: Config
@@ -61,8 +65,6 @@ jobs:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           ORG: ${{ needs.config.outputs.organization }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Repositorios · ORG=${ORG:-—}"' EXIT
           LIST=$(bash "$GITHUB_API_SH" --paginate "orgs/$ORG/properties/values?per_page=100" \
             --jq '.[] | select(any(.properties[]; .property_name == "dominio" and (.value == "backend-ms" or .value == "backend-fun" or .value == "backend-api" or .value == "mobile" or .value == "library"))) | .repository_name' | sort -u | paste -sd, -)
           [[ -n "$LIST" ]] || { echo "::error::Ningún repositorio tiene la custom property dominio"; exit 1; }

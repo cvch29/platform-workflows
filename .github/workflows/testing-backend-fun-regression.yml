@@ -75,6 +75,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   regression:
     name: Regression · ${{ inputs.environment }}
@@ -92,8 +96,6 @@ jobs:
           RG: ${{ inputs.function-resource-group }}
           PROVIDER: ${{ inputs.secrets-provider }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate inputs · ENVIRONMENT=${ENVIRONMENT:-—} · URL=${URL:-—} · FN=${FN:-—} · RG=${RG:-—} · PROVIDER=${PROVIDER:-—}"' EXIT
           [[ "$ENVIRONMENT" =~ ^(dev|qa)$ ]] || { echo "::error::La regresión corre solo en dev|qa"; exit 1; }
           [[ "$URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/.*)?$ ]] || { echo "::error::base-url debe ser https (output url del deploy). Valor: '$URL'"; exit 1; }
           [[ "$PROVIDER" =~ ^(hv|kv|none)$ ]] || { echo "::error::secrets-provider debe ser hv | kv | none"; exit 1; }

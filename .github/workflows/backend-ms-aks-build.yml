@@ -109,6 +109,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   build:
     name: Build · ${{ inputs.stack }}
@@ -136,7 +140,6 @@ jobs:
           REGISTRY: ${{ inputs.registry || (inputs.config-environment == 'produccion' && vars.ACR_LOGIN_SERVER_PROD) || vars.ACR_LOGIN_SERVER }}
           HAS_AZURE: ${{ inputs.secrets-provider == 'hv' || (secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_TENANT_ID != '' && secrets.AZURE_SUBSCRIPTION_ID != '') }}
         run: |
-          set -euo pipefail
           [[ -z "$APP" || ( "$APP" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$ && "$APP" != *..* ) ]] || { echo "::error::app-config inválido: '$APP'. Debe ser el nombre del archivo apps/<app-config>.yml sin extensión ni ruta: letras, números, guion medio, guion bajo o punto (por defecto, el nombre del repo)"; exit 1; }
           [[ "$CONFIG_ENV" =~ ^(desarrollo|calidad|produccion)$ ]] || { echo "::error::config-environment debe ser desarrollo | calidad | produccion"; exit 1; }
           [[ "$CONFIG_REF" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "::error::La variable PLATFORM_CONFIG_REF es inválida: '$CONFIG_REF'"; exit 1; }

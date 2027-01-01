@@ -121,6 +121,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   package:
     name: Build
@@ -150,8 +154,6 @@ jobs:
           VN: ${{ inputs.version-name }}
           BN: ${{ inputs.build-number }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate pre-build · APP=${APP:-—} · CONFIG_ENV=${CONFIG_ENV:-—} · CONFIG_REF=${CONFIG_REF:-—} · PROVIDER=${PROVIDER:-—} · RUNNER_LABEL=${RUNNER_LABEL:-—}"' EXIT
           [[ -z "$APP" || ( "$APP" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$ && "$APP" != *..* ) ]] || { echo "::error::app-config inválido: '$APP'. Debe ser el nombre del archivo apps/<app-config>.yml sin extensión ni ruta: letras, números, guion medio, guion bajo o punto (por defecto, el nombre del repo)"; exit 1; }
           [[ "$CONFIG_ENV" =~ ^(desarrollo|calidad|produccion)$ ]] || { echo "::error::config-environment debe ser desarrollo | calidad | produccion"; exit 1; }
           [[ "$CONFIG_REF" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "::error::La variable PLATFORM_CONFIG_REF es inválida: '$CONFIG_REF'"; exit 1; }
@@ -338,8 +340,6 @@ jobs:
           IPA: ${{ steps.ipa.outputs.ipa-path }}
           ADHOC: ${{ steps.adhoc.outputs.ipa-path }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Package binaries · IPA=${IPA:-—} · ADHOC=${ADHOC:-—}"' EXIT
           mkdir -p mobile-dist
           cp "$IPA" mobile-dist/app-appstore.ipa
           if [[ -n "$ADHOC" ]]; then cp "$ADHOC" mobile-dist/app-adhoc.ipa; fi
@@ -354,8 +354,6 @@ jobs:
 
       - name: Chaos SDK guard
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Chaos SDK guard"' EXIT
           for f in mobile-dist/*.ipa; do
             files=$(unzip -Z1 "$f" | grep -ci 'MobileChaosSDK' || true)
             BIN=$(unzip -Z1 "$f" | grep -E '^Payload/[^/]+\.app/[^/.]+$' | sed -n 1p)
@@ -393,8 +391,6 @@ jobs:
           DSYMS: ${{ steps.ipa.outputs.dsyms-path }}
           CRASHLYTICS: ${{ inputs.crashlytics-app-id != '' }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Collect symbols · DSYMS=${DSYMS:-—} · CRASHLYTICS=${CRASHLYTICS:-—}"' EXIT
           OUT="$GITHUB_WORKSPACE/symbols-out"
           mkdir -p "$OUT/dsyms"
           cp -R "$GITHUB_WORKSPACE/$DSYMS"/. "$OUT/dsyms/"

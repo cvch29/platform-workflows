@@ -57,7 +57,6 @@ jobs:
           REPO: ${{ inputs.repository }}
           REASON: ${{ inputs.reason }}
         run: |
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validar · REPO=${REPO:-—} · REASON=${REASON:-—}"' EXIT
           [[ "$REPO" =~ ^[A-Za-z0-9_.-]{1,100}$ ]] || { echo "::error::repository inválido"; exit 1; }
           (( ${#REASON} >= 10 && ${#REASON} <= 200 )) || { echo "::error::reason entre 10 y 200 caracteres"; exit 1; }
 
@@ -145,5 +144,4 @@ jobs:
           REQUESTER: ${{ needs.authorize.outputs.requester }}
           REASON: ${{ inputs.reason }}
         run: |
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Auditoría · REQUESTER=${REQUESTER:-—} · REASON=${REASON:-—}"' EXIT
           echo "Solicitado por: $REQUESTER · motivo: $REASON" >> "$GITHUB_STEP_SUMMARY"

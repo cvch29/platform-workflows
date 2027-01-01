@@ -111,6 +111,7 @@ jobs:
       ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
       ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
       GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
 
   gate:
     name: PR gate

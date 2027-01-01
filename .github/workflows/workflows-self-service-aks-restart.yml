@@ -68,7 +68,6 @@ jobs:
           SVC: ${{ inputs.service }}
           REASON: ${{ inputs.reason }}
         run: |
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validar · SVC=${SVC:-—} · REASON=${REASON:-—}"' EXIT
           [[ "$SVC" =~ ^[a-z][a-z0-9-]{1,40}[a-z0-9]$ ]] || { echo "::error::service inválido"; exit 1; }
           (( ${#REASON} >= 10 && ${#REASON} <= 200 )) || { echo "::error::reason entre 10 y 200 caracteres"; exit 1; }
 
@@ -161,5 +160,4 @@ jobs:
           REQUESTER: ${{ needs.authorize.outputs.requester }}
           REASON: ${{ inputs.reason }}
         run: |
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Auditoría · REQUESTER=${REQUESTER:-—} · REASON=${REASON:-—}"' EXIT
           echo "Solicitado por: $REQUESTER · motivo: $REASON" >> "$GITHUB_STEP_SUMMARY"

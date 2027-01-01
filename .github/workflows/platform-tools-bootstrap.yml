@@ -13,6 +13,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   resolve:
     name: Resolve
@@ -38,8 +42,6 @@ jobs:
           AKS_RG_TOOLS: ${{ vars.AKS_RESOURCE_GROUP_TOOLS || 'rg-aks-tools' }}
           AKS_TOOLS: ${{ vars.AKS_CLUSTER_NAME_TOOLS || 'aks-platform-tools' }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Resolve config · ENVIRONMENT=${ENVIRONMENT:-—} · PLATFORM_APP_CLIENT_ID=${PLATFORM_APP_CLIENT_ID:-—} · AKS_RG_DEV=${AKS_RG_DEV:-—} · AKS_DEV=${AKS_DEV:-—} · AKS_RG_QA=${AKS_RG_QA:-—}"' EXIT
           # [[ "$PLATFORM_APP_CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::Falta o es inválida la variable PLATFORM_APP_CLIENT_ID (Client ID de la GitHub App de plataforma, empieza con Iv)"; exit 1; }
           [[ "$HAS_GH_TOKEN" == "true" ]] || { echo "::error::Falta el secret GH_TOKEN (reemplazo temporal de la GitHub App)"; exit 1; }
           case "$ENVIRONMENT" in
@@ -108,8 +110,6 @@ jobs:
         env:
           ENVIRONMENT: ${{ inputs.environment }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Charts revision · ENVIRONMENT=${ENVIRONMENT:-—}"' EXIT
           G=platform-catalog/gitops
           [[ -f "$G/values-$ENVIRONMENT.yaml" ]] || { echo "::error::No existe gitops/values-$ENVIRONMENT.yaml en platform-charts (catálogo del clúster)"; exit 1; }
           FILES=("$G/values.yaml" "$G/values-$ENVIRONMENT.yaml")
@@ -153,8 +153,6 @@ jobs:
         env:
           ENVIRONMENT: ${{ inputs.environment }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Install Argo CD · ENVIRONMENT=${ENVIRONMENT:-—}"' EXIT
           C=platform-charts/tools/argo-cd
           ARGS=(-f "$C/values.yaml"); [[ ! -f "$C/values-$ENVIRONMENT.yaml" ]] || ARGS+=(-f "$C/values-$ENVIRONMENT.yaml")
           helm dependency build "$C"
@@ -165,8 +163,6 @@ jobs:
         env:
           ENVIRONMENT: ${{ inputs.environment }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Root applications · ENVIRONMENT=${ENVIRONMENT:-—}"' EXIT
           ROOTS=("platform-tools-$ENVIRONMENT")
           sed "s/ENV/$ENVIRONMENT/g" platform-catalog/gitops/bootstrap/root-app.yaml | kubectl apply -f -
           if [[ -f "platform-gitops-aks/argocd/values-$ENVIRONMENT.yaml" ]]; then

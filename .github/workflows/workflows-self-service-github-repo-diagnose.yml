@@ -41,7 +41,6 @@ jobs:
         env:
           REPO: ${{ inputs.repository }}
         run: |
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate inputs · REPO=${REPO:-—}"' EXIT
           [[ "$REPO" =~ ^[A-Za-z0-9_.-]{1,100}$ ]] || { echo "::error::repository inválido"; exit 1; }
 
       # - name: Token

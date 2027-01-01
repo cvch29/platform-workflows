@@ -11,6 +11,10 @@ concurrency:
   group: self-lint-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   lint:
     name: Lint
@@ -24,8 +28,6 @@ jobs:
 
       - name: Check workflow names
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Check workflow names"' EXIT
           fail=0
           for f in .github/workflows/*; do
             n=$(basename "$f")
@@ -36,8 +38,6 @@ jobs:
 
       - name: Toda operación de autoservicio autoriza al solicitante
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Toda operación de autoservicio autoriza al solicitante"' EXIT
           fail=0
           for f in .github/workflows/workflows-self-service-{github,aks,azure,fleet,gitops,platform}-*.yml; do
             [[ "$f" =~ workflows-self-service-(github-(ownership-report|security-alerts-report|access-review)|fleet-(engineering-report|sbom-monitor)|platform-credentials-expiry)\.yml$ ]] && continue
@@ -52,5 +52,4 @@ jobs:
 
       - name: Validate Port JSON
         run: |
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate Port JSON"' EXIT
           for f in port/blueprints/*.json port/scorecards/*.json; do jq -e . "$f" >/dev/null || { echo "::error file=$f::JSON inválido"; exit 1; }; done

@@ -41,6 +41,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   publish:
     name: Publish release · ${{ inputs.tag }}
@@ -54,7 +58,6 @@ jobs:
           TAG: ${{ inputs.tag }}
           RC: ${{ inputs.source-rc-tag }}
         run: |
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate inputs · TAG=${TAG:-—} · RC=${RC:-—}"' EXIT
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$RC" == "$TAG"-rc.* ]] || { echo "::error::tag final o source-rc-tag inválido"; exit 1; }
 
       # - name: Token · release
@@ -94,8 +97,6 @@ jobs:
           TAG: ${{ inputs.tag }}
           REPO: ${{ github.repository }}
         run: |
-          set -euo pipefail
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Replace release assets · TAG=${TAG:-—} · REPO=${REPO:-—}"' EXIT
           github_api() { bash "$GITHUB_API_SH" "$@"; }
           mapfile -t FILES < <(find prod-assets -maxdepth 1 -type f | sort)
           (( ${#FILES[@]} > 0 )) || { echo "::error::Los artifacts no tienen archivos que publicar"; exit 1; }

@@ -62,7 +62,6 @@ jobs:
           REPO: ${{ inputs.repository }}
           DAYS: ${{ inputs.unused-days }}
         run: |
-          trap 'rc=$?; (( rc != 0 )) || printf "\033[32m[OK]\033[0m   %s\n" "Validate inputs · REPO=${REPO:-—} · DAYS=${DAYS:-—}"' EXIT
           [[ "$REPO" =~ ^[A-Za-z0-9_.-]{1,100}$ ]] || { echo "::error::repository inválido"; exit 1; }
           [[ "$DAYS" =~ ^[0-9]{1,2}$ ]] && (( 10#$DAYS <= 90 )) || { echo "::error::unused-days debe ser un número entre 0 y 90"; exit 1; }
 
