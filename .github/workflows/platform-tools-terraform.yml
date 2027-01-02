@@ -39,6 +39,16 @@ on:
         type: string
         required: false
         default: "main"
+      values-files:
+        description: "Values extra, rutas relativas a platform-charts/tools separadas por coma; se aplican los de esta herramienta después de values-<env>.yaml."
+        type: string
+        required: false
+        default: ""
+      secrets-file:
+        description: "Archivo de secrets-hv/ de platform-workflows con el service principal para el login a Azure, ruta relativa (ej. apps/platform-tools.yml). Vacío = secret AZURE_CLIENT_ID (OIDC o AZURE_AUTH_TYPE)."
+        type: string
+        required: false
+        default: ""
       tfstate-resource-group:
         description: "Resource group de la Storage Account del state."
         type: string
@@ -70,6 +80,12 @@ on:
         required: true
       GH_TOKEN:
         description: "Token de GitHub (reemplazo temporal de la GitHub App de plataforma)."
+        required: false
+      VAULT_ROLE_ID:
+        description: "AppRole role_id de Vault (solo con secrets-file)."
+        required: false
+      VAULT_SECRET_ID:
+        description: "AppRole secret_id de Vault (solo con secrets-file)."
         required: false
     outputs:
       has-changes:
@@ -151,6 +167,7 @@ jobs:
           ENVIRONMENT: ${{ inputs.environment }}
           TOOL: ${{ inputs.tool }}
           CMD: ${{ inputs.command }}
+          VALUES_FILES: ${{ inputs.values-files }}
         run: |
           C=platform-charts
           G=$C/gitops
@@ -167,14 +184,56 @@ jobs:
             echo "::error::$TOOL está habilitado en Argo CD para $ENVIRONMENT (tools.$TOOL.enabled): lo gestiona GitOps. Desactívalo en gitops/values-$ENVIRONMENT.yaml de platform-charts antes de gestionarlo con Terraform."
             exit 1
           fi
+          EXTRA=()
+          for f in ${VALUES_FILES//,/ }; do
+            [[ "$f" =~ ^[a-z0-9-]+/[A-Za-z0-9_./-]+\.ya?ml$ && "$f" != *..* ]] || { echo "::error::values-files inválido: $f (ruta relativa a platform-charts/tools)"; exit 1; }
+            [[ "${f%%/*}" == "$TOOL" ]] || continue
+            [[ -f "$C/tools/$f" ]] || { echo "::error::No existe tools/$f en platform-charts"; exit 1; }
+            EXTRA+=("$f")
+          done
+          (( ${#EXTRA[@]} == 0 )) || printf '\033[36m[INFO]\033[0m Values extra: %s\n' "${EXTRA[*]}"
           jq -n --arg env "$ENVIRONMENT" --arg tool "$TOOL" --arg ns "$NS" --argjson inj "$INJ" \
-            --arg charts "$GITHUB_WORKSPACE/$C" --arg kube "$HOME/.kube/config" \
-            '{environment: $env, tool: $tool, namespace: $ns, injection: $inj, charts_path: $charts, kubeconfig_path: $kube}' \
+            --arg charts "$GITHUB_WORKSPACE/$C" --arg kube "$HOME/.kube/config" --arg extra "${EXTRA[*]:-}" \
+            '{environment: $env, tool: $tool, namespace: $ns, injection: $inj, charts_path: $charts, kubeconfig_path: $kube, extra_value_files: ($extra | split(" ") | map(select(. != "")))}' \
             > "$RUNNER_TEMP/platform-tools.tfvars.json"
           echo "file=$RUNNER_TEMP/platform-tools.tfvars.json" >> "$GITHUB_OUTPUT"
           echo "### $TOOL → $ENVIRONMENT · namespace \`$NS\` · mesh $INJ · Argo CD: $ENABLED" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Checkout platform config
+        if: inputs.secrets-file != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/platform-workflows
+          ref: ${{ vars.PLATFORM_CONFIG_REF || 'main' }}
+          token: ${{ steps.token.outputs.token }}
+          path: .platform-config
+          persist-credentials: false
+          sparse-checkout: secrets-hv
+
+      - name: Platform secrets · HashiCorp Vault
+        if: inputs.secrets-file != ''
+        uses: cvch29/platform-actions/shared/platform-secrets-hv@main
+        with:
+          app-config: ${{ github.event.repository.name }}
+          type: platform-tools
+          config-file: ${{ inputs.secrets-file }}
+          environment: ${{ inputs.environment == 'dev' && 'desarrollo' || (inputs.environment == 'qa' && 'calidad' || 'produccion') }}
+          vault-url: ${{ vars.VAULT_URL }}
+          vault-prefix: ${{ vars.VAULT_PREFIX }}
+          vault-tls-skip-verify: ${{ vars.VAULT_TLS_SKIP_VERIFY || 'false' }}
+          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
+          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+
+      - name: Azure login · Vault
+        if: inputs.secrets-file != ''
+        uses: cvch29/platform-actions/shared/platform-azure-login@main
+        with:
+          secrets-provider: hv
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
       - name: Azure login
+        if: inputs.secrets-file == ''
         uses: cvch29/platform-actions/shared/azure-login@main
         with:
           auth-type: ${{ vars.AZURE_AUTH_TYPE || 'oidc' }}

@@ -151,6 +151,7 @@ jobs:
         with:
           app-config: ${{ inputs.app-config || github.event.repository.name }}
           type: backend-ms
+          config-file: ${{ vars.CONFIG_FILE_SECRETS }}
           environment: ${{ env.CONFIG_ENVIRONMENT }}
           vault-url: ${{ vars.VAULT_URL }}
           vault-prefix: ${{ vars.VAULT_PREFIX }}
@@ -164,6 +165,7 @@ jobs:
         with:
           app-config: ${{ inputs.app-config || github.event.repository.name }}
           type: backend-ms
+          config-file: ${{ vars.CONFIG_FILE_SECRETS }}
           environment: ${{ env.CONFIG_ENVIRONMENT }}
           azure-auth-type: oidc
           azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}

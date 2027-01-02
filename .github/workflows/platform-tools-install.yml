@@ -19,6 +19,16 @@ on:
         type: choice
         options: [plan, apply, destroy]
         default: plan
+      values-files:
+        description: "Values extra, rutas relativas a platform-charts/tools separadas por coma (ej. sonarqube/values-cd.yaml). Cada uno se aplica a su herramienta después de values-<env>.yaml."
+        type: string
+        required: false
+        default: ""
+      secrets-file:
+        description: "Archivo de secrets-hv/ de platform-workflows con el service principal para el login a Azure, ruta relativa (ej. apps/platform-tools.yml). Vacío = secret AZURE_CLIENT_ID (OIDC o AZURE_AUTH_TYPE)."
+        type: string
+        required: false
+        default: ""
       charts-ref:
         description: "Rama o tag de platform-charts."
         type: string
@@ -51,6 +61,7 @@ jobs:
         env:
           ENVIRONMENT: ${{ inputs.environment }}
           TOOLS: ${{ inputs.tools }}
+          VALUES_FILES: ${{ inputs.values-files }}
           PLATFORM_APP_CLIENT_ID: ${{ vars.PLATFORM_APP_CLIENT_ID || '' }}
           HAS_GH_TOKEN: ${{ secrets.GH_TOKEN != '' }}
           TFSTATE_RG: ${{ vars.TFSTATE_RESOURCE_GROUP || '' }}
@@ -74,6 +85,10 @@ jobs:
           N=$(grep -c . <<<"$LIST" || true)
           (( N >= 1 && N <= 10 )) || { echo "::error::tools: entre 1 y 10 herramientas"; exit 1; }
           while read -r t; do [[ "$t" =~ ^[a-z][a-z0-9-]{1,40}$ ]] || { echo "::error::herramienta inválida: $t"; exit 1; }; done <<<"$LIST"
+          for f in ${VALUES_FILES//,/ }; do
+            [[ "$f" =~ ^[a-z0-9-]+/[A-Za-z0-9_./-]+\.ya?ml$ && "$f" != *..* ]] || { echo "::error::values-files inválido: $f (ruta relativa a platform-charts/tools, ej. sonarqube/values-cd.yaml)"; exit 1; }
+            grep -qx "${f%%/*}" <<<"$LIST" || { echo "::error::values-files: $f es de ${f%%/*}, que no está en tools"; exit 1; }
+          done
           case "$ENVIRONMENT" in
             dev)   RG="$AKS_RG_DEV";   AKS="$AKS_DEV" ;;
             qa)    RG="$AKS_RG_QA";    AKS="$AKS_QA" ;;
@@ -108,6 +123,8 @@ jobs:
       aks-cluster-name: ${{ needs.resolve.outputs.aks-cluster-name }}
       platform-client-id: ${{ needs.resolve.outputs.platform-client-id }}
       charts-ref: ${{ inputs.charts-ref }}
+      values-files: ${{ inputs.values-files }}
+      secrets-file: ${{ inputs.secrets-file }}
       tfstate-resource-group: ${{ needs.resolve.outputs.tfstate-resource-group }}
       tfstate-storage-account: ${{ needs.resolve.outputs.tfstate-storage-account }}
       tfstate-container: ${{ needs.resolve.outputs.tfstate-container }}
@@ -118,3 +135,5 @@ jobs:
       AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       GH_TOKEN: ${{ secrets.GH_TOKEN }}
+      VAULT_ROLE_ID: ${{ secrets.VAULT_ROLE_ID }}
+      VAULT_SECRET_ID: ${{ secrets.VAULT_SECRET_ID }}

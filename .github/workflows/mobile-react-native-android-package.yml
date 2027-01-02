@@ -198,6 +198,7 @@ jobs:
         with:
           app-config: ${{ inputs.app-config }}
           type: mobile-android
+          config-file: ${{ vars.CONFIG_FILE_ENV }}
           environment: ${{ inputs.config-environment }}
 
       - name: Platform secrets · HashiCorp Vault
@@ -206,6 +207,7 @@ jobs:
         with:
           app-config: ${{ inputs.app-config }}
           type: mobile-android
+          config-file: ${{ vars.CONFIG_FILE_SECRETS }}
           environment: ${{ inputs.config-environment }}
           vault-url: ${{ vars.VAULT_URL }}
           vault-prefix: ${{ vars.VAULT_PREFIX }}
@@ -219,6 +221,7 @@ jobs:
         with:
           app-config: ${{ inputs.app-config }}
           type: mobile-android
+          config-file: ${{ vars.CONFIG_FILE_SECRETS }}
           environment: ${{ inputs.config-environment }}
           azure-auth-type: oidc
           azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
