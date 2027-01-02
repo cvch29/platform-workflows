@@ -2,10 +2,14 @@ rules:
   - key: CD
     match:
       cp_vertical: tribu-canales-digitales
-  - key: CDCASH
+  - key: CD
     match:
       cp_vertical: tribu-canales-digitales
       cp_squad: cash
+  - key: CDBIF
+    match:
+      cp_vertical: tribu-canales-digitales
+      cp_squad: bifrost
   - key: UR
     match:
       cp_vertical: tribu-canales-tradicionales
