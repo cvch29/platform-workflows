@@ -3,6 +3,11 @@ name: mobile-ios-distribute
 on:
   workflow_call:
     inputs:
+      runner:
+        description: "Runner del tipo deploy (variables RUNNER_DEPLOY_<AMBIENTE>, RUNNER_DEPLOY o RUNNER_DEFAULT)."
+        type: string
+        required: false
+        default: "ubuntu-24.04"
       workflow:
         description: "dev | qa | prod | halt."
         type: string
@@ -139,7 +144,7 @@ jobs:
     name: Firebase
     if: inputs.only == '' && (contains(fromJSON('["dev","qa"]'), inputs.workflow) || (inputs.workflow == 'prod' && inputs.crashlytics-app-id != '' && inputs.symbols-artifact != ''))
     continue-on-error: true
-    runs-on: ${{ inputs.crashlytics-app-id != '' && inputs.symbols-artifact != '' && inputs.macos-runner || 'ubuntu-24.04' }}
+    runs-on: ${{ inputs.crashlytics-app-id != '' && inputs.symbols-artifact != '' && inputs.macos-runner || inputs.runner }}
     timeout-minutes: 20
     environment:
       name: ${{ inputs.workflow != 'prod' && inputs.workflow || '' }}
@@ -241,7 +246,7 @@ jobs:
     name: Kobiton
     if: inputs.workflow == 'qa' && inputs.only == ''
     continue-on-error: true
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -308,7 +313,7 @@ jobs:
     name: App Store
     if: (contains(fromJSON('["qa","prod","halt"]'), inputs.workflow) && inputs.only == '') || (inputs.only == 'testflight' && contains(fromJSON('["dev","qa"]'), inputs.workflow))
     continue-on-error: ${{ inputs.workflow == 'qa' && inputs.only == '' }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 45
     environment:
       name: ${{ inputs.workflow == 'halt' && 'prod' || inputs.workflow }}

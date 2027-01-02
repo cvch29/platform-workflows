@@ -3,6 +3,11 @@ name: security-dast
 on:
   workflow_call:
     inputs:
+      runner:
+        description: "Runner del tipo security (variables RUNNER_SECURITY_<AMBIENTE>, RUNNER_SECURITY o RUNNER_DEFAULT)."
+        type: string
+        required: false
+        default: "ubuntu-24.04"
       target-url:
         description: "URL https del servicio (target-mode url)."
         type: string
@@ -115,7 +120,7 @@ jobs:
   dast:
     name: DAST${{ inputs.target-mode == 'port-forward' && format(' · {0}', inputs.environment) || '' }}
     # runs-on: ${{ inputs.target-mode == 'port-forward' && 'sonar-01' || 'ubuntu-24.04' }}
-    runs-on: 'sonar-01'
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 180
     permissions:
       contents: read

@@ -17,10 +17,9 @@ on:
         required: false
         default: ""
       service-name:
-        description: "Nombre del servicio (vacío = nombre del repositorio)."
+        description: "Nombre del servicio: el nombre del repositorio, que envía el caller."
         type: string
-        required: false
-        default: ""
+        required: true
       environment:
         description: "rollback: ambiente a revertir (dev | qa | prod) · feat: destino del build (dev | qa)."
         type: string
@@ -54,24 +53,9 @@ on:
       stack:
         description: "Stack del repo (custom property cp_technology)."
         value: ${{ jobs.validation.outputs.stack }}
-      dynatrace-app-id:
-        description: "Application ID de la app en Dynatrace (variable DYNATRACE_APP_ID del repo)."
-        value: ${{ jobs.validation.outputs.dynatrace-app-id }}
-      firebase-app-id-android:
-        description: "Firebase App ID Android (variable FIREBASE_APP_ID_ANDROID del repo)."
-        value: ${{ jobs.validation.outputs.firebase-app-id-android }}
-      firebase-app-id-ios:
-        description: "Firebase App ID iOS (variable FIREBASE_APP_ID_IOS del repo)."
-        value: ${{ jobs.validation.outputs.firebase-app-id-ios }}
       environment:
         description: "Ambiente destino (dev | qa | prod; vacío en pr)."
         value: ${{ jobs.validation.outputs.environment }}
-      runner:
-        description: "Runner Linux del repo (catálogo config/runners.yml de platform-workflows)."
-        value: ${{ jobs.validation.outputs.runner }}
-      macos-runner:
-        description: "Runner macOS del repo (catálogo config/runners.yml de platform-workflows)."
-        value: ${{ jobs.validation.outputs.macos-runner }}
       label:
         description: "Solo pr: etiqueta del run (pr-N | nightly-N | manual-N)."
         value: ${{ jobs.validation.outputs.label }}
@@ -108,102 +92,12 @@ on:
       final-tag:
         description: "Solo prod: tag final vX.Y.Z (certificado por QA)."
         value: ${{ jobs.validation.outputs.final-tag }}
-      service-name:
-        description: "Nombre del servicio."
-        value: ${{ jobs.validation.outputs.service-name }}
-      sonar-host-url:
-        description: "URL de SonarQube."
-        value: ${{ jobs.validation.outputs.sonar-host-url }}
       sonar-project-key:
-        description: "Clave del proyecto en SonarQube (<org>_<servicio>)."
+        description: "Clave del proyecto en SonarQube: <org>_<nombre del repositorio>."
         value: ${{ jobs.validation.outputs.sonar-project-key }}
-      registry:
-        description: "Login server de ACR del ambiente (prod: ACR_LOGIN_SERVER_PROD si existe)."
-        value: ${{ jobs.validation.outputs.registry }}
-      platform-client-id:
-        description: "Client ID de la GitHub App de plataforma (variable PLATFORM_APP_CLIENT_ID)."
-        value: ${{ jobs.validation.outputs.platform-client-id }}
-      aks-resource-group:
-        description: "RG del AKS del ambiente destino."
-        value: ${{ jobs.validation.outputs.aks-resource-group }}
-      aks-cluster-name:
-        description: "AKS del ambiente destino."
-        value: ${{ jobs.validation.outputs.aks-cluster-name }}
-      aks-resource-group-dev:
-        description: "RG del AKS dev."
-        value: ${{ jobs.validation.outputs.aks-resource-group-dev }}
-      aks-cluster-name-dev:
-        description: "AKS dev."
-        value: ${{ jobs.validation.outputs.aks-cluster-name-dev }}
-      aks-resource-group-qa:
-        description: "RG del AKS qa."
-        value: ${{ jobs.validation.outputs.aks-resource-group-qa }}
-      aks-cluster-name-qa:
-        description: "AKS qa."
-        value: ${{ jobs.validation.outputs.aks-cluster-name-qa }}
-      aks-resource-group-prod:
-        description: "RG del AKS prod."
-        value: ${{ jobs.validation.outputs.aks-resource-group-prod }}
-      aks-cluster-name-prod:
-        description: "AKS prod."
-        value: ${{ jobs.validation.outputs.aks-cluster-name-prod }}
-      func-resource-group:
-        description: "RG de Function Apps del ambiente destino."
-        value: ${{ jobs.validation.outputs.func-resource-group }}
-      func-resource-group-dev:
-        description: "RG de Function Apps dev."
-        value: ${{ jobs.validation.outputs.func-resource-group-dev }}
-      func-resource-group-qa:
-        description: "RG de Function Apps qa."
-        value: ${{ jobs.validation.outputs.func-resource-group-qa }}
-      func-resource-group-prod:
-        description: "RG de Function Apps prod."
-        value: ${{ jobs.validation.outputs.func-resource-group-prod }}
-      apim-resource-group:
-        description: "RG de API Management."
-        value: ${{ jobs.validation.outputs.apim-resource-group }}
-      apim-name-prefix:
-        description: "Prefijo de las instancias APIM."
-        value: ${{ jobs.validation.outputs.apim-name-prefix }}
-      dynatrace-url:
-        description: "URL del ambiente Dynatrace (símbolos móviles)."
-        value: ${{ jobs.validation.outputs.dynatrace-url }}
-      dynatrace-dssclient-url:
-        description: "URL https de DTXDssClient en el repositorio interno (dSYM iOS)."
-        value: ${{ jobs.validation.outputs.dynatrace-dssclient-url }}
-      dynatrace-dssclient-sha256:
-        description: "sha256 de DTXDssClient."
-        value: ${{ jobs.validation.outputs.dynatrace-dssclient-sha256 }}
-      gcp-wif-provider:
-        description: "Proveedor WIF de GCP (Firebase)."
-        value: ${{ jobs.validation.outputs.gcp-wif-provider }}
-      gcp-service-account:
-        description: "Service account de GCP para Firebase."
-        value: ${{ jobs.validation.outputs.gcp-service-account }}
-      platform-charts-ref:
-        description: "Tag de platform-charts."
-        value: ${{ jobs.validation.outputs.platform-charts-ref }}
-      testing-ref:
-        description: "Tag de platform-testing-automation."
-        value: ${{ jobs.validation.outputs.testing-ref }}
-      chaos-ref:
-        description: "Tag de platform-chaos-engineering."
-        value: ${{ jobs.validation.outputs.chaos-ref }}
-      framework:
-        description: "Framework del servicio (backend): spring | quarkus | node | go (vacío si no se reconoce)."
-        value: ${{ jobs.validation.outputs.framework }}
-      readiness-path:
-        description: "Ruta de readiness esperada según el framework y su configuración."
-        value: ${{ jobs.validation.outputs.readiness-path }}
-      liveness-path:
-        description: "Ruta de liveness esperada según el framework y su configuración."
-        value: ${{ jobs.validation.outputs.liveness-path }}
       openapi-path:
         description: "Ruta donde el servicio publica su OpenAPI (vacío en Node.js y Go)."
         value: ${{ jobs.validation.outputs.openapi-path }}
-      port-env:
-        description: "Variable con la que el servicio recibe el puerto (SERVER_PORT | QUARKUS_HTTP_PORT | PORT)."
-        value: ${{ jobs.validation.outputs.port-env }}
       openapi-file:
         description: "OpenAPI del repo (api/openapi.yml o api/openapi.json; vacío si no hay)."
         value: ${{ jobs.validation.outputs.openapi-file }}
@@ -229,12 +123,7 @@ jobs:
       vault-key: ${{ steps.vault.outputs.key }}
       dominio: ${{ steps.props.outputs.dominio }}
       stack: ${{ steps.props.outputs.stack }}
-      dynatrace-app-id: ${{ vars.DYNATRACE_APP_ID }}
-      firebase-app-id-android: ${{ vars.FIREBASE_APP_ID_ANDROID }}
-      firebase-app-id-ios: ${{ vars.FIREBASE_APP_ID_IOS }}
       environment: ${{ steps.ctx.outputs.environment }}
-      runner: ${{ steps.runners.outputs.linux }}
-      macos-runner: ${{ steps.runners.outputs.macos }}
       label: ${{ steps.ctx.outputs.label }}
       expected-version: ${{ steps.ctx.outputs.expected-version }}
       hotfix: ${{ steps.ctx.outputs.hotfix }}
@@ -247,38 +136,8 @@ jobs:
       build-number: ${{ steps.build-number.outputs.build-number }}
       rc-tag: ${{ steps.readiness.outputs.rc-tag }}
       final-tag: ${{ steps.readiness.outputs.final-tag }}
-      service-name: ${{ steps.cfg.outputs.service-name }}
-      sonar-host-url: ${{ steps.cfg.outputs.sonar-host-url }}
       sonar-project-key: ${{ steps.cfg.outputs.sonar-project-key }}
-      registry: ${{ steps.cfg-ms.outputs.registry }}
-      platform-client-id: ${{ steps.cfg.outputs.platform-client-id }}
-      aks-resource-group: ${{ steps.cfg-aks.outputs.aks-resource-group }}
-      aks-cluster-name: ${{ steps.cfg-aks.outputs.aks-cluster-name }}
-      aks-resource-group-dev: ${{ steps.cfg-aks.outputs.aks-resource-group-dev }}
-      aks-cluster-name-dev: ${{ steps.cfg-aks.outputs.aks-cluster-name-dev }}
-      aks-resource-group-qa: ${{ steps.cfg-aks.outputs.aks-resource-group-qa }}
-      aks-cluster-name-qa: ${{ steps.cfg-aks.outputs.aks-cluster-name-qa }}
-      aks-resource-group-prod: ${{ steps.cfg-aks.outputs.aks-resource-group-prod }}
-      aks-cluster-name-prod: ${{ steps.cfg-aks.outputs.aks-cluster-name-prod }}
-      func-resource-group: ${{ steps.cfg-fun.outputs.func-resource-group }}
-      func-resource-group-dev: ${{ steps.cfg-fun.outputs.func-resource-group-dev }}
-      func-resource-group-qa: ${{ steps.cfg-fun.outputs.func-resource-group-qa }}
-      func-resource-group-prod: ${{ steps.cfg-fun.outputs.func-resource-group-prod }}
-      apim-resource-group: ${{ steps.cfg-api.outputs.apim-resource-group }}
-      apim-name-prefix: ${{ steps.cfg-api.outputs.apim-name-prefix }}
-      gcp-wif-provider: ${{ steps.cfg-mobile.outputs.gcp-wif-provider }}
-      dynatrace-url: ${{ steps.cfg-mobile.outputs.dynatrace-url }}
-      dynatrace-dssclient-url: ${{ steps.cfg-mobile.outputs.dynatrace-dssclient-url }}
-      dynatrace-dssclient-sha256: ${{ steps.cfg-mobile.outputs.dynatrace-dssclient-sha256 }}
-      gcp-service-account: ${{ steps.cfg-mobile.outputs.gcp-service-account }}
-      platform-charts-ref: ${{ steps.cfg-ms.outputs.platform-charts-ref }}
-      testing-ref: ${{ steps.cfg.outputs.testing-ref }}
-      chaos-ref: ${{ steps.cfg.outputs.chaos-ref }}
-      framework: ${{ steps.profile.outputs.framework }}
-      readiness-path: ${{ steps.profile.outputs.readiness-path }}
-      liveness-path: ${{ steps.profile.outputs.liveness-path }}
       openapi-path: ${{ steps.profile.outputs.openapi-path }}
-      port-env: ${{ steps.profile.outputs.port-env }}
       openapi-file: ${{ steps.profile.outputs.openapi-file }}
       # resolved-environment: ${{ steps.resolve-env.outputs.environment }}
       # runner-devsecops: ${{ steps.resolve-runners.outputs.runner_devsecops }}
@@ -426,19 +285,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             config/vault-approles.yml
-            config/runners.yml
           sparse-checkout-cone-mode: false
-
-      - name: Runners
-        id: runners
-        uses: cvch29/platform-actions/shared/runner-resolve@main
-        with:
-          catalog: .platform-config/config/runners.yml
-          repository: ${{ github.event.repository.name }}
-          properties: ${{ steps.props.outputs.properties }}
-          dominio: ${{ steps.props.outputs.dominio }}
-          environment: ${{ steps.ctx.outputs.environment || 'dev' }}
-          workflow: ${{ inputs.workflow }}
 
       - name: Vault AppRole
         id: vault
@@ -454,14 +301,7 @@ jobs:
         env:
           DOMINIO: ${{ steps.props.outputs.dominio }}
           WORKFLOW: ${{ inputs.workflow }}
-          SERVICE: ${{ inputs.service-name || github.event.repository.name }}
-          OWNER: ${{ github.repository_owner }}
-          RUNNER_LINUX: ${{ steps.runners.outputs.linux }}
-          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
-          PLATFORM_APP_CLIENT_ID: ${{ vars.PLATFORM_APP_CLIENT_ID || '' }}
-          TESTING_REF: ${{ vars.PLATFORM_TESTING_REF || 'main' }}
-          CHAOS_REF: ${{ vars.PLATFORM_CHAOS_REF || 'main' }}
-          HAS_SONAR: ${{ secrets.SONAR_TOKEN != '' }}
+          SERVICE: ${{ inputs.service-name }}
           # HAS_APP_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY != '' }}
           HAS_GH_TOKEN: ${{ secrets.GH_TOKEN != '' }}
           HAS_TENANT: ${{ secrets.AZURE_TENANT_ID != '' }}
@@ -475,19 +315,11 @@ jobs:
           HAS_DEV: ${{ secrets.AZURE_CLIENT_ID_DEV != '' }}
           HAS_QA: ${{ secrets.AZURE_CLIENT_ID_QA != '' }}
         run: |
-          SERVICE="${SERVICE,,}"
-          [[ "$SERVICE" =~ ^[a-z][a-z0-9-]{1,40}[a-z0-9]$ ]] || { echo "::error::service-name inválido: $SERVICE"; exit 1; }
-          CLIENT_ID="$PLATFORM_APP_CLIENT_ID"
-          # [[ -n "$CLIENT_ID" ]] || { echo "::error::Falta la variable de organización PLATFORM_APP_CLIENT_ID (Client ID de la GitHub App de plataforma)"; exit 1; }
-          # [[ "$CLIENT_ID" =~ ^Iv[0-9A-Za-z.]{6,40}$ ]] || { echo "::error::PLATFORM_APP_CLIENT_ID debe ser el Client ID de la GitHub App (Settings → Developer settings → GitHub Apps → Client ID, empieza con Iv); el valor actual (${#CLIENT_ID} caracteres) no tiene ese formato: revisa espacios, comillas o saltos de línea"; exit 1; }
-          if [[ "$WORKFLOW" =~ ^(pr|qa)$ && "$DOMINIO" != "backend-api" && -z "$SONAR_HOST_URL" ]]; then
-            echo "::error::Falta la variable SONAR_HOST_URL (URL https de SonarQube) en la organización o el repo"; exit 1
-          fi
+          [[ "$SERVICE" =~ ^[a-z][a-z0-9-]{1,40}[a-z0-9]$ ]] || { echo "::error::service-name inválido: '$SERVICE' (minúsculas, dígitos y guiones, 3-42): envíalo en el caller con el nombre del repositorio"; exit 1; }
           need() { [[ "$2" == "true" ]] || MISSING+=("$1"); }
           MISSING=()
           # need PLATFORM_APP_PRIVATE_KEY "$HAS_APP_KEY"
           need GH_TOKEN "$HAS_GH_TOKEN"
-          [[ "$WORKFLOW" != "pr" || "$DOMINIO" == "backend-api" ]] || need SONAR_TOKEN "$HAS_SONAR"
           [[ "$PROVIDER" =~ ^(hv|kv|none)$ ]] || echo "::warning::SECRETS_PROVIDER debe ser hv, kv o none (valor: $PROVIDER)"
           if [[ "$DOMINIO" != "library" && "$WORKFLOW" != "pr" ]]; then
             if [[ "$PROVIDER" == "hv" ]]; then
@@ -503,104 +335,11 @@ jobs:
           LOGIN=$([[ "$PROVIDER" == "hv" ]] && echo "service principal de Vault" || echo "OIDC")
           (( ${#MISSING[@]} == 0 )) || echo "::warning::Secretos o variables no disponibles para este repo (SECRETS_PROVIDER=$PROVIDER, login Azure: $LOGIN): ${MISSING[*]}. Créalos en el repo o habilita el repo en los secrets de la organización. Validación temporalmente no bloqueante: el flujo continúa"
           (( ${#MISSING[@]} > 0 )) || printf '\033[32m[OK]\033[0m   %s\n' "Secretos y variables requeridos disponibles (SECRETS_PROVIDER=$PROVIDER)"
-          printf '\033[36m[INFO]\033[0m %s\n' "Servicio $SERVICE · runner $RUNNER_LINUX · proyecto Sonar ${OWNER}_${SERVICE}"
+          printf '\033[36m[INFO]\033[0m %s\n' "Servicio $SERVICE"
           {
             echo "service-name=$SERVICE"
-            echo "sonar-host-url=$SONAR_HOST_URL"; echo "sonar-project-key=${OWNER}_${SERVICE}"
-            echo "platform-client-id=$CLIENT_ID"; echo "testing-ref=$TESTING_REF"; echo "chaos-ref=$CHAOS_REF"
+            echo "sonar-project-key=${GITHUB_REPOSITORY_OWNER}_${GITHUB_REPOSITORY#*/}"
           } >> "$GITHUB_OUTPUT"
-
-      - name: Config · AKS
-        id: cfg-aks
-        if: contains(fromJSON('["backend-ms","backend-fun"]'), steps.props.outputs.dominio)
-        env:
-          ENVIRONMENT: ${{ steps.ctx.outputs.environment }}
-          AKS_RG_DEV: ${{ vars.AKS_RESOURCE_GROUP_DEV }}
-          AKS_DEV: ${{ vars.AKS_CLUSTER_NAME_DEV }}
-          AKS_RG_QA: ${{ vars.AKS_RESOURCE_GROUP_QA }}
-          AKS_QA: ${{ vars.AKS_CLUSTER_NAME_QA }}
-          AKS_RG_PROD: ${{ vars.AKS_RESOURCE_GROUP_PROD }}
-          AKS_PROD: ${{ vars.AKS_CLUSTER_NAME_PROD }}
-        run: |
-          case "$ENVIRONMENT" in
-            dev)  AKS_RG="$AKS_RG_DEV";  AKS="$AKS_DEV" ;;
-            qa)   AKS_RG="$AKS_RG_QA";   AKS="$AKS_QA" ;;
-            prod) AKS_RG="$AKS_RG_PROD"; AKS="$AKS_PROD" ;;
-            *)    AKS_RG=""; AKS="" ;;
-          esac
-          {
-            echo "aks-resource-group=$AKS_RG"; echo "aks-cluster-name=$AKS"
-            echo "aks-resource-group-dev=$AKS_RG_DEV"; echo "aks-cluster-name-dev=$AKS_DEV"
-            echo "aks-resource-group-qa=$AKS_RG_QA"; echo "aks-cluster-name-qa=$AKS_QA"
-            echo "aks-resource-group-prod=$AKS_RG_PROD"; echo "aks-cluster-name-prod=$AKS_PROD"
-          } >> "$GITHUB_OUTPUT"
-          [[ -z "$AKS" ]] || printf '\033[36m[INFO]\033[0m %s\n' "AKS $ENVIRONMENT: $AKS_RG/$AKS"
-
-      - name: Config · backend-ms
-        id: cfg-ms
-        if: steps.props.outputs.dominio == 'backend-ms'
-        env:
-          WORKFLOW: ${{ inputs.workflow }}
-          ENVIRONMENT: ${{ steps.ctx.outputs.environment }}
-          ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER }}
-          ACR_LOGIN_SERVER_PROD: ${{ vars.ACR_LOGIN_SERVER_PROD }}
-          PLATFORM_CHARTS_REF: ${{ vars.PLATFORM_CHARTS_REF || 'v2.2.0' }}
-        run: |
-          [[ "$WORKFLOW" == "pr" || -n "$ACR_LOGIN_SERVER" ]] || { echo "::error::Falta la variable ACR_LOGIN_SERVER (login server del ACR, ej. <nombre>.azurecr.io) en la organización o el repo"; exit 1; }
-          REGISTRY="$ACR_LOGIN_SERVER"
-          [[ "$ENVIRONMENT" != "prod" || -z "$ACR_LOGIN_SERVER_PROD" ]] || REGISTRY="$ACR_LOGIN_SERVER_PROD"
-          { echo "registry=$REGISTRY"; echo "platform-charts-ref=$PLATFORM_CHARTS_REF"; } >> "$GITHUB_OUTPUT"
-          printf '\033[36m[INFO]\033[0m %s\n' "Registry $REGISTRY · platform-charts $PLATFORM_CHARTS_REF"
-
-      - name: Config · backend-fun
-        id: cfg-fun
-        if: steps.props.outputs.dominio == 'backend-fun'
-        env:
-          ENVIRONMENT: ${{ steps.ctx.outputs.environment }}
-          FUNC_RG_DEV: ${{ vars.FUNC_RESOURCE_GROUP_DEV }}
-          FUNC_RG_QA: ${{ vars.FUNC_RESOURCE_GROUP_QA }}
-          FUNC_RG_PROD: ${{ vars.FUNC_RESOURCE_GROUP_PROD }}
-        run: |
-          case "$ENVIRONMENT" in
-            dev)  FUNC_RG="$FUNC_RG_DEV" ;;
-            qa)   FUNC_RG="$FUNC_RG_QA" ;;
-            prod) FUNC_RG="$FUNC_RG_PROD" ;;
-            *)    FUNC_RG="" ;;
-          esac
-          [[ -z "$ENVIRONMENT" || -n "$FUNC_RG" ]] || { echo "::error::Falta la variable FUNC_RESOURCE_GROUP_${ENVIRONMENT^^} en la organización o el repo"; exit 1; }
-          {
-            echo "func-resource-group=$FUNC_RG"
-            echo "func-resource-group-dev=$FUNC_RG_DEV"; echo "func-resource-group-qa=$FUNC_RG_QA"; echo "func-resource-group-prod=$FUNC_RG_PROD"
-          } >> "$GITHUB_OUTPUT"
-          printf '\033[36m[INFO]\033[0m %s\n' "Resource group de Functions ${ENVIRONMENT:-sin ambiente}: ${FUNC_RG:-—}"
-
-      - name: Config · backend-api
-        id: cfg-api
-        if: steps.props.outputs.dominio == 'backend-api'
-        env:
-          WORKFLOW: ${{ inputs.workflow }}
-          APIM_RG: ${{ vars.APIM_RESOURCE_GROUP }}
-          APIM_PREFIX: ${{ vars.APIM_NAME_PREFIX }}
-        run: |
-          [[ "$WORKFLOW" == "pr" || ( -n "$APIM_RG" && -n "$APIM_PREFIX" ) ]] || { echo "::error::Faltan las variables APIM_RESOURCE_GROUP y APIM_NAME_PREFIX en la organización o el repo"; exit 1; }
-          { echo "apim-resource-group=$APIM_RG"; echo "apim-name-prefix=$APIM_PREFIX"; } >> "$GITHUB_OUTPUT"
-          printf '\033[36m[INFO]\033[0m %s\n' "APIM: resource group $APIM_RG · prefijo $APIM_PREFIX"
-
-      - name: Config · mobile
-        id: cfg-mobile
-        if: steps.props.outputs.dominio == 'mobile'
-        env:
-          GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER || '' }}
-          GCP_SERVICE_ACCOUNT: ${{ vars.GCP_FIREBASE_SERVICE_ACCOUNT || '' }}
-          DYNATRACE_URL: ${{ vars.DYNATRACE_URL || '' }}
-          DSSCLIENT_URL: ${{ vars.DYNATRACE_DSSCLIENT_URL || '' }}
-          DSSCLIENT_SHA256: ${{ vars.DYNATRACE_DSSCLIENT_SHA256 || '' }}
-        run: |
-          {
-            echo "gcp-wif-provider=$GCP_WIF_PROVIDER"; echo "gcp-service-account=$GCP_SERVICE_ACCOUNT"
-            echo "dynatrace-url=${DYNATRACE_URL%/}"; echo "dynatrace-dssclient-url=$DSSCLIENT_URL"; echo "dynatrace-dssclient-sha256=$DSSCLIENT_SHA256"
-          } >> "$GITHUB_OUTPUT"
-          printf '\033[36m[INFO]\033[0m %s\n' "Firebase (GCP WIF): $([[ -n "$GCP_WIF_PROVIDER" && -n "$GCP_SERVICE_ACCOUNT" ]] && echo configurado || echo 'sin configurar') · Dynatrace: $([[ -n "$DYNATRACE_URL" ]] && echo configurado || echo 'sin configurar')"
 
       - name: Checkout app
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -669,11 +408,11 @@ jobs:
 
       # - name: Token
       #   id: token
-      #   if: steps.cfg.outputs.platform-client-id != ''
+      #   if: vars.PLATFORM_APP_CLIENT_ID != ''
       #   continue-on-error: true
       #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
       #   with:
-      #     client-id: ${{ steps.cfg.outputs.platform-client-id }}
+      #     client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
       #     private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       #     owner: ${{ github.repository_owner }}
       #     repositories: ${{ github.event.repository.name }}
@@ -773,10 +512,10 @@ jobs:
 
       # - name: Token · build number
       #   id: build-token
-      #   if: inputs.dominio == 'mobile' && (contains(fromJSON('["qa","prod"]'), inputs.workflow) || (inputs.workflow == 'feat' && contains(fromJSON('["ios","react-native"]'), inputs.stack))) && steps.cfg.outputs.platform-client-id != ''
+      #   if: inputs.dominio == 'mobile' && (contains(fromJSON('["qa","prod"]'), inputs.workflow) || (inputs.workflow == 'feat' && contains(fromJSON('["ios","react-native"]'), inputs.stack))) && vars.PLATFORM_APP_CLIENT_ID != ''
       #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
       #   with:
-      #     client-id: ${{ steps.cfg.outputs.platform-client-id }}
+      #     client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
       #     private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       #     owner: ${{ github.repository_owner }}
       #     repositories: ${{ github.event.repository.name }}
@@ -841,13 +580,12 @@ jobs:
           ENVIRONMENT: ${{ steps.ctx.outputs.environment }}
           REQUESTER: ${{ steps.actor.outputs.requester }}
           VERSION: ${{ steps.version.outputs.tag || steps.readiness.outputs.final-tag || steps.ctx.outputs.label }}
-          RUNNER: ${{ steps.cfg.outputs.runner }}
           REASON: ${{ inputs.reason }}
         run: |
           {
             echo "### Validación · $SERVICE · $WORKFLOW"
-            echo "| Ambiente | Versión | Ejecutor | Runner |"; echo "|---|---|---|---|"
-            echo "| ${ENVIRONMENT:-—} | ${VERSION:-—} | $REQUESTER | $RUNNER |"
+            echo "| Ambiente | Versión | Ejecutor |"; echo "|---|---|---|"
+            echo "| ${ENVIRONMENT:-—} | ${VERSION:-—} | $REQUESTER |"
             [[ -z "$REASON" ]] || { echo; echo "> Motivo: $REASON"; }
           } >> "$GITHUB_STEP_SUMMARY"
-          printf '\033[32m[OK]\033[0m   %s\n' "Validación OK · $SERVICE · $WORKFLOW · ambiente ${ENVIRONMENT:-—} · versión ${VERSION:-—} · ejecutor $REQUESTER · runner $RUNNER"
+          printf '\033[32m[OK]\033[0m   %s\n' "Validación OK · $SERVICE · $WORKFLOW · ambiente ${ENVIRONMENT:-—} · versión ${VERSION:-—} · ejecutor $REQUESTER"

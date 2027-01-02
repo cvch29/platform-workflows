@@ -8,10 +8,9 @@ on:
         type: string
         required: true
       service-name:
-        description: "Nombre del servicio (vacío = nombre del repositorio)."
+        description: "Nombre del servicio: el nombre del repositorio (ej. ms-payments)."
         type: string
-        required: false
-        default: ""
+        required: true
       app-config:
         description: "Configuración de plataforma de la app en platform-workflows (env-vars/apps/<app-config>.yml, secrets-<proveedor>/apps/<app-config>.yml). Vacío = el nombre del repo."
         type: string
@@ -62,7 +61,7 @@ jobs:
       attestations: write
     uses: cvch29/platform-workflows/.github/workflows/mobile-android-package.yml@main
     with:
-      runner: ${{ needs.validation.outputs.runner }}
+      runner: ${{ vars.RUNNER_BUILD_DEV || vars.RUNNER_BUILD || vars.RUNNER_DEFAULT_DEV || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
       version-name: ${{ needs.validation.outputs.version }}
       build-number: ${{ needs.validation.outputs.build-number }}
       bundle-id: ${{ inputs.android-package }}
@@ -72,7 +71,7 @@ jobs:
       app-config: ${{ inputs.app-config || github.event.repository.name }}
       config-environment: ${{ inputs.environment == 'qa' && 'calidad' || 'desarrollo' }}
       secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+      platform-client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
     secrets:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       GH_TOKEN: ${{ secrets.GH_TOKEN }}
@@ -94,13 +93,14 @@ jobs:
       actions: read
     uses: cvch29/platform-workflows/.github/workflows/mobile-android-distribute.yml@main
     with:
+      runner: ${{ vars.RUNNER_DEPLOY_DEV || vars.RUNNER_DEPLOY || vars.RUNNER_DEFAULT_DEV || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
       workflow: ${{ inputs.environment }}
-      service-name: ${{ needs.validation.outputs.service-name }}
+      service-name: ${{ inputs.service-name }}
       bundle-id: ${{ needs.build-android.outputs.bundle-id }}
       version-name: ${{ needs.validation.outputs.version }}
       build-number: ${{ needs.validation.outputs.build-number }}
       binaries-artifact: mobile-android
-      firebase-app-id: ${{ inputs.firebase-app-id-android || needs.validation.outputs.firebase-app-id-android }}
-      gcp-wif-provider: ${{ needs.validation.outputs.gcp-wif-provider }}
-      gcp-service-account: ${{ needs.validation.outputs.gcp-service-account }}
+      firebase-app-id: ${{ inputs.firebase-app-id-android || vars.FIREBASE_APP_ID_ANDROID }}
+      gcp-wif-provider: ${{ vars.GCP_WIF_PROVIDER }}
+      gcp-service-account: ${{ vars.GCP_FIREBASE_SERVICE_ACCOUNT }}
       only: firebase

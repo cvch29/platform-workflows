@@ -31,7 +31,7 @@ on:
         required: false
         default: "dev qa prod"
       runner:
-        description: "Runner Linux (output runner de shared-validation)."
+        description: "Runner del tipo build (variables RUNNER_BUILD_<AMBIENTE>, RUNNER_BUILD o RUNNER_DEFAULT)."
         type: string
         required: false
         default: "ubuntu-24.04"
@@ -121,7 +121,7 @@ defaults:
 jobs:
   build:
     name: Build · ${{ inputs.stack }}
-    runs-on: sonar-01
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 45
     environment:
       name: ${{ inputs.config-environment == 'produccion' && 'prod' || (inputs.config-environment == 'calidad' && 'qa' || (inputs.config-environment == 'desarrollo' && 'dev' || '')) }}
@@ -134,7 +134,6 @@ jobs:
       DIST_PATH: ${{ inputs.stack == 'java' && 'target/extracted' || '.dist' }}
     steps:
       - name: Validate pre-build
-        continue-on-error: true
         env:
           APP: ${{ inputs.app-config }}
           CONFIG_ENV: ${{ inputs.config-environment }}

@@ -13,7 +13,7 @@ on:
         required: false
         default: "3.12"
       runner:
-        description: "Runner Linux (output runner de shared-validation)."
+        description: "Runner del tipo build (variables RUNNER_BUILD_<AMBIENTE>, RUNNER_BUILD o RUNNER_DEFAULT)."
         type: string
         required: false
         default: "ubuntu-24.04"

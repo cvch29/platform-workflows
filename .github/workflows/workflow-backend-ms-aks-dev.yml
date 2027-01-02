@@ -9,10 +9,9 @@ on:
         required: false
         default: ""
       service-name:
-        description: "Nombre del servicio (vacío = nombre del repositorio)."
+        description: "Nombre del servicio: el nombre del repositorio (ej. ms-payments)."
         type: string
-        required: false
-        default: ""
+        required: true
       app-config:
         description: "Configuración de plataforma de la app en platform-workflows (env-vars/apps/<app-config>.yml, secrets-<proveedor>/apps/<app-config>.yml). Vacío = el nombre del repo."
         type: string
@@ -53,7 +52,7 @@ on:
         required: false
         default: "smoke"
       chaos-probe-path:
-        description: "Endpoint a mantener durante el caos (vacío = readiness del perfil del servicio)."
+        description: "Endpoint a mantener durante el caos (vacío = ruta del readiness del workload desplegado)."
         type: string
         required: false
         default: ""
@@ -92,14 +91,14 @@ jobs:
     with:
       stack: ${{ needs.validation.outputs.stack }}
       build-task: ${{ inputs.build-task }}
-      service-name: ${{ needs.validation.outputs.service-name }}
+      service-name: ${{ inputs.service-name }}
       version: ${{ needs.validation.outputs.tag }}
       publish: true
       environments: dev
-      runner: ${{ needs.validation.outputs.runner }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
-      platform-charts-ref: ${{ needs.validation.outputs.platform-charts-ref }}
-      registry: ${{ needs.validation.outputs.registry }}
+      runner: ${{ vars.RUNNER_BUILD_DEV || vars.RUNNER_BUILD || vars.RUNNER_DEFAULT_DEV || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
+      platform-client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
+      platform-charts-ref: ${{ vars.PLATFORM_CHARTS_REF || 'v2.2.0' }}
+      registry: ${{ vars.ACR_LOGIN_SERVER }}
       app-config: ${{ inputs.app-config || github.event.repository.name }}
       config-environment: desarrollo
       secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}
@@ -123,22 +122,20 @@ jobs:
       id-token: write
     uses: cvch29/platform-workflows/.github/workflows/backend-ms-aks-deploy.yml@main
     with:
+      runner: ${{ vars.RUNNER_DEPLOY_DEV || vars.RUNNER_DEPLOY || vars.RUNNER_DEFAULT_DEV || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
       secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}
       app-config: ${{ inputs.app-config || github.event.repository.name }}
       environment: dev
-      service-name: ${{ needs.validation.outputs.service-name }}
+      service-name: ${{ inputs.service-name }}
       namespace: ${{ inputs.namespace }}
       service-port: ${{ inputs.service-port }}
       image-tag: ${{ needs.validation.outputs.tag }}
       test-suite: ${{ inputs.test-suite }}
-      framework: ${{ needs.validation.outputs.framework }}
-      readiness-path: ${{ needs.validation.outputs.readiness-path }}
-      liveness-path: ${{ needs.validation.outputs.liveness-path }}
-      aks-resource-group: ${{ needs.validation.outputs.aks-resource-group-dev }}
-      aks-cluster-name: ${{ needs.validation.outputs.aks-cluster-name-dev }}
-      registry: ${{ needs.validation.outputs.registry }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
-      testing-ref: ${{ needs.validation.outputs.testing-ref }}
+      aks-resource-group: ${{ vars.AKS_RESOURCE_GROUP_DEV }}
+      aks-cluster-name: ${{ vars.AKS_CLUSTER_NAME_DEV }}
+      registry: ${{ vars.ACR_LOGIN_SERVER }}
+      platform-client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
+      testing-ref: ${{ vars.PLATFORM_TESTING_REF || 'main' }}
     secrets:
       VAULT_ROLE_ID: ${{ secrets[format('{0}_{1}_VAULT_ROLE_ID', 'DEV', needs.validation.outputs.vault-key)] }}
       VAULT_SECRET_ID: ${{ secrets[format('{0}_{1}_VAULT_SECRET_ID', 'DEV', needs.validation.outputs.vault-key)] }}
@@ -157,17 +154,18 @@ jobs:
       id-token: write
     uses: cvch29/platform-workflows/.github/workflows/testing-backend-ms-regression.yml@main
     with:
+      runner: ${{ vars.RUNNER_TEST_DEV || vars.RUNNER_TEST || vars.RUNNER_DEFAULT_DEV || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
       secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}
       app-config: ${{ inputs.app-config || github.event.repository.name }}
       environment: dev
-      service-name: ${{ needs.validation.outputs.service-name }}
+      service-name: ${{ inputs.service-name }}
       test-suite: ${{ inputs.test-suite }}
       namespace: ${{ inputs.namespace }}
       service-port: ${{ inputs.service-port }}
-      aks-resource-group: ${{ needs.validation.outputs.aks-resource-group-dev }}
-      aks-cluster-name: ${{ needs.validation.outputs.aks-cluster-name-dev }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
-      testing-ref: ${{ needs.validation.outputs.testing-ref }}
+      aks-resource-group: ${{ vars.AKS_RESOURCE_GROUP_DEV }}
+      aks-cluster-name: ${{ vars.AKS_CLUSTER_NAME_DEV }}
+      platform-client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
+      testing-ref: ${{ vars.PLATFORM_TESTING_REF || 'main' }}
     secrets:
       VAULT_ROLE_ID: ${{ secrets[format('{0}_{1}_VAULT_ROLE_ID', 'DEV', needs.validation.outputs.vault-key)] }}
       VAULT_SECRET_ID: ${{ secrets[format('{0}_{1}_VAULT_SECRET_ID', 'DEV', needs.validation.outputs.vault-key)] }}
@@ -185,6 +183,7 @@ jobs:
       id-token: write
     uses: cvch29/platform-workflows/.github/workflows/security-dast.yml@main
     with:
+      runner: ${{ vars.RUNNER_SECURITY_DEV || vars.RUNNER_SECURITY || vars.RUNNER_DEFAULT_DEV || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
       target-mode: port-forward
       scan-type: api
       openapi-path: ${{ needs.validation.outputs.openapi-path }}
@@ -192,11 +191,11 @@ jobs:
       zap-max-minutes: "10"
       zap-threads: "5"
       environment: dev
-      service-name: ${{ needs.validation.outputs.service-name }}
+      service-name: ${{ inputs.service-name }}
       namespace: ${{ inputs.namespace }}
       service-port: ${{ inputs.service-port }}
-      aks-resource-group: ${{ needs.validation.outputs.aks-resource-group-dev }}
-      aks-cluster-name: ${{ needs.validation.outputs.aks-cluster-name-dev }}
+      aks-resource-group: ${{ vars.AKS_RESOURCE_GROUP_DEV }}
+      aks-cluster-name: ${{ vars.AKS_CLUSTER_NAME_DEV }}
       secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}
       app-config: ${{ inputs.app-config || github.event.repository.name }}
     secrets:
@@ -215,18 +214,19 @@ jobs:
       id-token: write
     uses: cvch29/platform-workflows/.github/workflows/testing-backend-ms-performance.yml@main
     with:
+      runner: ${{ vars.RUNNER_TEST_DEV || vars.RUNNER_TEST || vars.RUNNER_DEFAULT_DEV || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
       secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}
       app-config: ${{ inputs.app-config || github.event.repository.name }}
       environment: dev
-      service-name: ${{ needs.validation.outputs.service-name }}
+      service-name: ${{ inputs.service-name }}
       namespace: ${{ inputs.namespace }}
       service-port: ${{ inputs.service-port }}
-      script: ${{ inputs.k6-script || format('performance/{0}/load-test.js', needs.validation.outputs.service-name) }}
+      script: ${{ inputs.k6-script || format('performance/{0}/load-test.js', inputs.service-name) }}
       profile: ${{ inputs.k6-profile }}
-      aks-resource-group: ${{ needs.validation.outputs.aks-resource-group-dev }}
-      aks-cluster-name: ${{ needs.validation.outputs.aks-cluster-name-dev }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
-      testing-ref: ${{ needs.validation.outputs.testing-ref }}
+      aks-resource-group: ${{ vars.AKS_RESOURCE_GROUP_DEV }}
+      aks-cluster-name: ${{ vars.AKS_CLUSTER_NAME_DEV }}
+      platform-client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
+      testing-ref: ${{ vars.PLATFORM_TESTING_REF || 'main' }}
     secrets:
       VAULT_ROLE_ID: ${{ secrets[format('{0}_{1}_VAULT_ROLE_ID', 'DEV', needs.validation.outputs.vault-key)] }}
       VAULT_SECRET_ID: ${{ secrets[format('{0}_{1}_VAULT_SECRET_ID', 'DEV', needs.validation.outputs.vault-key)] }}
@@ -245,18 +245,19 @@ jobs:
       id-token: write
     uses: cvch29/platform-workflows/.github/workflows/chaos-backend-ms.yml@main
     with:
+      runner: ${{ vars.RUNNER_TEST_DEV || vars.RUNNER_TEST || vars.RUNNER_DEFAULT_DEV || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
       secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}
       app-config: ${{ inputs.app-config || github.event.repository.name }}
       environment: dev
       experiments: ${{ inputs.chaos-experiments }}
-      service-name: ${{ needs.validation.outputs.service-name }}
+      service-name: ${{ inputs.service-name }}
       service-port: ${{ inputs.service-port }}
-      probe-path: ${{ inputs.chaos-probe-path || needs.validation.outputs.readiness-path || '/actuator/health/readiness' }}
+      probe-path: ${{ inputs.chaos-probe-path }}
       target-namespace: ${{ inputs.namespace }}
-      aks-resource-group: ${{ needs.validation.outputs.aks-resource-group-dev }}
-      aks-cluster-name: ${{ needs.validation.outputs.aks-cluster-name-dev }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
-      chaos-ref: ${{ needs.validation.outputs.chaos-ref }}
+      aks-resource-group: ${{ vars.AKS_RESOURCE_GROUP_DEV }}
+      aks-cluster-name: ${{ vars.AKS_CLUSTER_NAME_DEV }}
+      platform-client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
+      chaos-ref: ${{ vars.PLATFORM_CHAOS_REF || 'main' }}
     secrets:
       VAULT_ROLE_ID: ${{ secrets[format('{0}_{1}_VAULT_ROLE_ID', 'DEV', needs.validation.outputs.vault-key)] }}
       VAULT_SECRET_ID: ${{ secrets[format('{0}_{1}_VAULT_SECRET_ID', 'DEV', needs.validation.outputs.vault-key)] }}
@@ -276,7 +277,7 @@ jobs:
     with:
       commit-sha: ${{ github.sha }}
       only-labeled: true
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+      platform-client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
     secrets:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       GH_TOKEN: ${{ secrets.GH_TOKEN }}

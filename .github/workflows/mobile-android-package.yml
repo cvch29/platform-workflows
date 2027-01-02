@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       runner:
-        description: "Runner Linux (output runner de validation, catálogo config/runners.yml)."
+        description: "Runner del tipo build (variables RUNNER_BUILD_<AMBIENTE>, RUNNER_BUILD o RUNNER_DEFAULT)."
         type: string
         required: true
       version-name:

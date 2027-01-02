@@ -8,10 +8,9 @@ on:
         type: string
         required: true
       service-name:
-        description: "Nombre del servicio (vacío = nombre del repositorio)."
+        description: "Nombre del servicio: el nombre del repositorio (ej. ms-payments)."
         type: string
-        required: false
-        default: ""
+        required: true
       app-config:
         description: "Configuración de plataforma de la app en platform-workflows (env-vars/apps/<app-config>.yml, secrets-<proveedor>/apps/<app-config>.yml). Vacío = el nombre del repo."
         type: string
@@ -69,11 +68,11 @@ jobs:
       crashlytics-app-id: ""
       apple-team-id: ${{ inputs.apple-team-id }}
       ios-scheme: ${{ inputs.ios-scheme }}
-      macos-runner: ${{ needs.validation.outputs.macos-runner }}
+      macos-runner: ${{ vars.RUNNER_MACOS_DEV || vars.RUNNER_MACOS || 'macos-15' }}
       app-config: ${{ inputs.app-config || github.event.repository.name }}
       config-environment: ${{ inputs.environment == 'qa' && 'calidad' || 'desarrollo' }}
       secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+      platform-client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
     secrets:
       IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
       IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
@@ -99,8 +98,9 @@ jobs:
       actions: read
     uses: cvch29/platform-workflows/.github/workflows/mobile-ios-distribute.yml@main
     with:
+      runner: ${{ vars.RUNNER_DEPLOY_DEV || vars.RUNNER_DEPLOY || vars.RUNNER_DEFAULT_DEV || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
       workflow: ${{ inputs.environment }}
-      service-name: ${{ needs.validation.outputs.service-name }}
+      service-name: ${{ inputs.service-name }}
       bundle-id: ${{ inputs.ios-bundle-id }}
       version-name: ${{ needs.validation.outputs.version }}
       build-number: ${{ needs.validation.outputs.build-number }}

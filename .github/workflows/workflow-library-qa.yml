@@ -4,10 +4,9 @@ on:
   workflow_call:
     inputs:
       service-name:
-        description: "Nombre de la librería (vacío = nombre del repositorio)."
+        description: "Nombre de la librería: el nombre del repositorio (ej. ms-payments)."
         type: string
-        required: false
-        default: ""
+        required: true
       working-directory:
         description: "Directorio del proyecto (pom.xml, settings.gradle[.kts], package.json o project.yml / *.xcodeproj)."
         type: string
@@ -65,8 +64,8 @@ jobs:
       working-directory: ${{ inputs.working-directory }}
       java-version: ${{ inputs.java-version }}
       node-version: ${{ inputs.node-version }}
-      runner: ${{ needs.validation.outputs.runner }}
-      macos-runner: ${{ needs.validation.outputs.macos-runner }}
+      runner: ${{ vars.RUNNER_BUILD_QA || vars.RUNNER_BUILD || vars.RUNNER_DEFAULT_QA || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
+      macos-runner: ${{ vars.RUNNER_MACOS_QA || vars.RUNNER_MACOS || 'macos-15' }}
       ios-scheme: ${{ inputs.ios-scheme }}
     secrets:
       ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
@@ -86,12 +85,12 @@ jobs:
       working-directory: ${{ inputs.working-directory }}
       java-version: ${{ inputs.java-version }}
       node-version: ${{ inputs.node-version }}
-      runner: ${{ needs.validation.outputs.runner }}
-      macos-runner: ${{ needs.validation.outputs.macos-runner }}
+      runner: ${{ vars.RUNNER_QUALITY_QA || vars.RUNNER_QUALITY || vars.RUNNER_DEFAULT_QA || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
+      macos-runner: ${{ vars.RUNNER_MACOS_QA || vars.RUNNER_MACOS || 'macos-15' }}
       ios-scheme: ${{ inputs.ios-scheme }}
       ios-sources: Sources
       ios-tests: Tests
-      sonar-host-url: ${{ needs.validation.outputs.sonar-host-url }}
+      sonar-host-url: ${{ vars.SONAR_HOST_URL }}
       sonar-project-key: ${{ needs.validation.outputs.sonar-project-key }}
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
@@ -109,9 +108,10 @@ jobs:
       pull-requests: write
     uses: cvch29/platform-workflows/.github/workflows/security-library.yml@main
     with:
+      runner: ${{ vars.RUNNER_SECURITY_QA || vars.RUNNER_SECURITY || vars.RUNNER_DEFAULT_QA || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
       stack: ${{ needs.validation.outputs.stack }}
       ios-scheme: ${{ inputs.ios-scheme }}
-      macos-runner: ${{ needs.validation.outputs.macos-runner }}
+      macos-runner: ${{ vars.RUNNER_MACOS_QA || vars.RUNNER_MACOS || 'macos-15' }}
     secrets:
       ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
       ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
@@ -131,8 +131,8 @@ jobs:
       stack: ${{ needs.validation.outputs.stack }}
       tag: ${{ needs.validation.outputs.tag }}
       artifact: ${{ needs.build.outputs.artifact }}
-      runner: ${{ needs.validation.outputs.runner }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+      runner: ${{ vars.RUNNER_DEPLOY_QA || vars.RUNNER_DEPLOY || vars.RUNNER_DEFAULT_QA || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
+      platform-client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
     secrets:
       ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
       ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
@@ -148,7 +148,7 @@ jobs:
     uses: cvch29/platform-workflows/.github/workflows/platform-release-rc.yml@main
     with:
       tag: ${{ needs.validation.outputs.tag }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+      platform-client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
     secrets:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       GH_TOKEN: ${{ secrets.GH_TOKEN }}
@@ -176,9 +176,9 @@ jobs:
     with:
       tag: ${{ format('v{0}', needs.validation.outputs.version) }}
       source-rc-tag: ${{ needs.validation.outputs.tag }}
-      service-name: ${{ needs.validation.outputs.service-name }}
+      service-name: ${{ inputs.service-name }}
       artifact-kind: package
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+      platform-client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
     secrets:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       GH_TOKEN: ${{ secrets.GH_TOKEN }}

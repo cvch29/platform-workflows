@@ -12,10 +12,9 @@ on:
         type: string
         required: true
       service-name:
-        description: "Nombre de la app (vacío = repositorio)."
+        description: "Nombre de la app: el nombre del repositorio (ej. ms-payments)."
         type: string
-        required: false
-        default: ""
+        required: true
       ios-bundle-id:
         description: "Bundle identifier iOS."
         type: string
@@ -67,8 +66,9 @@ jobs:
       actions: read
     uses: cvch29/platform-workflows/.github/workflows/mobile-ios-distribute.yml@main
     with:
+      runner: ${{ (inputs.environment == 'prod' && vars.RUNNER_DEPLOY_PROD) || (inputs.environment == 'qa' && vars.RUNNER_DEPLOY_QA) || (inputs.environment == 'dev' && vars.RUNNER_DEPLOY_DEV) || vars.RUNNER_DEPLOY || (inputs.environment == 'prod' && vars.RUNNER_DEFAULT_PROD) || (inputs.environment == 'qa' && vars.RUNNER_DEFAULT_QA) || (inputs.environment == 'dev' && vars.RUNNER_DEFAULT_DEV) || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
       workflow: halt
-      service-name: ${{ needs.validation.outputs.service-name }}
+      service-name: ${{ inputs.service-name }}
       bundle-id: ${{ inputs.ios-bundle-id }}
       version-name: ${{ inputs.version }}
     secrets:

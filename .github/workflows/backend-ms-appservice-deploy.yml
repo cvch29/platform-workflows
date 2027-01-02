@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       runner:
-        description: "Runner Linux (output runner de validation, catálogo config/runners.yml)."
+        description: "Runner del tipo deploy (variables RUNNER_DEPLOY_<AMBIENTE>, RUNNER_DEPLOY o RUNNER_DEFAULT)."
         type: string
         required: true
       environment:
@@ -29,11 +29,6 @@ on:
         description: "Login server de ACR de la imagen."
         type: string
         required: true
-      health-path:
-        description: "Ruta de salud del servicio (output readiness-path de shared-validation)."
-        type: string
-        required: false
-        default: "/actuator/health/readiness"
       test-suite:
         description: "Suite Karate del smoke (vacío = service-name)."
         type: string
@@ -119,9 +114,11 @@ jobs:
           CHANGE: ${{ inputs.change-type }}
           IMAGE_TAG: ${{ inputs.image-tag }}
           PROVIDER: ${{ inputs.secrets-provider }}
+          REGISTRY: ${{ inputs.registry }}
         run: |
           [[ "$ENVIRONMENT" =~ ^(dev|qa|prod)$ ]] || { echo "::error::environment debe ser dev|qa|prod"; exit 1; }
           [[ "$CHANGE" =~ ^(deploy|rollback)$ ]] || { echo "::error::change-type debe ser deploy|rollback"; exit 1; }
+          [[ -z "$IMAGE_TAG" || -n "$REGISTRY" ]] || { echo "::error::Falta la variable ACR_LOGIN_SERVER (login server del ACR, ej. <nombre>.azurecr.io) en la organización o el repo"; exit 1; }
           [[ "$PROVIDER" =~ ^(hv|kv|none)$ ]] || { echo "::error::secrets-provider debe ser hv | kv | none"; exit 1; }
           [[ -n "$RG" ]] || { echo "::error::Falta la variable APPSERVICE_RESOURCE_GROUP_${ENVIRONMENT^^} en la organización o el repo"; exit 1; }
           if [[ -z "$IMAGE_TAG" ]]; then
@@ -200,7 +197,6 @@ jobs:
           slot: ${{ inputs.environment == 'prod' && 'staging' || '' }}
           image: ${{ inputs.registry }}/${{ inputs.service-name }}:${{ inputs.image-tag }}
           version: ${{ inputs.image-tag }}
-          health-path: ${{ inputs.health-path }}
 
       # - name: Token · testing repo
       #   id: testing-token

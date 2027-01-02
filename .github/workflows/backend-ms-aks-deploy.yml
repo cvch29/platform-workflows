@@ -3,6 +3,11 @@ name: backend-ms-aks-deploy
 on:
   workflow_call:
     inputs:
+      runner:
+        description: "Runner del tipo deploy (variables RUNNER_DEPLOY_<AMBIENTE>, RUNNER_DEPLOY o RUNNER_DEFAULT)."
+        type: string
+        required: false
+        default: "ubuntu-24.04"
       environment:
         description: "Ambiente destino (dev | qa | prod). Usa el GitHub Environment del mismo nombre."
         type: string
@@ -29,21 +34,6 @@ on:
         type: string
         required: false
         default: ""
-      framework:
-        description: "Framework del servicio (output framework de shared-validation): spring | quarkus | node | go."
-        type: string
-        required: false
-        default: ""
-      readiness-path:
-        description: "Ruta de readiness del servicio (output readiness-path de shared-validation)."
-        type: string
-        required: false
-        default: ""
-      liveness-path:
-        description: "Ruta de liveness del servicio (output liveness-path de shared-validation)."
-        type: string
-        required: false
-        default: ""
       aks-resource-group:
         description: "Resource group del AKS del ambiente."
         type: string
@@ -53,7 +43,7 @@ on:
         type: string
         required: true
       registry:
-        description: "Login server de ACR donde se publicó la imagen (output registry de shared-validation). Se escribe en platform.registry del values.yml del servicio en GitOps."
+        description: "Login server de ACR donde se publicó la imagen (variable ACR_LOGIN_SERVER; en prod, ACR_LOGIN_SERVER_PROD si existe). Se escribe en platform.registry del values.yml del servicio en GitOps."
         type: string
         required: false
         default: ""
@@ -128,7 +118,7 @@ jobs:
   deploy:
     name: ${{ inputs.change-type == 'rollback' && 'Rollback' || 'Deploy' }} · ${{ inputs.environment }}
     # runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
-    runs-on: sonar-01
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 45
     environment:
       name: ${{ inputs.environment }}
@@ -153,12 +143,14 @@ jobs:
           NS: ${{ inputs.namespace }}
           PORT: ${{ inputs.service-port }}
           MODE: ${{ vars.DEPLOY_MODE || 'helm' }}
+          REGISTRY: ${{ inputs.registry }}
         run: |
           [[ -z "$APP" || ( "$APP" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$ && "$APP" != *..* ) ]] || { echo "::error::app-config inválido: '$APP'. Debe ser el nombre del archivo apps/<app-config>.yml sin extensión ni ruta: letras, números, guion medio, guion bajo o punto (por defecto, el nombre del repo)"; exit 1; }
           [[ "$CONFIG_REF" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "::error::La variable PLATFORM_CONFIG_REF es inválida: '$CONFIG_REF'"; exit 1; }
           [[ "$PROVIDER" =~ ^(hv|kv|none)$ ]] || { echo "::error::secrets-provider debe ser hv | kv | none"; exit 1; }
           [[ "$ENVIRONMENT" =~ ^(dev|qa|prod)$ ]] || { echo "::error::environment debe ser dev|qa|prod"; exit 1; }
           [[ "$MODE" =~ ^(helm|gitops)$ ]] || { echo "::error::La variable DEPLOY_MODE debe ser helm|gitops (valor: '$MODE')"; exit 1; }
+          [[ -n "$REGISTRY" ]] || { echo "::error::Falta la variable ACR_LOGIN_SERVER (login server del ACR, ej. <nombre>.azurecr.io) en la organización o el repo"; exit 1; }
           [[ "$NS" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || { echo "::error::namespace inválido"; exit 1; }
           (( PORT >= 1 && PORT <= 65535 )) || { echo "::error::service-port fuera de rango"; exit 1; }
 
@@ -326,6 +318,7 @@ jobs:
           trigger-sync: ${{ inputs.environment == 'prod' }}
 
       - name: Deploy checks
+        id: checks
         if: ${{ !cancelled() && steps.deployer.outputs.deployer != '' }}
         uses: cvch29/platform-actions/delivery/deploy-checks@main
         with:
@@ -334,8 +327,6 @@ jobs:
           environment: ${{ inputs.environment }}
           image-tag: ${{ inputs.image-tag }}
           argocd-namespace: ${{ steps.deployer.outputs.deployer == 'argocd' && 'argocd' || '' }}
-          readiness-path: ${{ inputs.readiness-path }}
-          liveness-path: ${{ inputs.liveness-path }}
 
       - name: Smoke test
         id: karate
@@ -351,9 +342,8 @@ jobs:
           testing-repository: ${{ github.repository_owner }}/platform-testing-automation
           testing-ref: ${{ inputs.testing-ref }}
           repo-token: ${{ steps.platform-token.outputs.token }}
-          framework: ${{ inputs.framework }}
-          readiness-path: ${{ inputs.readiness-path }}
-          liveness-path: ${{ inputs.liveness-path }}
+          readiness-path: ${{ steps.checks.outputs.readiness-path }}
+          liveness-path: ${{ steps.checks.outputs.liveness-path }}
 
       - name: Upload Karate reports
         if: ${{ !cancelled() && steps.karate.outputs.reports-artifact-path != '' }}

@@ -17,10 +17,9 @@ on:
         type: string
         required: true
       service-name:
-        description: "Nombre del servicio (vacío = repositorio)."
+        description: "Nombre del servicio: el nombre del repositorio (ej. ms-payments)."
         type: string
-        required: false
-        default: ""
+        required: true
       test-suite:
         description: "Suite Karate (vacío = service-name)."
         type: string
@@ -49,7 +48,7 @@ jobs:
   resolve:
     name: Resolve mode
     needs: validation
-    runs-on: ${{ needs.validation.outputs.runner }}
+    runs-on: ${{ (inputs.environment == 'prod' && vars.RUNNER_DEFAULT_PROD) || (inputs.environment == 'qa' && vars.RUNNER_DEFAULT_QA) || (inputs.environment == 'dev' && vars.RUNNER_DEFAULT_DEV) || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
     timeout-minutes: 3
     permissions:
       contents: read
@@ -60,7 +59,7 @@ jobs:
       #   id: read-token
       #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
       #   with:
-      #     client-id: ${{ needs.validation.outputs.platform-client-id }}
+      #     client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
       #     private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       #     owner: ${{ github.repository_owner }}
       #     repositories: ${{ github.event.repository.name }}
@@ -112,7 +111,7 @@ jobs:
     steps:
       - name: Approved
         env:
-          WHAT: rollback ${{ inputs.environment }} ${{ needs.validation.outputs.service-name }} ${{ inputs.target-version }}
+          WHAT: rollback ${{ inputs.environment }} ${{ inputs.service-name }} ${{ inputs.target-version }}
         run: |
           echo "### Aprobado · $WHAT" >> "$GITHUB_STEP_SUMMARY"
           printf '\033[32m[OK]\033[0m   %s\n' "Aprobado · $WHAT"
@@ -126,17 +125,18 @@ jobs:
       attestations: read
     uses: cvch29/platform-workflows/.github/workflows/backend-fun-deploy.yml@main
     with:
+      runner: ${{ (inputs.environment == 'prod' && vars.RUNNER_DEPLOY_PROD) || (inputs.environment == 'qa' && vars.RUNNER_DEPLOY_QA) || (inputs.environment == 'dev' && vars.RUNNER_DEPLOY_DEV) || vars.RUNNER_DEPLOY || (inputs.environment == 'prod' && vars.RUNNER_DEFAULT_PROD) || (inputs.environment == 'qa' && vars.RUNNER_DEFAULT_QA) || (inputs.environment == 'dev' && vars.RUNNER_DEFAULT_DEV) || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
       secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}
       app-config: ${{ github.event.repository.name }}
       environment: ${{ inputs.environment }}
-      service-name: ${{ needs.validation.outputs.service-name }}
+      service-name: ${{ inputs.service-name }}
       version: ${{ inputs.target-version || 'swap' }}
       package-source: ${{ needs.resolve.outputs.source }}
       change-type: rollback
-      resource-group: ${{ needs.validation.outputs.func-resource-group }}
+      resource-group: ${{ inputs.environment == 'prod' && vars.FUNC_RESOURCE_GROUP_PROD || (inputs.environment == 'qa' && vars.FUNC_RESOURCE_GROUP_QA || vars.FUNC_RESOURCE_GROUP_DEV) }}
       test-suite: ${{ inputs.test-suite }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
-      testing-ref: ${{ needs.validation.outputs.testing-ref }}
+      platform-client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
+      testing-ref: ${{ vars.PLATFORM_TESTING_REF || 'main' }}
     secrets:
       VAULT_ROLE_ID: ${{ secrets[format('{0}_{1}_VAULT_ROLE_ID', inputs.environment == 'prod' && 'PROD' || (inputs.environment == 'qa' && 'QA' || 'DEV'), needs.validation.outputs.vault-key)] }}
       VAULT_SECRET_ID: ${{ secrets[format('{0}_{1}_VAULT_SECRET_ID', inputs.environment == 'prod' && 'PROD' || (inputs.environment == 'qa' && 'QA' || 'DEV'), needs.validation.outputs.vault-key)] }}

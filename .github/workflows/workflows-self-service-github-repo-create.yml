@@ -84,6 +84,7 @@ jobs:
     outputs:
       repository: ${{ steps.plan.outputs.repository }}
       golden-path: ${{ steps.plan.outputs.golden-path }}
+      vars-template: ${{ steps.plan.outputs.vars-template }}
       vertical: ${{ steps.owner.outputs.vertical }}
       grupo: ${{ steps.owner.outputs.grupo }}
       owner-team: ${{ steps.owner.outputs.dev-team }}
@@ -126,10 +127,9 @@ jobs:
           [[ "$STACK" =~ ^($STACKS)$ ]] || { echo "::error::$STACK no es una technology válida para $DOMINIO ($STACKS)"; exit 1; }
           [[ "$NAME" =~ ^[a-z][a-z0-9-]{1,40}[a-z0-9]$ ]] || { echo "::error::name inválido (kebab-case, 3-42)"; exit 1; }
           [[ "$NAME" != "$PREFIX"-* ]] || { echo "::error::No incluyas el prefijo $PREFIX- en name: se agrega solo"; exit 1; }
-          REPO="$PREFIX-$NAME"; GP=""
-          [[ "$GOLDEN_PATH" != "true" ]] || GP="golden-paths/$DOMINIO-$STACK"
-          echo "repository=$REPO" >> "$GITHUB_OUTPUT"
-          echo "golden-path=$GP" >> "$GITHUB_OUTPUT"
+          REPO="$PREFIX-$NAME"; GP=""; VT=""
+          [[ "$GOLDEN_PATH" != "true" ]] || { GP="golden-paths/$DOMINIO-$STACK"; VT="golden-paths/_vars/$DOMINIO.yml"; }
+          { echo "repository=$REPO"; echo "golden-path=$GP"; echo "vars-template=$VT"; } >> "$GITHUB_OUTPUT"
 
       - name: Resolver vertical / squad o team
         id: owner
@@ -167,7 +167,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: ${{ needs.authorize.outputs.golden-path }}
+          sparse-checkout: |
+            ${{ needs.authorize.outputs.golden-path }}
+            golden-paths/_vars
 
       - name: Golden path
         id: gp
@@ -293,6 +295,17 @@ jobs:
           dominio: ${{ inputs.dominio }}
           requester: ${{ needs.authorize.outputs.requester }}
 
+      - name: Variables del repo (PR en platform-selfservice)
+        if: ${{ !inputs.dry-run && steps.repo.outputs.created == 'true' && needs.authorize.outputs.vars-template != '' }}
+        id: repo-vars
+        uses: cvch29/platform-actions/self-service/github-repo-vars-register@main
+        with:
+          token: ${{ steps.token.outputs.token }}
+          repository: ${{ needs.authorize.outputs.repository }}
+          template: ${{ needs.authorize.outputs.vars-template }}
+          vars-repository: ${{ github.repository }}
+          requester: ${{ needs.authorize.outputs.requester }}
+
       - name: Próximos pasos
         if: ${{ !inputs.dry-run }}
         env:
@@ -300,6 +313,7 @@ jobs:
           DOMINIO: ${{ inputs.dominio }}
           REQUESTER: ${{ needs.authorize.outputs.requester }}
           CONFIG_PR: ${{ steps.platform-config.outputs.url }}
+          VARS_PR: ${{ steps.repo-vars.outputs.url }}
         run: |
           {
             echo "### Repositorio listo: $URL"
@@ -307,6 +321,7 @@ jobs:
             echo
             echo "- Habilitar el repo en los secrets/vars de organización de la plataforma (\"selected repositories\")."
             [[ -z "$CONFIG_PR" ]] || echo "- Completar variables y secretos de plataforma en \`apps/<repo>.yml\` (env-vars, secrets-hv, secrets-kv): $CONFIG_PR"
+            [[ -z "$VARS_PR" ]] || echo "- Reemplazar los valores \`*-default-*\` (clúster AKS) en \`vars/<repo>/repo.yml\`, mergear y ejecutar \`github-repo-vars\` con \`mode: apply\`: $VARS_PR"
             case "$DOMINIO" in
               backend-ms)  echo "- Registrar el servicio en platform-gitops-aks: \`envs/<env>/<servicio>/{app.yml,values.yml}\` y su namespace en el AppProject." ;;
               backend-fun) echo "- Crear las Function Apps \`func-<servicio>-{dev,qa,prod}\` (slot \`staging\` en prod) y sus federated credentials." ;;

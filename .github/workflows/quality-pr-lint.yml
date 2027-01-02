@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       runner:
-        description: "Runner Linux (output runner de shared-validation)."
+        description: "Runner del tipo quality (variables RUNNER_QUALITY_<AMBIENTE>, RUNNER_QUALITY o RUNNER_DEFAULT)."
         type: string
         required: false
         default: "ubuntu-24.04"

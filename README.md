@@ -62,7 +62,7 @@ workflow-prod.yml     manual, release-tag vX.Y.Z (o "Use workflow from" = el tag
 
 ### `validation` (`shared-validation.yml`)
 
-Un solo job, el único que lee `vars.*` y comprueba secretos. Recibe `workflow` (`pr | dev | qa | prod | rollback | feat`; `qa` es el release candidate; `feat` solo mobile, por `workflow_dispatch` desde `feat/*`, `feature/*` o `fix/*`), el `dominio` que atiende el orquestador (`backend-ms | backend-fun | backend-api | mobile | library`), `service-name` y, según la etapa, `environment`/`reason` (rollback), `environment` (feat: `dev | qa`) o `release-tag`/`require-merged-to` (prod).
+Un solo job, el único que lee `vars.*` y comprueba secretos. Recibe `workflow` (`pr | dev | qa | prod | rollback | feat`; `qa` es el release candidate; `feat` solo mobile, por `workflow_dispatch` desde `feat/*`, `feature/*` o `fix/*`), el `dominio` que atiende el orquestador (`backend-ms | backend-fun | backend-api | mobile | library`), `service-name` (obligatorio en todos los orquestadores: lo envía el caller con el nombre del repo; los jobs lo usan directo desde `inputs.service-name`) y, según la etapa, `environment`/`reason` (rollback), `environment` (feat: `dev | qa`) o `release-tag`/`require-merged-to` (prod).
 
 | Paso | Qué valida / resuelve |
 |---|---|
@@ -70,7 +70,7 @@ Un solo job, el único que lee `vars.*` y comprueba secretos. Recibe `workflow` 
 | Contexto | Evento y rama por etapa (`main` en dev; `release/X.Y.Z` en qa), stack válido para el dominio → **ambiente** (`dev`, `qa`, `prod` o el del rollback), etiqueta `pr-N \| nightly-N \| manual-N`, versión esperada y hotfix (`release/X.Y.Z` con Z mayor que 0) |
 | Configuración | Un step común y uno por dominio, que corre solo si el dominio del repo lo necesita (ver *Configuración por dominio*). Los secretos faltantes se avisan con un warning, por ahora no bloqueante |
 | Extensiones YAML | Todos los dominios y etapas: falla si hay archivos `*.yaml` en `helm/`, `api/`, `apim/` o `e2e/`, con el archivo y el nombre `.yml` que debe tener. Plataforma solo lee `.yml` ahí (`helm/values-<env>.yml`, `api/openapi.yml`, `apim/api.yml`, `e2e/e2e.yml`): un `.yaml` se ignoraría sin avisar |
-| Perfil del servicio | Backend (`backend-ms`, `backend-fun`): `shared/service-profile` detecta el framework desde el repo (Spring Boot, Quarkus, o la convención de Node.js y Go), lee `application.properties` o `.yml` y publica `framework`, `readiness-path`, `liveness-path`, `openapi-path`, `port-env` y `openapi-file` como outputs del workflow. Es la fuente única para las piezas que necesitan esas rutas (por ahora solo se publica; los consumidores migran en una fase siguiente) |
+| Perfil del servicio | Backend (`backend-ms`, `backend-fun`): `shared/service-profile` detecta el framework desde el repo (Spring Boot, Quarkus, o la convención de Node.js y Go), lee `application.properties` o `.yml` y publica `openapi-path` y `openapi-file` como outputs del workflow, que usa `security-dast`. Las rutas de readiness y liveness no salen de aquí: las define el chart (`health.readiness`, `health.liveness` en los values) y los jobs las leen del workload desplegado (`deploy-checks`, smoke, caos) o de la Web App (health check en App Service) |
 | Ejecutor | `shared/actor-validate`: push → permiso write/maintain/admin; `workflow_dispatch`, prod y rollback → miembro de un equipo de la vertical dueña (`<vertical>-dev`, `-dev-lt` o `-qa`, desde la custom property `cp_vertical`), de `PLATFORM_OPERATOR_TEAM` (`operator-glb`) o de `PLATFORM_ADMIN_TEAM` (`devsecops-glb`); bots solo de `PIPELINE_TRUSTED_BOTS` o el de la App de pipelines (cherry-pick directo, merges automáticos), y nunca en prod/rollback; `schedule` = sistema |
 | Environments | Existe el GitHub Environment destino (release: `qa`, `release-approval` y, si hay excepción de seguridad, `security-approval`; prod: `prod` y `prod-approval`) |
 | Cambios | PR y dev: app / CI / docs (`changed-files`); dev sin cambios de app no construye |
@@ -83,16 +83,11 @@ La configuración del job `validation` está separada en steps: uno común y uno
 
 | Step | Corre en | Variables y secretos | Outputs |
 |---|---|---|---|
-| `Check secrets and vars` (`cfg`) | Todos | `SONAR_HOST_URL`, `PLATFORM_APP_CLIENT_ID`, `PLATFORM_TESTING_REF`, `PLATFORM_CHAOS_REF` · `SONAR_HOST_URL` es obligatoria en pr y qa (salvo `backend-api`) · comprueba `GH_TOKEN`, `SONAR_TOKEN` (pr) y, según `SECRETS_PROVIDER`, Vault (`VAULT_URL`, `*_VAULT_ROLE_ID`, `*_VAULT_SECRET_ID`) o Azure OIDC (`AZURE_TENANT_ID` y, en `backend-*`, `AZURE_SUBSCRIPTION_ID_NONPROD`, `AZURE_CLIENT_ID_CI` salvo `backend-api`, `AZURE_CLIENT_ID_DEV`, `AZURE_CLIENT_ID_QA`) | `service-name`, `runner`, `macos-runner`, `sonar-host-url`, `sonar-project-key`, `platform-client-id`, `testing-ref`, `chaos-ref` |
-| `Config · AKS` (`cfg-aks`) | `backend-ms`, `backend-fun` | `AKS_RESOURCE_GROUP_*`, `AKS_CLUSTER_NAME_*` (`DEV`, `QA`, `PROD`). `backend-fun` los usa para las pruebas de carga en qa. Sin default: si faltan, `aks-connect` falla indicando qué variables crear | `aks-resource-group`, `aks-cluster-name` (del ambiente destino) y los de cada ambiente (`-dev`, `-qa`, `-prod`) |
-| `Config · backend-ms` (`cfg-ms`) | `backend-ms` | `ACR_LOGIN_SERVER` (obligatoria salvo en pr, sin valor por defecto), `ACR_LOGIN_SERVER_PROD` (en prod, si existe), `PLATFORM_CHARTS_REF` | `registry`, `platform-charts-ref` |
-| `Config · backend-fun` (`cfg-fun`) | `backend-fun` | `FUNC_RESOURCE_GROUP_*` (obligatoria para el ambiente destino) | `func-resource-group` (del ambiente destino) y los de cada ambiente |
-| `Config · backend-api` (`cfg-api`) | `backend-api` | `APIM_RESOURCE_GROUP`, `APIM_NAME_PREFIX` (obligatorias salvo en pr) | `apim-resource-group`, `apim-name-prefix` |
-| `Config · mobile` (`cfg-mobile`) | `mobile` | `GCP_WIF_PROVIDER`, `GCP_FIREBASE_SERVICE_ACCOUNT`, `DYNATRACE_URL`, `DYNATRACE_DSSCLIENT_URL`, `DYNATRACE_DSSCLIENT_SHA256` | `gcp-wif-provider`, `gcp-service-account`, `dynatrace-url`, `dynatrace-dssclient-url`, `dynatrace-dssclient-sha256` |
+| `Check secrets and vars` (`cfg`) | Todos | Valida `service-name` · comprueba `GH_TOKEN` y, según `SECRETS_PROVIDER`, Vault (`VAULT_URL`, `*_VAULT_ROLE_ID`, `*_VAULT_SECRET_ID`) o Azure OIDC (`AZURE_TENANT_ID` y, en `backend-*`, `AZURE_SUBSCRIPTION_ID_NONPROD`, `AZURE_CLIENT_ID_CI` salvo `backend-api`, `AZURE_CLIENT_ID_DEV`, `AZURE_CLIENT_ID_QA`) | `sonar-project-key` |
 
-Los outputs del job conservan sus nombres (`needs.validation.outputs.registry`, `aks-cluster-name`…): los orquestadores no cambian. En un dominio que no usa un valor, su output queda vacío.
+En un dominio que no usa un valor, su output queda vacío.
 
-Para agregar una variable de un dominio, se agrega en el `env:` de su step y en el bloque `outputs` del job apuntando a ese step (`steps.cfg-<dominio>.outputs.<nombre>`). Una variable que usan varios dominios va en el step común o en uno compartido como `Config · AKS`.
+Para agregar una variable de un dominio, se agrega en el `env:` de su step y en el bloque `outputs` del job apuntando a ese step (`steps.cfg-<dominio>.outputs.<nombre>`). Una variable que usan varios dominios va en el step común. Las que solo usa un job reutilizable no pasan por `validation`: el orquestador las pasa directo desde `vars` y las valida el job que las usa. Así van `AKS_RESOURCE_GROUP_<ENV>` y `AKS_CLUSTER_NAME_<ENV>` (`aks-connect`), `ACR_LOGIN_SERVER` y `ACR_LOGIN_SERVER_PROD` (build y deploy de backend-ms; en prod, la de prod si existe), `FUNC_RESOURCE_GROUP_<ENV>` (`backend-fun-deploy`), `APIM_RESOURCE_GROUP` y `APIM_NAME_PREFIX` (deploy y publicación de backend-api), `DYNATRACE_URL`, `DYNATRACE_DSSCLIENT_URL`, `DYNATRACE_DSSCLIENT_SHA256`, `DYNATRACE_APP_ID`, `FIREBASE_APP_ID_<ANDROID|IOS>`, `GCP_WIF_PROVIDER` y `GCP_FIREBASE_SERVICE_ACCOUNT` (distribución móvil), `PLATFORM_APP_CLIENT_ID` (Client ID de la GitHub App de plataforma), `PLATFORM_CHARTS_REF`, `PLATFORM_TESTING_REF` y `PLATFORM_CHAOS_REF` (ref de platform-testing-automation y platform-chaos-engineering, `main` si no existen) y `SONAR_HOST_URL` con el secreto `SONAR_TOKEN` (los valida `sonar-scan`; la clave del proyecto es `<org>_<nombre del repositorio>`, la calcula `validation` (output `sonar-project-key`) y no depende de `service-name`). Los valores de ejemplo del golden path (`aks-default-*`, `rg-aks-default-*`, `rg-func-default-*`) se rechazan.
 
 Cambiar Sonar o el registro de artefactos (`ARTIFACT_*`) para toda la organización = cambiar una variable de org.
 
@@ -203,7 +198,7 @@ Cada publicación crea una **revisión** nueva de la API con el contrato, el bac
 
 Después de publicar, `backend-api-deploy` corre un **smoke** sin credenciales contra el gateway (input `smoke`, activo por defecto): llama a las operaciones GET sin parámetros de ruta y falla con 404 (la ruta no quedó publicada) o 5xx; si la API exige suscripción espera 401. En qa es el gate antes del sign-off. Si el runner no alcanza el gateway, desactívalo con `smoke: false` en el caller. La regresión funcional (Karate) y el DAST no aplican por ahora: Karate está desactivado en todas las familias y ZAP escanearía el gateway compartido completo.
 
-Requisitos: la instancia y los productos de `api.yml` en cada ambiente; los named values que usen las políticas (la base de plataforma usa `{{tenant-id}}` y `{{api-audience}}`); environments `dev`, `qa`, `release-approval`, `prod` y `prod-approval`; y una identidad con **API Management Service Contributor** sobre la instancia: `AZURE_CLIENT_ID_DEV` y `AZURE_CLIENT_ID_QA` (secretos de organización, con `AZURE_SUBSCRIPTION_ID_NONPROD`) y `AZURE_CLIENT_ID` / `AZURE_SUBSCRIPTION_ID` en el environment `prod`. El runner (`RUNNER_LINUX`) debe llegar a `management.azure.com`; el gateway puede ser interno.
+Requisitos: la instancia y los productos de `api.yml` en cada ambiente; los named values que usen las políticas (la base de plataforma usa `{{tenant-id}}` y `{{api-audience}}`); environments `dev`, `qa`, `release-approval`, `prod` y `prod-approval`; y una identidad con **API Management Service Contributor** sobre la instancia: `AZURE_CLIENT_ID_DEV` y `AZURE_CLIENT_ID_QA` (secretos de organización, con `AZURE_SUBSCRIPTION_ID_NONPROD`) y `AZURE_CLIENT_ID` / `AZURE_SUBSCRIPTION_ID` en el environment `prod`. El runner de deploy (`RUNNER_DEPLOY*`) debe llegar a `management.azure.com`; el gateway puede ser interno.
 
 ## Workflows de dominio
 
@@ -222,7 +217,7 @@ Requisitos: la instancia y los productos de `api.yml` en cada ambiente; los name
 | | `security-mobile-android.yml` · `security-mobile-ios.yml` · `security-mobile-react-native.yml` | CodeQL compilando el nativo (Gradle `gradle-task` / Xcode) + mobsfscan + SCA. Android: el árbol de dependencias de Gradle se envía al Dependency Graph (`gradle/actions/dependency-submission`) para que Dependency Review lo reconozca (el job `security` del orquestador y el `workflow-pr.yml` del repo necesitan `contents: write`) |
 | | `security-library.yml` | CodeQL (maven: Maven · gradle: wrapper · npm: sin compilar) + Dependency Review + Trivy SCA |
 | | CodeQL (todos) | Archivo de análisis de plataforma por dominio y tecnología (`platform-actions/security/codeql-config/<dominio>/<tecnología>/`): `workflow-pr.yml` en el PR y `analysis.yml` en el nocturno / manual |
-| | `security-dast.yml` | DAST según `DAST_ENGINE` del repo: ZAP, Fortify ScanCentral DAST (espera el escaneo; resultados y política en SSC) o Fortify on Demand DAST Automated (asíncrono). Sin `DAST_ENGINE` no escanea. En qa escanea la URL `qa-base-url`. Con `target-mode: port-forward` (solo ZAP API scan; hoy ningún orquestador lo usa porque el DAST de dev está desactivado) hace port-forward al Service en `sonar-01` y escanea `http://127.0.0.1` con el OpenAPI del servicio (ruta del perfil del servicio; si no lo publica, el archivo del repo). Inputs `zap-max-minutes` (20) y `zap-threads` (2) para el API scan |
+| | `security-dast.yml` | DAST según `DAST_ENGINE` del repo: ZAP, Fortify ScanCentral DAST (espera el escaneo; resultados y política en SSC) o Fortify on Demand DAST Automated (asíncrono). Sin `DAST_ENGINE` no escanea. En qa escanea la URL `qa-base-url`. Con `target-mode: port-forward` (solo ZAP API scan; hoy ningún orquestador lo usa porque el DAST de dev está desactivado) hace port-forward al Service en el runner `SECURITY` (variables `RUNNER_SECURITY*`) y escanea `http://127.0.0.1` con el OpenAPI del servicio (ruta del perfil del servicio; si no lo publica, el archivo del repo). Inputs `zap-max-minutes` (20) y `zap-threads` (2) para el API scan |
 | library | `library-build.yml` · `library-publish.yml` | **build** (sin environment, `contents: read`): fija la versión, empaqueta sin pruebas y sube el paquete como artefacto `library-<versión>` del run (maven: `deploy` a un repositorio local · gradle/android: `-Pversion` + init script con el repo `PlatformStage` · npm: `npm pack` · ios: XCFramework zip). `workflow: dev \| qa \| prod`; prod compila desde el tag certificado. **publish** (`workflow: qa \| prod` = environment, `packages: write`): descarga ese artefacto y sube los mismos bytes con `domains/library/publish` a GitHub Packages o Nexus (`vars.ARTIFACT_PUBLISH`; ios: raw + podspec/SPM). qa `X.Y.Z-rc.N` (npm dist-tag `rc`) · prod `X.Y.Z` (`latest`). Idempotente (versión ya publicada = no re-sube; publicada en parte = falla). npm en GitHub Packages: el `name` debe ser `@<owner>/…` |
 | backend-ms | `backend-ms-aks-build.yml` · `backend-ms-ocp-build.yml` | Solo dev / release: job `build` único · `stack: java \| nodejs \| golang` · runtime (sin pruebas: ya corrieron en `quality-backend-ms`) → Helm `values-<env>` + Kyverno + Hadolint + Trivy config → imagen runtime + Trivy → push + SBOM + firma |
 | | `backend-ms-appservice-deploy.yml` | App Service: usa el mismo `backend-ms-aks-build` con `helm-checks: false` (sin charts). Despliega la imagen en la Web App `app-<servicio>-<env>` del resource group `APPSERVICE_RESOURCE_GROUP_<DEV\|QA\|PROD>` (dev/qa directo; prod en el slot `staging`), espera la ruta de readiness, corre el smoke (Karate y colección Newman si existe) y en prod hace swap verificando `APP_VERSION`. Rollback: con `target-version` redespliega ese tag; en prod sin `target-version` hace swap inmediato con la versión anterior que quedó en `staging` |
@@ -247,6 +242,7 @@ Requisitos: la instancia y los productos de `api.yml` en cada ambiente; los name
 | infraestructura | `platform-infra-stack.yml` | Plan o apply de una unidad de Terragrunt en un ambiente, para `platform-infrastructure`: plan de solo lectura + políticas OPA + Checkov + costo → aprobación `infra-<env>` → apply solo si el plan no cambió |
 | | `platform-terraform-ci.yml` · `platform-tag-release.yml` | CI de repos de Terraform (validate, tests, TFLint, Trivy, Checkov, Terragrunt, terraform-docs) · versión de un repo de plataforma: tag `vX.Y.Z` + Release |
 | imágenes de runner | `platform-runner-image.yml` | Construye, prueba y escanea una imagen de `platform-runner-images`; con `publish`, la sube al ACR firmada y con SBOM |
+| imágenes base | `platform-base-image.yml` | Construye, prueba y escanea una imagen de `platform-base-images` (imágenes base de las apps con la CA corporativa); con `publish`, la sube al ACR firmada y con SBOM |
 | | `platform-terraform-test.yml` | Terratest en una suscripción de pruebas: despliega, comprueba y destruye |
 
 ### Variables y secretos de las apps (`env-vars/`, `secrets-hv/`, `secrets-kv/`)
@@ -265,35 +261,40 @@ Por plataforma hay un archivo base (`mobile-android.yml`, `mobile-ios.yml`) y, p
 
 Requisitos: **hv** → variables `VAULT_URL`, `VAULT_PREFIX` y un AppRole por clave y ambiente, cada uno con una política de Vault que solo lea sus rutas: secretos de organización `<DEV|QA|PROD>_<clave>_VAULT_ROLE_ID` / `_VAULT_SECRET_ID` (dev, release y prod). La clave de cada repo sale del catálogo [`config/vault-approles.yml`](#catálogo-de-approles-de-vault); `validation` la resuelve (output `vault-key`) y falla si ninguna regla aplica o si es ambigua; los orquestadores piden el secreto con `secrets[format('DEV_{0}_VAULT_ROLE_ID', …)]`. Cada secreto va con visibilidad *selected repositories* limitada a los repos de su clave (lo mantiene `github-org-vault-secrets` de platform-selfservice), así un repo no puede leer el AppRole de otro; **kv** → secretos `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` de una identidad con *Key Vault Secrets User*. La App de plataforma necesita *Contents: read* sobre `platform-workflows`.
 
-### Catálogo de runners
+### Runners por tipo de job
 
-`config/runners.yml` decide en qué runner corren los jobs de cada repo. `validation` corre siempre en `ubuntu-24.04`, resuelve el catálogo y publica los outputs `runner` (Linux) y `macos-runner`, que usan los jobs siguientes. Reemplaza a las variables `RUNNER_LINUX` y `MACOS_RUNNER`. Cambios por PR con revisión de DevSecOps.
+Cada job del orquestador recibe su runner desde variables del repo o de la organización, según el tipo de job y el ambiente. El orquestador evalúa las variables cuando arranca cada job, así que un cambio de runner se aplica al relanzar solo el job que falló, sin volver a correr `validation`. `validation` corre siempre en `ubuntu-24.04`. Reemplaza a `RUNNER_LINUX` y `MACOS_RUNNER`.
 
-El valor es el label del runner: con ARC, el nombre del scale set (por convención `rg-<clave>-<dominio>-<ambiente>`).
+| Tipo | Jobs |
+|---|---|
+| `DEFAULT` | Jobs de control del orquestador (gates, resolve, PR gate) y el valor que heredan los demás tipos Linux |
+| `BUILD` | Build y empaquetado (`backend-ms-*-build`, `backend-fun-build`, `library-build`, `mobile-android-package`, `mobile-react-native-android-package`) |
+| `QUALITY` | Pruebas unitarias, Sonar y lint (`quality-*`) |
+| `SECURITY` | SAST, SCA, secretos, imagen y DAST (`security-*`, incluido `security-dast`) |
+| `TEST` | Pruebas sobre el ambiente desplegado: regresión y performance (`testing-*`) y caos (`chaos-*`) |
+| `DEPLOY` | Despliegue, publicación y distribución (`deploy-config-backend-ms`, `backend-ms-aks-deploy`, `backend-ms-appservice-deploy`, `backend-ms-ocp-deploy`, `backend-fun-deploy`, `backend-api-deploy`, `library-publish`, `mobile-*-distribute`) |
+| `MACOS` | Jobs de iOS (build, quality, security y distribución); ARC solo crea runners Linux |
+
+Orden de búsqueda para un job de tipo `<TIPO>` en el ambiente `<AMBIENTE>` (`DEV`, `QA` o `PROD`; el PR y feat usan `DEV`, el rollback el ambiente que elige):
+
+1. `RUNNER_<TIPO>_<AMBIENTE>`
+2. `RUNNER_<TIPO>`
+3. `RUNNER_DEFAULT_<AMBIENTE>`
+4. `RUNNER_DEFAULT`
+5. `ubuntu-24.04`
+
+`MACOS` no hereda de `DEFAULT`: `RUNNER_MACOS_<AMBIENTE>`, `RUNNER_MACOS` y `macos-15`. Las variables del repo ganan a las de la organización, así que la organización puede fijar el valor base (por ejemplo `RUNNER_DEFAULT`) y cada repo solo lo que cambia. Las del repo se cargan desde platform-selfservice: las comunes de una vertical (y de un dominio dentro de ella) en `vars/_verticales/<cp_vertical>/repo.yml` y `vars/_verticales/<cp_vertical>/<dominio>/repo.yml`, y las propias en `vars/<repo>/repo.yml`, que ganan. El valor es el label del runner: con ARC, el nombre del scale set (por convención `rg-<clave>-<dominio>-<ambiente>`).
 
 ```yaml
-defaults:
-  linux: ubuntu-24.04
-  macos: macos-15
-
-rules:
-  - match:
-      cp_vertical: tribu-canales-digitales
-      dominio: mobile
-      environment: dev
-    linux: rg-cd-mobile-dev
-  - match:
-      cp_vertical: tribu-canales-digitales
-      dominio: backend-ms
-      environment: prod
-    linux: rg-cd-backend-prod
-
-repos:
-  lib-commons-android:
-    linux: rg-cd-nexus
+# vars/_verticales/tribu-canales-digitales/backend-ms/repo.yml
+RUNNER_DEFAULT_DEV: rg-cd-backend-dev
+RUNNER_DEFAULT_QA: rg-cd-backend-qa
+RUNNER_DEFAULT_PROD: rg-cd-backend-prod
+RUNNER_DEPLOY_PROD: rg-cd-backend-deploy-prod
+RUNNER_TEST: rg-cd-backend-dev
 ```
 
-Resolución por tipo de runner (`linux`, `macos`): primero la excepción en `repos`; si no, la regla que define ese tipo y cuyo `match` cumple más propiedades; si no, `defaults`. En `match` valen las custom properties del repo y además `dominio` (prefijo del nombre: `backend-ms`, `backend-fun`, `backend-api`, `mobile`, `library`), `environment` (`dev` \| `qa` \| `prod`; el PR usa `dev`) y `workflow` (`pr` \| `dev` \| `qa` \| `prod` \| `rollback` \| `feat`). Dos reglas igual de específicas con runners distintos hacen fallar `validation`. iOS sigue en macOS (`macos`): ARC solo crea runners Linux. Los jobs con runner fijo (`sonar-01`) no cambian.
+Un label que no existe deja el job en cola esperando un runner. Solo quedan en `ubuntu-24.04` fijo `validation` y los jobs de plataforma que no dependen del repo (`platform-change`, `platform-release-*`, `platform-security-gate`, `shared-cherry-pick`). Los jobs que necesitan llegar al clúster (deploy en AKS, regresión, performance, caos y DAST por port-forward) usan el runner de su tipo: la variable debe apuntar a un runner con acceso a la red del AKS.
 
 ### Catálogo de AppRoles de Vault
 
@@ -316,7 +317,7 @@ repos:
   ms-legacy-pagos: UR
 ```
 
-Resolución: primero la excepción por nombre en `repos`; si no, la regla cuyo `match` cumple más custom properties (en el ejemplo, el squad `cash` usa `CDCASH` y el resto de canales digitales `CD`). Si ninguna regla aplica, o dos reglas igual de específicas dan claves distintas, `validation` falla con el motivo; no hay clave por defecto. Claves: mayúsculas y dígitos, 1-10.
+Resolución: primero la excepción por nombre en `repos`; si no, la regla cuyo `match` cumple más custom properties (en el ejemplo, el squad `cash` usa `CDCASH` y el resto de canales digitales `CD`). Una clave por squad o team lleva también `cp_vertical` en el `match` (como `CDCASH`): así tiene dos propiedades y gana a la de la vertical; con solo `cp_squad` o `cp_team` empataría con la de la vertical y `validation` fallaría por ambigüedad. Si ninguna regla aplica, o dos reglas igual de específicas dan claves distintas, `validation` falla con el motivo; no hay clave por defecto. Claves: mayúsculas y dígitos, 1-10.
 
 ### Versión certificada (tag final) y GitHub Release
 

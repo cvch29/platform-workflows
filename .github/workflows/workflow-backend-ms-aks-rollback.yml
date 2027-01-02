@@ -17,10 +17,9 @@ on:
         type: string
         required: true
       service-name:
-        description: "Nombre del servicio (vacío = repositorio)."
+        description: "Nombre del servicio: el nombre del repositorio (ej. ms-payments)."
         type: string
-        required: false
-        default: ""
+        required: true
       namespace:
         description: "Namespace en AKS."
         type: string
@@ -58,7 +57,7 @@ jobs:
   resolve:
     name: Resolve version
     needs: validation
-    runs-on: ${{ needs.validation.outputs.runner }}
+    runs-on: ${{ (inputs.environment == 'prod' && vars.RUNNER_DEFAULT_PROD) || (inputs.environment == 'qa' && vars.RUNNER_DEFAULT_QA) || (inputs.environment == 'dev' && vars.RUNNER_DEFAULT_DEV) || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -70,7 +69,7 @@ jobs:
       #   id: token
       #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
       #   with:
-      #     client-id: ${{ needs.validation.outputs.platform-client-id }}
+      #     client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
       #     private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       #     owner: ${{ github.repository_owner }}
       #     repositories: platform-gitops-aks,${{ github.event.repository.name }}
@@ -99,7 +98,7 @@ jobs:
         with:
           gitops-path: platform-gitops-aks
           environment: ${{ inputs.environment }}
-          service-name: ${{ needs.validation.outputs.service-name }}
+          service-name: ${{ inputs.service-name }}
           target-version: ${{ inputs.target-version }}
           github-token: ${{ steps.token.outputs.token }}
 
@@ -115,7 +114,7 @@ jobs:
     steps:
       - name: Approved
         env:
-          WHAT: rollback ${{ inputs.environment }} ${{ needs.validation.outputs.service-name }} ${{ needs.resolve.outputs.target-tag }}
+          WHAT: rollback ${{ inputs.environment }} ${{ inputs.service-name }} ${{ needs.resolve.outputs.target-tag }}
         run: |
           echo "### Aprobado · $WHAT" >> "$GITHUB_STEP_SUMMARY"
           printf '\033[32m[OK]\033[0m   %s\n' "Aprobado · $WHAT"
@@ -128,24 +127,22 @@ jobs:
       id-token: write
     uses: cvch29/platform-workflows/.github/workflows/backend-ms-aks-deploy.yml@main
     with:
+      runner: ${{ (inputs.environment == 'prod' && vars.RUNNER_DEPLOY_PROD) || (inputs.environment == 'qa' && vars.RUNNER_DEPLOY_QA) || (inputs.environment == 'dev' && vars.RUNNER_DEPLOY_DEV) || vars.RUNNER_DEPLOY || (inputs.environment == 'prod' && vars.RUNNER_DEFAULT_PROD) || (inputs.environment == 'qa' && vars.RUNNER_DEFAULT_QA) || (inputs.environment == 'dev' && vars.RUNNER_DEFAULT_DEV) || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
       secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}
       app-config: ${{ github.event.repository.name }}
       environment: ${{ inputs.environment }}
       change-type: rollback
-      service-name: ${{ needs.validation.outputs.service-name }}
+      service-name: ${{ inputs.service-name }}
       namespace: ${{ inputs.namespace }}
       service-port: ${{ inputs.service-port }}
       image-tag: ${{ needs.resolve.outputs.target-tag }}
       source-revision: ${{ needs.resolve.outputs.source-revision }}
       test-suite: ${{ inputs.test-suite }}
-      framework: ${{ needs.validation.outputs.framework }}
-      readiness-path: ${{ needs.validation.outputs.readiness-path }}
-      liveness-path: ${{ needs.validation.outputs.liveness-path }}
-      aks-resource-group: ${{ needs.validation.outputs.aks-resource-group }}
-      aks-cluster-name: ${{ needs.validation.outputs.aks-cluster-name }}
-      registry: ${{ needs.validation.outputs.registry }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
-      testing-ref: ${{ needs.validation.outputs.testing-ref }}
+      aks-resource-group: ${{ inputs.environment == 'prod' && vars.AKS_RESOURCE_GROUP_PROD || (inputs.environment == 'qa' && vars.AKS_RESOURCE_GROUP_QA || vars.AKS_RESOURCE_GROUP_DEV) }}
+      aks-cluster-name: ${{ inputs.environment == 'prod' && vars.AKS_CLUSTER_NAME_PROD || (inputs.environment == 'qa' && vars.AKS_CLUSTER_NAME_QA || vars.AKS_CLUSTER_NAME_DEV) }}
+      registry: ${{ inputs.environment == 'prod' && vars.ACR_LOGIN_SERVER_PROD || vars.ACR_LOGIN_SERVER }}
+      platform-client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
+      testing-ref: ${{ vars.PLATFORM_TESTING_REF || 'main' }}
     secrets:
       VAULT_ROLE_ID: ${{ secrets[format('{0}_{1}_VAULT_ROLE_ID', inputs.environment == 'prod' && 'PROD' || (inputs.environment == 'qa' && 'QA' || 'DEV'), needs.validation.outputs.vault-key)] }}
       VAULT_SECRET_ID: ${{ secrets[format('{0}_{1}_VAULT_SECRET_ID', inputs.environment == 'prod' && 'PROD' || (inputs.environment == 'qa' && 'QA' || 'DEV'), needs.validation.outputs.vault-key)] }}

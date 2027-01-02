@@ -3,6 +3,11 @@ name: security-mobile-react-native
 on:
   workflow_call:
     inputs:
+      runner:
+        description: "Runner del tipo security (variables RUNNER_SECURITY_<AMBIENTE>, RUNNER_SECURITY o RUNNER_DEFAULT)."
+        type: string
+        required: false
+        default: "ubuntu-24.04"
       android-native:
         description: "Analizar también el código Android nativo (expo prebuild + Gradle + CodeQL java-kotlin)."
         type: boolean
@@ -50,7 +55,7 @@ permissions:
 jobs:
   sast:
     name: SAST · js-ts
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.runner }}
     outputs:
       high-alerts: ${{ steps.codeql.outputs.high-alerts }}
     timeout-minutes: 45
@@ -98,7 +103,7 @@ jobs:
   sast-android:
     name: SAST · android nativo
     if: inputs.android-native
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.runner }}
     outputs:
       high-alerts: ${{ steps.codeql.outputs.high-alerts }}
     timeout-minutes: 60
@@ -165,7 +170,7 @@ jobs:
 
   mobile-sast:
     name: Mobile SAST
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
     permissions:
       contents: read
@@ -205,7 +210,7 @@ jobs:
 
   sca:
     name: SCA
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.runner }}
     outputs:
       findings: ${{ steps.sca.outputs.findings }}
     timeout-minutes: 15

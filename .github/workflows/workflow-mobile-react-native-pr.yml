@@ -9,10 +9,9 @@ on:
         required: false
         default: ""
       service-name:
-        description: "Nombre del servicio (vacío = nombre del repositorio)."
+        description: "Nombre del servicio: el nombre del repositorio (ej. ms-payments)."
         type: string
-        required: false
-        default: ""
+        required: true
       ticket-pattern:
         description: "Regex del ticket exigido en título o rama (vacío = no exigir)."
         type: string
@@ -56,7 +55,7 @@ jobs:
       pull-requests: write
     uses: cvch29/platform-workflows/.github/workflows/quality-pr-lint.yml@main
     with:
-      runner: ${{ needs.validation.outputs.runner }}
+      runner: ${{ vars.RUNNER_QUALITY_DEV || vars.RUNNER_QUALITY || vars.RUNNER_DEFAULT_DEV || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
       ticket-pattern: ${{ inputs.ticket-pattern }}
       max-changed-lines: ${{ inputs.max-changed-lines }}
       require-signed-commits: ${{ inputs.require-signed-commits }}
@@ -72,11 +71,11 @@ jobs:
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/quality-mobile-react-native.yml@main
     with:
-      runner: ${{ needs.validation.outputs.runner }}
+      runner: ${{ vars.RUNNER_QUALITY_DEV || vars.RUNNER_QUALITY || vars.RUNNER_DEFAULT_DEV || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
       build-task: ${{ inputs.build-task }}
-      sonar-host-url: ${{ needs.validation.outputs.sonar-host-url }}
+      sonar-host-url: ${{ vars.SONAR_HOST_URL }}
       sonar-project-key: ${{ needs.validation.outputs.sonar-project-key }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+      platform-client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
@@ -95,6 +94,8 @@ jobs:
       actions: read
       pull-requests: write
     uses: cvch29/platform-workflows/.github/workflows/security-mobile-react-native.yml@main
+    with:
+      runner: ${{ vars.RUNNER_SECURITY_DEV || vars.RUNNER_SECURITY || vars.RUNNER_DEFAULT_DEV || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
     secrets:
       ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
       ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
@@ -104,7 +105,7 @@ jobs:
     name: PR gate
     if: always()
     needs: [validation, pr-lint, quality, security]
-    runs-on: ${{ needs.validation.outputs.runner || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_DEFAULT_DEV || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
     timeout-minutes: 3
     permissions:
       contents: read
@@ -116,7 +117,7 @@ jobs:
         with:
           needs: ${{ toJSON(needs) }}
           app-changed: ${{ needs.validation.outputs.app }}
-          sonar-host-url: ${{ needs.validation.outputs.sonar-host-url }}
+          sonar-host-url: ${{ vars.SONAR_HOST_URL }}
           sonar-project-key: ${{ needs.validation.outputs.sonar-project-key }}
           github-token: ${{ github.token }}
           jobs: |

@@ -17,10 +17,9 @@ on:
         type: string
         required: true
       service-name:
-        description: "Nombre del servicio (vacío = repositorio)."
+        description: "Nombre del servicio: el nombre del repositorio (ej. ms-payments)."
         type: string
-        required: false
-        default: ""
+        required: true
       test-suite:
         description: "Carpetas de features Karate separadas por coma (vacío = service-name)."
         type: string
@@ -58,7 +57,7 @@ jobs:
     steps:
       - name: Approved
         env:
-          WHAT: rollback ${{ inputs.environment }} ${{ needs.validation.outputs.service-name }} ${{ inputs.target-version }}
+          WHAT: rollback ${{ inputs.environment }} ${{ inputs.service-name }} ${{ inputs.target-version }}
         run: |
           echo "### Aprobado · $WHAT" >> "$GITHUB_STEP_SUMMARY"
           printf '\033[32m[OK]\033[0m   %s\n' "Aprobado · $WHAT"
@@ -71,18 +70,17 @@ jobs:
       id-token: write
     uses: cvch29/platform-workflows/.github/workflows/backend-ms-appservice-deploy.yml@main
     with:
-      runner: ${{ needs.validation.outputs.runner }}
+      runner: ${{ (inputs.environment == 'prod' && vars.RUNNER_DEPLOY_PROD) || (inputs.environment == 'qa' && vars.RUNNER_DEPLOY_QA) || (inputs.environment == 'dev' && vars.RUNNER_DEPLOY_DEV) || vars.RUNNER_DEPLOY || (inputs.environment == 'prod' && vars.RUNNER_DEFAULT_PROD) || (inputs.environment == 'qa' && vars.RUNNER_DEFAULT_QA) || (inputs.environment == 'dev' && vars.RUNNER_DEFAULT_DEV) || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
       secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}
       app-config: ${{ github.event.repository.name }}
       environment: ${{ inputs.environment }}
       change-type: rollback
-      service-name: ${{ needs.validation.outputs.service-name }}
+      service-name: ${{ inputs.service-name }}
       image-tag: ${{ inputs.target-version }}
-      registry: ${{ needs.validation.outputs.registry }}
-      health-path: ${{ needs.validation.outputs.readiness-path }}
+      registry: ${{ inputs.environment == 'prod' && vars.ACR_LOGIN_SERVER_PROD || vars.ACR_LOGIN_SERVER }}
       test-suite: ${{ inputs.test-suite }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
-      testing-ref: ${{ needs.validation.outputs.testing-ref }}
+      platform-client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
+      testing-ref: ${{ vars.PLATFORM_TESTING_REF || 'main' }}
     secrets:
       VAULT_ROLE_ID: ${{ secrets[format('{0}_{1}_VAULT_ROLE_ID', inputs.environment == 'prod' && 'PROD' || (inputs.environment == 'qa' && 'QA' || 'DEV'), needs.validation.outputs.vault-key)] }}
       VAULT_SECRET_ID: ${{ secrets[format('{0}_{1}_VAULT_SECRET_ID', inputs.environment == 'prod' && 'PROD' || (inputs.environment == 'qa' && 'QA' || 'DEV'), needs.validation.outputs.vault-key)] }}

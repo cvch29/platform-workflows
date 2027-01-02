@@ -39,10 +39,9 @@ on:
         required: false
         default: "Tests"
       service-name:
-        description: "Nombre del servicio (vacío = nombre del repositorio)."
+        description: "Nombre del servicio: el nombre del repositorio (ej. ms-payments)."
         type: string
-        required: false
-        default: ""
+        required: true
       ticket-pattern:
         description: "Regex del ticket exigido en título o rama (vacío = no exigir)."
         type: string
@@ -85,7 +84,7 @@ jobs:
       pull-requests: write
     uses: cvch29/platform-workflows/.github/workflows/quality-pr-lint.yml@main
     with:
-      runner: ${{ needs.validation.outputs.runner }}
+      runner: ${{ vars.RUNNER_QUALITY_DEV || vars.RUNNER_QUALITY || vars.RUNNER_DEFAULT_DEV || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
       ticket-pattern: ${{ inputs.ticket-pattern }}
       max-changed-lines: ${{ inputs.max-changed-lines }}
       require-signed-commits: ${{ inputs.require-signed-commits }}
@@ -106,12 +105,12 @@ jobs:
       working-directory: ${{ inputs.working-directory }}
       java-version: ${{ inputs.java-version }}
       node-version: ${{ inputs.node-version }}
-      runner: ${{ needs.validation.outputs.runner }}
-      macos-runner: ${{ needs.validation.outputs.macos-runner }}
+      runner: ${{ vars.RUNNER_QUALITY_DEV || vars.RUNNER_QUALITY || vars.RUNNER_DEFAULT_DEV || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
+      macos-runner: ${{ vars.RUNNER_MACOS_DEV || vars.RUNNER_MACOS || 'macos-15' }}
       ios-scheme: ${{ inputs.ios-scheme }}
       ios-sources: ${{ inputs.ios-sources }}
       ios-tests: ${{ inputs.ios-tests }}
-      sonar-host-url: ${{ needs.validation.outputs.sonar-host-url }}
+      sonar-host-url: ${{ vars.SONAR_HOST_URL }}
       sonar-project-key: ${{ needs.validation.outputs.sonar-project-key }}
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
@@ -130,9 +129,10 @@ jobs:
       pull-requests: write
     uses: cvch29/platform-workflows/.github/workflows/security-library.yml@main
     with:
+      runner: ${{ vars.RUNNER_SECURITY_DEV || vars.RUNNER_SECURITY || vars.RUNNER_DEFAULT_DEV || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
       stack: ${{ needs.validation.outputs.stack }}
       ios-scheme: ${{ inputs.ios-scheme }}
-      macos-runner: ${{ needs.validation.outputs.macos-runner }}
+      macos-runner: ${{ vars.RUNNER_MACOS_DEV || vars.RUNNER_MACOS || 'macos-15' }}
     secrets:
       ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
       ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
@@ -142,7 +142,7 @@ jobs:
     name: PR gate
     if: always()
     needs: [validation, pr-lint, quality, security]
-    runs-on: ${{ needs.validation.outputs.runner || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_DEFAULT_DEV || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
     timeout-minutes: 3
     permissions:
       contents: read
@@ -154,7 +154,7 @@ jobs:
         with:
           needs: ${{ toJSON(needs) }}
           app-changed: ${{ needs.validation.outputs.app }}
-          sonar-host-url: ${{ needs.validation.outputs.sonar-host-url }}
+          sonar-host-url: ${{ vars.SONAR_HOST_URL }}
           sonar-project-key: ${{ needs.validation.outputs.sonar-project-key }}
           github-token: ${{ github.token }}
           jobs: |

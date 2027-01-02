@@ -104,7 +104,7 @@ jobs:
       sonar-dashboard-url: ${{ steps.sonar.outputs.sonar-dashboard-url || steps.sonar-android.outputs.sonar-dashboard-url || steps.sonar-ios.outputs.sonar-dashboard-url }}
       sonar-summary: ${{ steps.sonar.outputs.sonar-summary || steps.sonar-android.outputs.sonar-summary || steps.sonar-ios.outputs.sonar-summary }}
     # runs-on: ${{ inputs.stack == 'ios' && inputs.macos-runner || inputs.runner }}
-    runs-on: sonar-01
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 45
     permissions:
       contents: read
@@ -118,6 +118,7 @@ jobs:
           SONAR_HTTP: ${{ vars.SONAR_ALLOW_HTTP == 'true' }}
           SCHEME: ${{ inputs.ios-scheme }}
         run: |
+          [[ -n "$SONAR_URL" ]] || { echo "::error::Falta la variable SONAR_HOST_URL (URL https de SonarQube) en la organización o el repo"; exit 1; }
           [[ "$STACK" =~ ^(maven|gradle|npm|android|ios)$ ]] || { echo "::error::stack debe ser maven|gradle|npm|android|ios"; exit 1; }
           [[ -n "$SONAR_KEY" && ( "$SONAR_URL" =~ ^https:// || ( "$SONAR_HTTP" == "true" && "$SONAR_URL" =~ ^http:// ) ) ]] \
             || { echo "::error::sonar-host-url (https, o http con SONAR_ALLOW_HTTP=true) y sonar-project-key son obligatorios"; exit 1; }

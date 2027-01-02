@@ -3,6 +3,11 @@ name: chaos-backend-ms
 on:
   workflow_call:
     inputs:
+      runner:
+        description: "Runner del tipo test (variables RUNNER_TEST_<AMBIENTE>, RUNNER_TEST o RUNNER_DEFAULT)."
+        type: string
+        required: false
+        default: "ubuntu-24.04"
       environment:
         description: "Ambiente del AKS (dev | qa). Elige la configuración y los secretos del ambiente."
         type: string
@@ -22,10 +27,10 @@ on:
         required: false
         default: 8080
       probe-path:
-        description: "Endpoint HTTP que valida la disponibilidad durante el caos."
+        description: "Endpoint HTTP que valida la disponibilidad durante el caos (vacío = ruta del readiness del workload desplegado)."
         type: string
         required: false
-        default: "/actuator/health/readiness"
+        default: ""
       target-namespace:
         description: "Namespace del servicio bajo prueba."
         type: string
@@ -86,7 +91,7 @@ permissions:
 jobs:
   experiment:
     name: Chaos · ${{ matrix.experiment }}
-    runs-on: 'sonar-01'
+    runs-on: ${{ inputs.runner }}
     # runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -177,6 +182,20 @@ jobs:
           resource-group: ${{ inputs.aks-resource-group }}
           cluster-name: ${{ inputs.aks-cluster-name }}
 
+      - name: Probe path
+        id: probe
+        env:
+          WANT: ${{ inputs.probe-path }}
+          NS: ${{ inputs.target-namespace }}
+          SVC: ${{ inputs.service-name }}
+        run: |
+          Q='{.spec.template.spec.containers[0].readinessProbe.httpGet.path}'
+          P="$WANT"
+          [[ -n "$P" ]] || P=$(kubectl -n "$NS" get rollout "$SVC" -o jsonpath="$Q" 2>/dev/null || kubectl -n "$NS" get deployment "$SVC" -o jsonpath="$Q" 2>/dev/null)
+          [[ -n "$P" ]] || { echo "::error::El workload $SVC en $NS no tiene readiness HTTP: define health.readiness en los values del chart o envía chaos-probe-path"; exit 1; }
+          printf '\033[36m[INFO]\033[0m %s\n' "Probe del caos: $P"
+          echo "path=$P" >> "$GITHUB_OUTPUT"
+
       - name: Checkout experiments
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -192,6 +211,6 @@ jobs:
           experiment: ${{ matrix.experiment }}
           service-name: ${{ inputs.service-name }}
           service-port: ${{ inputs.service-port }}
-          probe-path: ${{ inputs.probe-path }}
+          probe-path: ${{ steps.probe.outputs.path }}
           target-namespace: ${{ inputs.target-namespace }}
           experiments-dir: .chaos

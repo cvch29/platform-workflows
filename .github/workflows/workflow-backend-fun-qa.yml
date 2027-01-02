@@ -4,10 +4,9 @@ on:
   workflow_call:
     inputs:
       service-name:
-        description: "Nombre del servicio (vacío = nombre del repositorio)."
+        description: "Nombre del servicio: el nombre del repositorio (ej. ms-payments)."
         type: string
-        required: false
-        default: ""
+        required: true
       app-config:
         description: "Configuración de plataforma de la app en platform-workflows (env-vars/apps/<app-config>.yml, secrets-<proveedor>/apps/<app-config>.yml). Vacío = el nombre del repo."
         type: string
@@ -76,12 +75,12 @@ jobs:
     uses: cvch29/platform-workflows/.github/workflows/backend-fun-build.yml@main
     with:
       version: ${{ needs.validation.outputs.tag }}
-      runner: ${{ needs.validation.outputs.runner }}
+      runner: ${{ vars.RUNNER_BUILD_QA || vars.RUNNER_BUILD || vars.RUNNER_DEFAULT_QA || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
       python-version: ${{ inputs.python-version }}
       app-config: ${{ inputs.app-config || github.event.repository.name }}
       config-environment: calidad
       secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+      platform-client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
     secrets:
       ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
       ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
@@ -103,8 +102,8 @@ jobs:
     uses: cvch29/platform-workflows/.github/workflows/quality-backend-fun.yml@main
     with:
       quality-gate-mode: report
-      runner: ${{ needs.validation.outputs.runner }}
-      sonar-host-url: ${{ needs.validation.outputs.sonar-host-url }}
+      runner: ${{ vars.RUNNER_QUALITY_QA || vars.RUNNER_QUALITY || vars.RUNNER_DEFAULT_QA || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
+      sonar-host-url: ${{ vars.SONAR_HOST_URL }}
       sonar-project-key: ${{ needs.validation.outputs.sonar-project-key }}
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
@@ -121,6 +120,8 @@ jobs:
       actions: read
       pull-requests: write
     uses: cvch29/platform-workflows/.github/workflows/security-backend-fun.yml@main
+    with:
+      runner: ${{ vars.RUNNER_SECURITY_QA || vars.RUNNER_SECURITY || vars.RUNNER_DEFAULT_QA || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
 
   tag-rc:
     name: Tag RC
@@ -132,7 +133,7 @@ jobs:
     with:
       tag: ${{ needs.validation.outputs.tag }}
       assets-artifact: function-package
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+      platform-client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
     secrets:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       GH_TOKEN: ${{ secrets.GH_TOKEN }}
@@ -146,17 +147,18 @@ jobs:
       attestations: read
     uses: cvch29/platform-workflows/.github/workflows/backend-fun-deploy.yml@main
     with:
+      runner: ${{ vars.RUNNER_DEPLOY_QA || vars.RUNNER_DEPLOY || vars.RUNNER_DEFAULT_QA || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
       secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}
       app-config: ${{ inputs.app-config || github.event.repository.name }}
       environment: qa
-      service-name: ${{ needs.validation.outputs.service-name }}
+      service-name: ${{ inputs.service-name }}
       version: ${{ needs.validation.outputs.tag }}
       package-source: artifact
       change-type: deploy
-      resource-group: ${{ needs.validation.outputs.func-resource-group-qa }}
+      resource-group: ${{ vars.FUNC_RESOURCE_GROUP_QA }}
       test-suite: ${{ inputs.test-suite }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
-      testing-ref: ${{ needs.validation.outputs.testing-ref }}
+      platform-client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
+      testing-ref: ${{ vars.PLATFORM_TESTING_REF || 'main' }}
     secrets:
       VAULT_ROLE_ID: ${{ secrets[format('{0}_{1}_VAULT_ROLE_ID', 'QA', needs.validation.outputs.vault-key)] }}
       VAULT_SECRET_ID: ${{ secrets[format('{0}_{1}_VAULT_SECRET_ID', 'QA', needs.validation.outputs.vault-key)] }}
@@ -174,16 +176,17 @@ jobs:
       id-token: write
     uses: cvch29/platform-workflows/.github/workflows/testing-backend-fun-regression.yml@main
     with:
+      runner: ${{ vars.RUNNER_TEST_QA || vars.RUNNER_TEST || vars.RUNNER_DEFAULT_QA || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
       secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}
       app-config: ${{ inputs.app-config || github.event.repository.name }}
       environment: qa
-      service-name: ${{ needs.validation.outputs.service-name }}
+      service-name: ${{ inputs.service-name }}
       test-suite: ${{ inputs.test-suite }}
       base-url: ${{ needs.deploy-qa.outputs.url }}
-      function-app: func-${{ needs.validation.outputs.service-name }}-qa
-      function-resource-group: ${{ needs.validation.outputs.func-resource-group-qa }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
-      testing-ref: ${{ needs.validation.outputs.testing-ref }}
+      function-app: func-${{ inputs.service-name }}-qa
+      function-resource-group: ${{ vars.FUNC_RESOURCE_GROUP_QA }}
+      platform-client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
+      testing-ref: ${{ vars.PLATFORM_TESTING_REF || 'main' }}
     secrets:
       VAULT_ROLE_ID: ${{ secrets[format('{0}_{1}_VAULT_ROLE_ID', 'QA', needs.validation.outputs.vault-key)] }}
       VAULT_SECRET_ID: ${{ secrets[format('{0}_{1}_VAULT_SECRET_ID', 'QA', needs.validation.outputs.vault-key)] }}
@@ -202,16 +205,17 @@ jobs:
       id-token: write
     uses: cvch29/platform-workflows/.github/workflows/testing-backend-fun-performance.yml@main
     with:
+      runner: ${{ vars.RUNNER_TEST_QA || vars.RUNNER_TEST || vars.RUNNER_DEFAULT_QA || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
       secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}
       app-config: ${{ inputs.app-config || github.event.repository.name }}
-      service-name: ${{ needs.validation.outputs.service-name }}
+      service-name: ${{ inputs.service-name }}
       target-url: ${{ needs.deploy-qa.outputs.url }}
       script: ${{ inputs.k6-script }}
       profile: ${{ inputs.k6-profile }}
-      aks-resource-group: ${{ needs.validation.outputs.aks-resource-group-qa }}
-      aks-cluster-name: ${{ needs.validation.outputs.aks-cluster-name-qa }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
-      testing-ref: ${{ needs.validation.outputs.testing-ref }}
+      aks-resource-group: ${{ vars.AKS_RESOURCE_GROUP_QA }}
+      aks-cluster-name: ${{ vars.AKS_CLUSTER_NAME_QA }}
+      platform-client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
+      testing-ref: ${{ vars.PLATFORM_TESTING_REF || 'main' }}
     secrets:
       VAULT_ROLE_ID: ${{ secrets[format('{0}_{1}_VAULT_ROLE_ID', 'QA', needs.validation.outputs.vault-key)] }}
       VAULT_SECRET_ID: ${{ secrets[format('{0}_{1}_VAULT_SECRET_ID', 'QA', needs.validation.outputs.vault-key)] }}
@@ -229,6 +233,7 @@ jobs:
       id-token: write
     uses: cvch29/platform-workflows/.github/workflows/security-dast.yml@main
     with:
+      runner: ${{ vars.RUNNER_SECURITY_QA || vars.RUNNER_SECURITY || vars.RUNNER_DEFAULT_QA || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
       target-url: ${{ needs.deploy-qa.outputs.url }}
       scan-type: api
       openapi-path: ${{ needs.validation.outputs.openapi-path }}
@@ -241,7 +246,7 @@ jobs:
     name: QA gates
     if: always() && needs.deploy-qa.result == 'success'
     needs: [validation, deploy-qa, regression-qa, performance-qa, dast-qa]
-    runs-on: ${{ needs.validation.outputs.runner }}
+    runs-on: ${{ vars.RUNNER_DEFAULT_QA || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -292,9 +297,9 @@ jobs:
     with:
       tag: ${{ format('v{0}', needs.validation.outputs.version) }}
       source-rc-tag: ${{ needs.validation.outputs.tag }}
-      service-name: ${{ needs.validation.outputs.service-name }}
+      service-name: ${{ inputs.service-name }}
       artifact-kind: assets
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+      platform-client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
     secrets:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       GH_TOKEN: ${{ secrets.GH_TOKEN }}

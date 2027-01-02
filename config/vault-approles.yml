@@ -2,6 +2,10 @@ rules:
   - key: CD
     match:
       cp_vertical: tribu-canales-digitales
+  - key: CDCASH
+    match:
+      cp_vertical: tribu-canales-digitales
+      cp_squad: cash
   - key: UR
     match:
       cp_vertical: tribu-canales-tradicionales

@@ -3,6 +3,11 @@ name: testing-backend-fun-performance
 on:
   workflow_call:
     inputs:
+      runner:
+        description: "Runner del tipo test (variables RUNNER_TEST_<AMBIENTE>, RUNNER_TEST o RUNNER_DEFAULT)."
+        type: string
+        required: false
+        default: "ubuntu-24.04"
       service-name:
         description: "Nombre del servicio."
         type: string
@@ -81,7 +86,7 @@ permissions:
 jobs:
   k6:
     name: k6 · ${{ inputs.profile }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 40
     concurrency:
       group: perf-${{ inputs.service-name }}-${{ inputs.aks-cluster-name }}

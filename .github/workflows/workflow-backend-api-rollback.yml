@@ -16,10 +16,9 @@ on:
         type: string
         required: true
       service-name:
-        description: "Nombre del servicio (vacío = repositorio)."
+        description: "Nombre del servicio: el nombre del repositorio (ej. ms-payments)."
         type: string
-        required: false
-        default: ""
+        required: true
       api-directory:
         description: "Carpeta de la API: api.yml, contrato OpenAPI, policy.xml y operations/<operationId>.xml."
         type: string
@@ -67,7 +66,7 @@ jobs:
     steps:
       - name: Approved
         env:
-          WHAT: rollback ${{ inputs.environment }} ${{ needs.validation.outputs.service-name }} ${{ inputs.target-version }}
+          WHAT: rollback ${{ inputs.environment }} ${{ inputs.service-name }} ${{ inputs.target-version }}
         run: |
           echo "### Aprobado · $WHAT" >> "$GITHUB_STEP_SUMMARY"
           printf '\033[32m[OK]\033[0m   %s\n' "Aprobado · $WHAT"
@@ -83,16 +82,16 @@ jobs:
       secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}
       app-config: ${{ github.event.repository.name }}
       environment: ${{ inputs.environment }}
-      service-name: ${{ needs.validation.outputs.service-name }}
+      service-name: ${{ inputs.service-name }}
       version: ${{ inputs.target-version }}
       ref: ${{ inputs.target-version }}
       change-type: rollback
       api-directory: ${{ inputs.api-directory }}
-      apim-resource-group: ${{ needs.validation.outputs.apim-resource-group }}
-      apim-name-prefix: ${{ needs.validation.outputs.apim-name-prefix }}
+      apim-resource-group: ${{ vars.APIM_RESOURCE_GROUP }}
+      apim-name-prefix: ${{ vars.APIM_NAME_PREFIX }}
       keep-revisions: ${{ inputs.keep-revisions }}
       smoke: ${{ inputs.smoke }}
-      runner: ${{ needs.validation.outputs.runner }}
+      runner: ${{ (inputs.environment == 'prod' && vars.RUNNER_DEPLOY_PROD) || (inputs.environment == 'qa' && vars.RUNNER_DEPLOY_QA) || (inputs.environment == 'dev' && vars.RUNNER_DEPLOY_DEV) || vars.RUNNER_DEPLOY || (inputs.environment == 'prod' && vars.RUNNER_DEFAULT_PROD) || (inputs.environment == 'qa' && vars.RUNNER_DEFAULT_QA) || (inputs.environment == 'dev' && vars.RUNNER_DEFAULT_DEV) || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
     secrets:
       VAULT_ROLE_ID: ${{ secrets[format('{0}_{1}_VAULT_ROLE_ID', inputs.environment == 'prod' && 'PROD' || (inputs.environment == 'qa' && 'QA' || 'DEV'), needs.validation.outputs.vault-key)] }}
       VAULT_SECRET_ID: ${{ secrets[format('{0}_{1}_VAULT_SECRET_ID', inputs.environment == 'prod' && 'PROD' || (inputs.environment == 'qa' && 'QA' || 'DEV'), needs.validation.outputs.vault-key)] }}

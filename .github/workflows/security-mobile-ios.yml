@@ -3,6 +3,11 @@ name: security-mobile-ios
 on:
   workflow_call:
     inputs:
+      runner:
+        description: "Runner del tipo security (variables RUNNER_SECURITY_<AMBIENTE>, RUNNER_SECURITY o RUNNER_DEFAULT)."
+        type: string
+        required: false
+        default: "ubuntu-24.04"
       ios-scheme:
         description: "Scheme de Xcode que compila CodeQL Swift."
         type: string
@@ -86,7 +91,7 @@ jobs:
 
   mobile-sast:
     name: Mobile SAST
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
     permissions:
       contents: read
@@ -102,7 +107,7 @@ jobs:
 
   sca:
     name: SCA
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.runner }}
     outputs:
       findings: ${{ steps.sca.outputs.findings }}
     timeout-minutes: 15

@@ -4,10 +4,9 @@ on:
   workflow_call:
     inputs:
       service-name:
-        description: "Nombre del servicio (vacío = nombre del repositorio)."
+        description: "Nombre del servicio: el nombre del repositorio (ej. ms-payments)."
         type: string
-        required: false
-        default: ""
+        required: true
       api-directory:
         description: "Carpeta de la API: api.yml, contrato OpenAPI, policy.xml y operations/<operationId>.xml."
         type: string
@@ -51,7 +50,7 @@ jobs:
     with:
       api-directory: ${{ inputs.api-directory }}
       allow-breaking: false
-      runner: ${{ needs.validation.outputs.runner }}
+      runner: ${{ vars.RUNNER_QUALITY_QA || vars.RUNNER_QUALITY || vars.RUNNER_DEFAULT_QA || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
 
   tag-rc:
     name: Tag RC
@@ -62,7 +61,7 @@ jobs:
     uses: cvch29/platform-workflows/.github/workflows/platform-release-rc.yml@main
     with:
       tag: ${{ needs.validation.outputs.tag }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+      platform-client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
     secrets:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       GH_TOKEN: ${{ secrets.GH_TOKEN }}
@@ -78,14 +77,14 @@ jobs:
       secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}
       app-config: ${{ github.event.repository.name }}
       environment: qa
-      service-name: ${{ needs.validation.outputs.service-name }}
+      service-name: ${{ inputs.service-name }}
       version: ${{ needs.validation.outputs.tag }}
       api-directory: ${{ inputs.api-directory }}
-      apim-resource-group: ${{ needs.validation.outputs.apim-resource-group }}
-      apim-name-prefix: ${{ needs.validation.outputs.apim-name-prefix }}
+      apim-resource-group: ${{ vars.APIM_RESOURCE_GROUP }}
+      apim-name-prefix: ${{ vars.APIM_NAME_PREFIX }}
       keep-revisions: ${{ inputs.keep-revisions }}
       smoke: ${{ inputs.smoke }}
-      runner: ${{ needs.validation.outputs.runner }}
+      runner: ${{ vars.RUNNER_DEPLOY_QA || vars.RUNNER_DEPLOY || vars.RUNNER_DEFAULT_QA || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
     secrets:
       VAULT_ROLE_ID: ${{ secrets[format('{0}_{1}_VAULT_ROLE_ID', 'QA', needs.validation.outputs.vault-key)] }}
       VAULT_SECRET_ID: ${{ secrets[format('{0}_{1}_VAULT_SECRET_ID', 'QA', needs.validation.outputs.vault-key)] }}
@@ -103,9 +102,9 @@ jobs:
     with:
       tag: ${{ format('v{0}', needs.validation.outputs.version) }}
       source-rc-tag: ${{ needs.validation.outputs.tag }}
-      service-name: ${{ needs.validation.outputs.service-name }}
+      service-name: ${{ inputs.service-name }}
       artifact-kind: package
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+      platform-client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
     secrets:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       GH_TOKEN: ${{ secrets.GH_TOKEN }}

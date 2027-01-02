@@ -83,8 +83,11 @@ jobs:
       - name: Validate inputs
         env:
           ENVIRONMENT: ${{ inputs.environment }}
+          APIM_RG: ${{ inputs.apim-resource-group }}
+          APIM_PREFIX: ${{ inputs.apim-name-prefix }}
         run: |
           [[ "$ENVIRONMENT" =~ ^(dev|qa|prod)$ ]] || { echo "::error::environment inválido"; exit 1; }
+          [[ -n "$APIM_RG" && -n "$APIM_PREFIX" ]] || { echo "::error::Faltan las variables APIM_RESOURCE_GROUP y APIM_NAME_PREFIX en la organización o el repo"; exit 1; }
           printf '\033[32m[OK]\033[0m   %s\n' "environment $ENVIRONMENT válido"
 
       - name: Checkout app

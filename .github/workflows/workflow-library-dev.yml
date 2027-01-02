@@ -4,10 +4,9 @@ on:
   workflow_call:
     inputs:
       service-name:
-        description: "Nombre de la librería (vacío = nombre del repositorio)."
+        description: "Nombre de la librería: el nombre del repositorio (ej. ms-payments)."
         type: string
-        required: false
-        default: ""
+        required: true
       working-directory:
         description: "Directorio del proyecto (pom.xml, settings.gradle[.kts], package.json o project.yml / *.xcodeproj)."
         type: string
@@ -66,8 +65,8 @@ jobs:
       working-directory: ${{ inputs.working-directory }}
       java-version: ${{ inputs.java-version }}
       node-version: ${{ inputs.node-version }}
-      runner: ${{ needs.validation.outputs.runner }}
-      macos-runner: ${{ needs.validation.outputs.macos-runner }}
+      runner: ${{ vars.RUNNER_BUILD_DEV || vars.RUNNER_BUILD || vars.RUNNER_DEFAULT_DEV || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
+      macos-runner: ${{ vars.RUNNER_MACOS_DEV || vars.RUNNER_MACOS || 'macos-15' }}
       ios-scheme: ${{ inputs.ios-scheme }}
     secrets:
       ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
@@ -84,7 +83,7 @@ jobs:
     with:
       commit-sha: ${{ github.sha }}
       only-labeled: true
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+      platform-client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
     secrets:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       GH_TOKEN: ${{ secrets.GH_TOKEN }}

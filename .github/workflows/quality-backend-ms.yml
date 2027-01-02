@@ -21,7 +21,7 @@ on:
         type: string
         required: true
       runner:
-        description: "Runner Linux (output runner de shared-validation)."
+        description: "Runner del tipo quality (variables RUNNER_QUALITY_<AMBIENTE>, RUNNER_QUALITY o RUNNER_DEFAULT)."
         type: string
         required: false
         default: "ubuntu-24.04"
@@ -86,7 +86,7 @@ jobs:
       sonar-quality-gate: ${{ steps.sonar.outputs.sonar-quality-gate }}
       sonar-dashboard-url: ${{ steps.sonar.outputs.sonar-dashboard-url }}
       sonar-summary: ${{ steps.sonar.outputs.sonar-summary }}
-    runs-on: sonar-01
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 45
     permissions:
       contents: read
@@ -99,6 +99,7 @@ jobs:
           SONAR_KEY: ${{ inputs.sonar-project-key }}
           ALLOW_HTTP: ${{ vars.SONAR_ALLOW_HTTP == 'true' }}
         run: |
+          [[ -n "$SONAR_URL" ]] || { echo "::error::Falta la variable SONAR_HOST_URL (URL https de SonarQube) en la organización o el repo"; exit 1; }
           [[ "$STACK" =~ ^(java|nodejs|golang)$ ]] || { echo "::error::stack debe ser java|nodejs|golang"; exit 1; }
           [[ -n "$SONAR_KEY" ]] || { echo "::error::sonar-project-key es obligatorio"; exit 1; }
           [[ "$SONAR_URL" =~ ^https:// || ( "$SONAR_URL" =~ ^http:// && "$ALLOW_HTTP" == "true" ) ]] \

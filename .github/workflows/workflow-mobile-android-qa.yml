@@ -4,10 +4,9 @@ on:
   workflow_call:
     inputs:
       service-name:
-        description: "Nombre del servicio (vacío = nombre del repositorio)."
+        description: "Nombre del servicio: el nombre del repositorio (ej. ms-payments)."
         type: string
-        required: false
-        default: ""
+        required: true
       app-config:
         description: "Configuración de plataforma de la app en platform-workflows (env-vars/apps/<app-config>.yml, secrets-<proveedor>/apps/<app-config>.yml). Vacío = el nombre del repo."
         type: string
@@ -86,18 +85,18 @@ jobs:
       attestations: write
     uses: cvch29/platform-workflows/.github/workflows/mobile-android-package.yml@main
     with:
-      runner: ${{ needs.validation.outputs.runner }}
+      runner: ${{ vars.RUNNER_BUILD_QA || vars.RUNNER_BUILD || vars.RUNNER_DEFAULT_QA || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
       version-name: ${{ needs.validation.outputs.version }}
       build-number: ${{ needs.validation.outputs.build-number }}
       bundle-id: ${{ inputs.android-package }}
-      dynatrace-app-id: ${{ inputs.dynatrace-app-id || needs.validation.outputs.dynatrace-app-id }}
-      crashlytics-app-id: ${{ inputs.crashlytics != 'false' && (inputs.firebase-app-id-android || needs.validation.outputs.firebase-app-id-android) || '' }}
+      dynatrace-app-id: ${{ inputs.dynatrace-app-id || vars.DYNATRACE_APP_ID }}
+      crashlytics-app-id: ${{ inputs.crashlytics != 'false' && (inputs.firebase-app-id-android || vars.FIREBASE_APP_ID_ANDROID) || '' }}
       build-task: ${{ inputs.build-task }}
       chaos-build: ${{ inputs.chaos-sdk }}
       app-config: ${{ inputs.app-config || github.event.repository.name }}
       config-environment: calidad
       secrets-provider: ${{ vars.SECRETS_PROVIDER || 'hv' }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+      platform-client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
     secrets:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       GH_TOKEN: ${{ secrets.GH_TOKEN }}
@@ -119,10 +118,11 @@ jobs:
       pull-requests: read
     uses: cvch29/platform-workflows/.github/workflows/quality-mobile-android.yml@main
     with:
+      runner: ${{ vars.RUNNER_QUALITY_QA || vars.RUNNER_QUALITY || vars.RUNNER_DEFAULT_QA || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
       quality-gate-mode: report
-      sonar-host-url: ${{ needs.validation.outputs.sonar-host-url }}
+      sonar-host-url: ${{ vars.SONAR_HOST_URL }}
       sonar-project-key: ${{ needs.validation.outputs.sonar-project-key }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+      platform-client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
@@ -140,6 +140,8 @@ jobs:
       actions: read
       pull-requests: write
     uses: cvch29/platform-workflows/.github/workflows/security-mobile-android.yml@main
+    with:
+      runner: ${{ vars.RUNNER_SECURITY_QA || vars.RUNNER_SECURITY || vars.RUNNER_DEFAULT_QA || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
     secrets:
       ARTIFACT_USERNAME: ${{ secrets.ARTIFACT_USERNAME }}
       ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
@@ -155,7 +157,7 @@ jobs:
     with:
       tag: ${{ needs.validation.outputs.tag }}
       assets-artifact: mobile-*
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+      platform-client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
     secrets:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       GH_TOKEN: ${{ secrets.GH_TOKEN }}
@@ -169,19 +171,20 @@ jobs:
       actions: read
     uses: cvch29/platform-workflows/.github/workflows/mobile-android-distribute.yml@main
     with:
+      runner: ${{ vars.RUNNER_DEPLOY_QA || vars.RUNNER_DEPLOY || vars.RUNNER_DEFAULT_QA || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
       workflow: qa
-      service-name: ${{ needs.validation.outputs.service-name }}
+      service-name: ${{ inputs.service-name }}
       bundle-id: ${{ needs.build-android.outputs.bundle-id }}
       version-name: ${{ needs.validation.outputs.version }}
       build-number: ${{ needs.validation.outputs.build-number }}
       binaries-artifact: mobile-android
-      firebase-app-id: ${{ inputs.firebase-app-id-android || needs.validation.outputs.firebase-app-id-android }}
-      gcp-wif-provider: ${{ needs.validation.outputs.gcp-wif-provider }}
-      gcp-service-account: ${{ needs.validation.outputs.gcp-service-account }}
+      firebase-app-id: ${{ inputs.firebase-app-id-android || vars.FIREBASE_APP_ID_ANDROID }}
+      gcp-wif-provider: ${{ vars.GCP_WIF_PROVIDER }}
+      gcp-service-account: ${{ vars.GCP_FIREBASE_SERVICE_ACCOUNT }}
       symbols-artifact: symbols-android
-      dynatrace-app-id: ${{ needs.build-android.outputs.has-dynatrace == 'true' && (inputs.dynatrace-app-id || needs.validation.outputs.dynatrace-app-id) || '' }}
-      dynatrace-url: ${{ needs.validation.outputs.dynatrace-url }}
-      crashlytics-app-id: ${{ needs.build-android.outputs.has-crashlytics == 'true' && (inputs.firebase-app-id-android || needs.validation.outputs.firebase-app-id-android) || '' }}
+      dynatrace-app-id: ${{ needs.build-android.outputs.has-dynatrace == 'true' && (inputs.dynatrace-app-id || vars.DYNATRACE_APP_ID) || '' }}
+      dynatrace-url: ${{ vars.DYNATRACE_URL }}
+      crashlytics-app-id: ${{ needs.build-android.outputs.has-crashlytics == 'true' && (inputs.firebase-app-id-android || vars.FIREBASE_APP_ID_ANDROID) || '' }}
       chaos-artifact: ${{ needs.build-android.outputs.has-chaos == 'true' && 'chaos-android' || '' }}
     secrets:
       PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
@@ -196,10 +199,11 @@ jobs:
       contents: read
     uses: cvch29/platform-workflows/.github/workflows/testing-mobile-android.yml@main
     with:
+      runner: ${{ vars.RUNNER_TEST_QA || vars.RUNNER_TEST || vars.RUNNER_DEFAULT_QA || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
       kobiton-app: ${{ needs.deploy-android.outputs.kobiton-app }}
       suite: ${{ inputs.kobiton-suite }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
-      testing-ref: ${{ needs.validation.outputs.testing-ref }}
+      platform-client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
+      testing-ref: ${{ vars.PLATFORM_TESTING_REF || 'main' }}
     secrets:
       KOBITON_USERNAME: ${{ secrets.KOBITON_USERNAME }}
       KOBITON_API_KEY: ${{ secrets.KOBITON_API_KEY }}
@@ -216,14 +220,15 @@ jobs:
       contents: read
     uses: cvch29/platform-workflows/.github/workflows/chaos-mobile.yml@main
     with:
+      runner: ${{ vars.RUNNER_TEST_QA || vars.RUNNER_TEST || vars.RUNNER_DEFAULT_QA || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
       platform: android
       kobiton-app: ${{ needs.deploy-android.outputs.kobiton-app }}
       experiments: ${{ inputs.chaos-experiments }}
       kobiton-app-chaos: ${{ needs.deploy-android.outputs.kobiton-app-chaos }}
       blocking: ${{ inputs.chaos-blocking }}
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
-      chaos-ref: ${{ needs.validation.outputs.chaos-ref }}
-      testing-ref: ${{ needs.validation.outputs.testing-ref }}
+      platform-client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
+      chaos-ref: ${{ vars.PLATFORM_CHAOS_REF || 'main' }}
+      testing-ref: ${{ vars.PLATFORM_TESTING_REF || 'main' }}
     secrets:
       KOBITON_USERNAME: ${{ secrets.KOBITON_USERNAME }}
       KOBITON_API_KEY: ${{ secrets.KOBITON_API_KEY }}
@@ -235,7 +240,7 @@ jobs:
     name: QA gates
     if: always() && needs.tag-rc.result == 'success'
     needs: [validation, tag-rc, deploy-android, e2e-android, chaos-android]
-    runs-on: ${{ needs.validation.outputs.runner }}
+    runs-on: ${{ vars.RUNNER_DEFAULT_QA || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -279,9 +284,9 @@ jobs:
     with:
       tag: ${{ format('v{0}', needs.validation.outputs.version) }}
       source-rc-tag: ${{ needs.validation.outputs.tag }}
-      service-name: ${{ needs.validation.outputs.service-name }}
+      service-name: ${{ inputs.service-name }}
       artifact-kind: assets
-      platform-client-id: ${{ needs.validation.outputs.platform-client-id }}
+      platform-client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
     secrets:
       PLATFORM_APP_PRIVATE_KEY: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       GH_TOKEN: ${{ secrets.GH_TOKEN }}

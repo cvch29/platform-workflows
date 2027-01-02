@@ -3,6 +3,11 @@ name: testing-backend-ms-performance
 on:
   workflow_call:
     inputs:
+      runner:
+        description: "Runner del tipo test (variables RUNNER_TEST_<AMBIENTE>, RUNNER_TEST o RUNNER_DEFAULT)."
+        type: string
+        required: false
+        default: "ubuntu-24.04"
       environment:
         description: "Ambiente del AKS (dev | qa). Elige la configuración y los secretos del ambiente."
         type: string
@@ -92,7 +97,7 @@ jobs:
   k6:
     name: k6 · ${{ inputs.profile }}
     # runs-on: ubuntu-24.04
-    runs-on: 'sonar-01'
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 40
     concurrency:
       group: perf-${{ inputs.service-name }}-${{ inputs.aks-cluster-name }}

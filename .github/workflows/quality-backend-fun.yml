@@ -22,7 +22,7 @@ on:
         type: string
         required: true
       runner:
-        description: "Runner Linux (output runner de shared-validation)."
+        description: "Runner del tipo quality (variables RUNNER_QUALITY_<AMBIENTE>, RUNNER_QUALITY o RUNNER_DEFAULT)."
         type: string
         required: false
         default: "ubuntu-24.04"
@@ -81,6 +81,7 @@ jobs:
           SONAR_KEY: ${{ inputs.sonar-project-key }}
           ALLOW_HTTP: ${{ vars.SONAR_ALLOW_HTTP == 'true' }}
         run: |
+          [[ -n "$SONAR_URL" ]] || { echo "::error::Falta la variable SONAR_HOST_URL (URL https de SonarQube) en la organización o el repo"; exit 1; }
           [[ -n "$SONAR_KEY" ]] || { echo "::error::sonar-project-key es obligatorio"; exit 1; }
           [[ "$SONAR_URL" =~ ^https:// || ( "$SONAR_URL" =~ ^http:// && "$ALLOW_HTTP" == "true" ) ]] \
             || { echo "::error::sonar-host-url debe ser https (http solo con la variable SONAR_ALLOW_HTTP=true)"; exit 1; }

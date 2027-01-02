@@ -16,10 +16,9 @@ on:
         type: string
         required: true
       service-name:
-        description: "Nombre de la app (vacío = repositorio)."
+        description: "Nombre de la app: el nombre del repositorio (ej. ms-payments)."
         type: string
-        required: false
-        default: ""
+        required: true
       android-package:
         description: "applicationId Android. Vacío = el del APK adjunto al Release."
         type: string
@@ -54,7 +53,7 @@ jobs:
     name: Resolve prod build
     needs: validation
     if: inputs.platform == 'android'
-    runs-on: ${{ needs.validation.outputs.runner }}
+    runs-on: ${{ (inputs.environment == 'prod' && vars.RUNNER_DEFAULT_PROD) || (inputs.environment == 'qa' && vars.RUNNER_DEFAULT_QA) || (inputs.environment == 'dev' && vars.RUNNER_DEFAULT_DEV) || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -66,7 +65,7 @@ jobs:
       #   id: read-token
       #   uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
       #   with:
-      #     client-id: ${{ needs.validation.outputs.platform-client-id }}
+      #     client-id: ${{ vars.PLATFORM_APP_CLIENT_ID }}
       #     private-key: ${{ secrets.PLATFORM_APP_PRIVATE_KEY }}
       #     owner: ${{ github.repository_owner }}
       #     repositories: ${{ github.event.repository.name }}
@@ -140,8 +139,9 @@ jobs:
       actions: read
     uses: cvch29/platform-workflows/.github/workflows/mobile-android-distribute.yml@main
     with:
+      runner: ${{ (inputs.environment == 'prod' && vars.RUNNER_DEPLOY_PROD) || (inputs.environment == 'qa' && vars.RUNNER_DEPLOY_QA) || (inputs.environment == 'dev' && vars.RUNNER_DEPLOY_DEV) || vars.RUNNER_DEPLOY || (inputs.environment == 'prod' && vars.RUNNER_DEFAULT_PROD) || (inputs.environment == 'qa' && vars.RUNNER_DEFAULT_QA) || (inputs.environment == 'dev' && vars.RUNNER_DEFAULT_DEV) || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
       workflow: halt
-      service-name: ${{ needs.validation.outputs.service-name }}
+      service-name: ${{ inputs.service-name }}
       bundle-id: ${{ inputs.android-package || needs.resolve.outputs.bundle-id }}
       version-name: ${{ inputs.version }}
       build-number: ${{ needs.resolve.outputs.build-number }}
@@ -158,8 +158,9 @@ jobs:
       actions: read
     uses: cvch29/platform-workflows/.github/workflows/mobile-ios-distribute.yml@main
     with:
+      runner: ${{ (inputs.environment == 'prod' && vars.RUNNER_DEPLOY_PROD) || (inputs.environment == 'qa' && vars.RUNNER_DEPLOY_QA) || (inputs.environment == 'dev' && vars.RUNNER_DEPLOY_DEV) || vars.RUNNER_DEPLOY || (inputs.environment == 'prod' && vars.RUNNER_DEFAULT_PROD) || (inputs.environment == 'qa' && vars.RUNNER_DEFAULT_QA) || (inputs.environment == 'dev' && vars.RUNNER_DEFAULT_DEV) || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
       workflow: halt
-      service-name: ${{ needs.validation.outputs.service-name }}
+      service-name: ${{ inputs.service-name }}
       bundle-id: ${{ inputs.ios-bundle-id }}
       version-name: ${{ inputs.version }}
     secrets:

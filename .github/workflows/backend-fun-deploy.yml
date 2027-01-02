@@ -3,6 +3,11 @@ name: backend-fun-deploy
 on:
   workflow_call:
     inputs:
+      runner:
+        description: "Runner del tipo deploy (variables RUNNER_DEPLOY_<AMBIENTE>, RUNNER_DEPLOY o RUNNER_DEFAULT)."
+        type: string
+        required: false
+        default: "ubuntu-24.04"
       environment:
         description: "Ambiente (dev | qa | prod)."
         type: string
@@ -101,7 +106,7 @@ defaults:
 jobs:
   deploy:
     name: ${{ inputs.change-type == 'rollback' && 'Rollback' || 'Deploy' }} · ${{ inputs.environment }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 30
     environment:
       name: ${{ inputs.environment }}
@@ -121,8 +126,11 @@ jobs:
           SOURCE: ${{ inputs.package-source }}
           CHANGE: ${{ inputs.change-type }}
           VERSION: ${{ inputs.version }}
+          RG: ${{ inputs.resource-group }}
         run: |
           [[ "$ENVIRONMENT" =~ ^(dev|qa|prod)$ ]] || { echo "::error::environment inválido"; exit 1; }
+          [[ -n "$RG" ]] || { echo "::error::Falta la variable FUNC_RESOURCE_GROUP_${ENVIRONMENT^^}: defínela en vars/${GITHUB_REPOSITORY#*/}/repo.yml de platform-selfservice (o en la organización)"; exit 1; }
+          [[ "$RG" != rg-func-default-* ]] || { echo "::error::FUNC_RESOURCE_GROUP_${ENVIRONMENT^^} ($RG) tiene el valor de ejemplo del golden path: cámbialo por el resource group real en vars/${GITHUB_REPOSITORY#*/}/repo.yml de platform-selfservice"; exit 1; }
           [[ "$SOURCE" =~ ^(artifact|release|swap)$ ]] || { echo "::error::package-source inválido"; exit 1; }
           [[ "$CHANGE" =~ ^(deploy|rollback)$ ]] || { echo "::error::change-type inválido"; exit 1; }
           [[ "$SOURCE" != "swap" || "$ENVIRONMENT" == "prod" ]] || { echo "::error::swap solo existe en prod (slots)"; exit 1; }

@@ -14,10 +14,9 @@ on:
         required: false
         default: false
       service-name:
-        description: "Nombre del servicio (vacío = nombre del repositorio)."
+        description: "Nombre del servicio: el nombre del repositorio (ej. ms-payments)."
         type: string
-        required: false
-        default: ""
+        required: true
       ticket-pattern:
         description: "Regex del ticket exigido en título o rama (vacío = no exigir)."
         type: string
@@ -61,7 +60,7 @@ jobs:
       pull-requests: write
     uses: cvch29/platform-workflows/.github/workflows/quality-pr-lint.yml@main
     with:
-      runner: ${{ needs.validation.outputs.runner }}
+      runner: ${{ vars.RUNNER_QUALITY_DEV || vars.RUNNER_QUALITY || vars.RUNNER_DEFAULT_DEV || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
       ticket-pattern: ${{ inputs.ticket-pattern }}
       max-changed-lines: ${{ inputs.max-changed-lines }}
       require-signed-commits: ${{ inputs.require-signed-commits }}
@@ -78,13 +77,13 @@ jobs:
     with:
       api-directory: ${{ inputs.api-directory }}
       allow-breaking: ${{ inputs.allow-breaking }}
-      runner: ${{ needs.validation.outputs.runner }}
+      runner: ${{ vars.RUNNER_QUALITY_DEV || vars.RUNNER_QUALITY || vars.RUNNER_DEFAULT_DEV || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
 
   gate:
     name: PR gate
     if: always()
     needs: [validation, pr-lint, quality]
-    runs-on: ${{ needs.validation.outputs.runner || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_DEFAULT_DEV || vars.RUNNER_DEFAULT || 'ubuntu-24.04' }}
     timeout-minutes: 3
     permissions:
       contents: read

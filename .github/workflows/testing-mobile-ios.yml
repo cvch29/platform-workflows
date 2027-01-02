@@ -3,6 +3,11 @@ name: testing-mobile-ios
 on:
   workflow_call:
     inputs:
+      runner:
+        description: "Runner del tipo test (variables RUNNER_TEST_<AMBIENTE>, RUNNER_TEST o RUNNER_DEFAULT)."
+        type: string
+        required: false
+        default: "ubuntu-24.04"
       kobiton-app:
         description: "App ya subida a Kobiton (kobiton-store:v<versionId>), output kobiton-app de mobile-ios-distribute."
         type: string
@@ -52,7 +57,7 @@ jobs:
   e2e:
     name: E2E
     continue-on-error: true
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 60
     permissions:
       contents: read
