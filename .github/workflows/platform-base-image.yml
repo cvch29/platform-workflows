@@ -98,6 +98,7 @@ jobs:
           REGISTRY: ${{ steps.cfg.outputs.registry }}
           VERSION: ${{ inputs.tag }}
         run: |
+          printf '\033[36m[INFO]\033[0m %s\n' "Ejecutando: docker buildx bake --load --pull $IMAGE (REGISTRY=$REGISTRY VERSION=$VERSION)"
           docker buildx bake --load --pull "$IMAGE"
           printf '\033[32m[OK]\033[0m   %s\n' "Imagen $IMAGE construida"
 
