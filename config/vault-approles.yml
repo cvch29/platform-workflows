@@ -9,5 +9,9 @@ rules:
   - key: UR
     match:
       cp_vertical: tribu-canales-tradicionales
+  - key: COECLAPI
+    match:
+      cp_vertical: coe-cloud
+      cp_team: apificacion
 
 repos: {}
