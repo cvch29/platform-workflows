@@ -5,32 +5,32 @@ on:
   workflow_dispatch:
     inputs:
       environment:
-        description: "Clúster destino (tools = AKS de herramientas compartidas: SonarQube, Nexus)."
+        description: "Clúster destino"
         type: choice
         options: [tools, dev, qa, prod]
         default: tools
       tools:
-        description: "Herramientas separadas por coma (carpetas de platform-charts/tools, ej. sonarqube,nexus)."
+        description: "Herramientas separadas por coma (ej. sonarqube,nexus)"
         type: string
         required: true
         default: "sonarqube,nexus"
       command:
-        description: "plan = solo mostrar cambios · apply = instalar / actualizar · destroy = desinstalar."
+        description: "Acción (plan solo muestra los cambios)"
         type: choice
         options: [plan, apply, destroy]
         default: plan
       values-files:
-        description: "Values extra, rutas relativas a platform-charts/tools separadas por coma (ej. sonarqube/values-cd.yaml). Cada uno se aplica a su herramienta después de values-<env>.yaml."
+        description: "Values extra (opcional, ej. sonarqube/values-cd.yaml)"
         type: string
         required: false
         default: ""
       secrets-file:
-        description: "Archivo de secrets-hv/ de platform-workflows con el service principal para el login a Azure, ruta relativa (ej. apps/platform-tools.yml). Vacío = secret AZURE_CLIENT_ID (OIDC o AZURE_AUTH_TYPE)."
+        description: "Archivo de secretos para entrar a Azure (opcional, ej. apps/platform-tools.yml)"
         type: string
         required: false
         default: ""
       charts-ref:
-        description: "Rama o tag de platform-charts."
+        description: "Versión de platform-charts (rama o tag)"
         type: string
         required: false
         default: "main"

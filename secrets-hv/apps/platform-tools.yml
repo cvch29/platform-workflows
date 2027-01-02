@@ -1,0 +1,12 @@
+apiVersion: platform/v1
+vault:
+  path: apps-integradas/plataforma/herramientas/azure
+secrets:
+  - env: AZURE_CLIENT_ID
+    key: client_id
+  - env: AZURE_CLIENT_SECRET
+    key: client_secret
+  - env: AZURE_TENANT_ID
+    key: tenant_id
+  - env: AZURE_SUBSCRIPTION_ID
+    key: subscription_id
